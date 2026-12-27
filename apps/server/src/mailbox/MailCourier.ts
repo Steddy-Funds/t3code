@@ -111,6 +111,7 @@ const make = Effect.gen(function* () {
     yield* store
       .delivered(messageId, result, yield* nowIso)
       .pipe(store.change("courier.delivered"));
+    if ("disposition" in result && result.disposition === "cancelled") yield* files.drop(messageId);
   });
 
   const afterRefusal = Effect.fn("MailCourier.afterRefusal")(function* (
@@ -126,6 +127,7 @@ const make = Effect.gen(function* () {
       case "message_id_reused":
       case "reply_refused":
         yield* store.refused(messageId, yield* nowIso).pipe(store.change("courier.refused"));
+        yield* files.drop(messageId);
         return "next_message" as const;
       default:
         yield* Effect.logWarning("the mailbox can't take this message", { mailId, refused });
@@ -264,7 +266,10 @@ const make = Effect.gen(function* () {
       notFound,
     }: MailAnswersResponse) {
       if (mails.length > 0) {
-        yield* store.takeNews(mailbox, mails, yield* nowIso).pipe(store.change("courier.takeNews"));
+        const cancelled = yield* store
+          .takeNews(mailbox, mails, yield* nowIso)
+          .pipe(store.change("courier.takeNews"));
+        yield* Effect.forEach(cancelled, files.drop, { discard: true });
       }
       if (notFound.length > 0) yield* lost(mailbox, notFound);
       return mails.length > 0 || notFound.length > 0;

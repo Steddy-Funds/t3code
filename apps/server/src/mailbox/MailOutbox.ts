@@ -210,9 +210,14 @@ const replyStatus = (
   reply: OutboxStore.OutgoingSaid,
   stuck: MailStuck["reason"] | null,
 ): SentMailState => {
-  if (reply.refusedAt !== null) return { state: "refused" };
   if (reply.disposition === "cancelled") return { state: "cancelled" };
-  if (reply.deliveredAt === null) return { state: "queued", stuck };
+  if (reply.refusedAt !== null) return { state: "refused" };
+  if (reply.deliveredAt === null) {
+    return {
+      state: "queued",
+      stuck: stuck === "mailbox_too_old" && reply.message.deliverAt === undefined ? null : stuck,
+    };
+  }
   if (reply.disposition === "waiting") {
     return { state: "waiting", deliverAt: reply.message.deliverAt!, atMailbox: true };
   }
@@ -382,9 +387,7 @@ const make = Effect.gen(function* () {
       return yield* new MailAlreadyClosedError({ mailId, outcome: closing.outcome });
     }
     const earlier = (yield* store.said(mailId)).flatMap((each) =>
-      each.by === "agent" && each.refusedAt === null && OutboxStore.inConversation(each)
-        ? [each.message]
-        : [],
+      each.by === "agent" && OutboxStore.inConversation(each) ? [each.message] : [],
     );
     const problem = mailWriteBackProblem(earlier, questions);
     if (problem !== null) return yield* new MailDraftRefusedError({ problem });
@@ -514,12 +517,14 @@ const make = Effect.gen(function* () {
         return yield* new MailAlreadyClosedError({ mailId, outcome });
       }
       yield* Effect.gen(function* () {
-        yield* store.cancelWaiting(mailId, cancelled);
+        const now = yield* nowIso;
+        yield* store.cancelWaiting(mailId, now, cancelled);
         if (outcome === "withdrawn") {
-          yield* store.close(mailId, { outcome, closedAt: yield* nowIso, ...why });
+          yield* store.close(mailId, { outcome, closedAt: now, ...why });
         }
       }).pipe(store.change("outbox.withdraw"));
       if (mail.deliveredAt === null) yield* files.drop(MailMessageId.make(mailId));
+      if (cancelled !== undefined) yield* files.drop(cancelled);
       return cancelled;
     }).pipe((withdrawing) => store.alone(mailId, withdrawing));
   });

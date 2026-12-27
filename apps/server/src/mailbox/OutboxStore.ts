@@ -88,7 +88,7 @@ export const lastAgentMessage = (said: ReadonlyArray<OutboxSaid>) =>
   said.reduce<OutgoingSaid | undefined>(
     (latest, each) =>
       each.by === "agent" &&
-      each.refusedAt === null &&
+      (each.refusedAt === null || each.disposition === "cancelled") &&
       (latest === undefined || each.position > latest.position)
         ? each
         : latest,
@@ -246,7 +246,11 @@ export class OutboxStore extends Context.Service<
       result: MailWriteBackResponse,
       now: IsoDateTime,
     ) => Rows<void>;
-    readonly cancelWaiting: (mailId: MailId, cancelledReplyId?: MailMessageId) => Rows<void>;
+    readonly cancelWaiting: (
+      mailId: MailId,
+      now: IsoDateTime,
+      cancelledReplyId?: MailMessageId,
+    ) => Rows<void>;
     readonly refused: (messageId: MailMessageId, now: IsoDateTime) => Rows<void>;
     readonly lost: (
       mailbox: EnvironmentId,
@@ -267,7 +271,7 @@ export class OutboxStore extends Context.Service<
       mailbox: EnvironmentId,
       news: MailAnswersResponse["mails"],
       now: IsoDateTime,
-    ) => Rows<void>;
+    ) => Rows<ReadonlyArray<MailMessageId>>;
     readonly mailsForThreads: Rows<ReadonlyArray<MailId>>;
     readonly recordArrival: (messageId: MailMessageId, arrival: MailArrival) => Rows<void>;
     readonly recordWait: (mailId: MailId, wait: MailWait | null) => Rows<void>;
@@ -535,8 +539,8 @@ const make = Effect.gen(function* () {
     }),
     addReply: Effect.fn("OutboxStore.addReply")(function* (reply) {
       yield* sql`
-        UPDATE mailbox_outbox_message SET disposition = 'cancelled'
-        WHERE mail_id = ${reply.mailId} AND author = 'agent' AND delivered_at IS NULL
+        UPDATE mailbox_outbox_message SET disposition = 'cancelled', refused_at = ${reply.message.at}
+        WHERE mail_id = ${reply.mailId} AND author = 'agent' AND delivered_at IS NULL AND refused_at IS NULL
           AND seq IS NULL AND json_extract(message_json, '$.deliverAt') IS NOT NULL
       `;
       yield* addSaid({ ...reply, seq: null });
@@ -639,7 +643,7 @@ const make = Effect.gen(function* () {
       now,
     ) {
       yield* sql`
-        UPDATE mailbox_outbox_message SET seq = ${seq}, delivered_at = ${now},
+        UPDATE mailbox_outbox_message SET seq = ${seq}, delivered_at = ${now}, refused_at = NULL,
           disposition = ${disposition ?? null},
           message_json = CASE WHEN ${postedAt ?? null} IS NOT NULL
             THEN json_set(message_json, '$.at', ${postedAt ?? null}) ELSE message_json END
@@ -652,14 +656,17 @@ const make = Effect.gen(function* () {
         WHERE mail_id = (SELECT mail_id FROM mailbox_outbox_message WHERE message_id = ${messageId})
       `;
     }),
-    cancelWaiting: Effect.fn("OutboxStore.cancelWaiting")(function* (mailId, cancelledReplyId) {
-      yield* sql`
-        UPDATE mailbox_outbox_message SET disposition = 'cancelled'
+    cancelWaiting: Effect.fn("OutboxStore.cancelWaiting")(
+      function* (mailId, now, cancelledReplyId) {
+        yield* sql`
+        UPDATE mailbox_outbox_message SET disposition = 'cancelled',
+          refused_at = CASE WHEN delivered_at IS NULL THEN ${now} ELSE refused_at END
         WHERE mail_id = ${mailId} AND author = 'agent' AND seq IS NULL
           AND (message_id = ${cancelledReplyId ?? null} OR
-            (delivered_at IS NULL AND json_extract(message_json, '$.deliverAt') IS NOT NULL))
+            (delivered_at IS NULL AND refused_at IS NULL AND json_extract(message_json, '$.deliverAt') IS NOT NULL))
       `;
-    }),
+      },
+    ),
     refused: Effect.fn("OutboxStore.refused")(function* (messageId, now) {
       yield* sql`
         UPDATE mailbox_outbox_message SET refused_at = ${now} WHERE message_id = ${messageId}
@@ -690,8 +697,9 @@ const make = Effect.gen(function* () {
       FROM mailbox_outbox_file file
       JOIN mailbox_outbox_message said ON said.message_id = file.message_id
       JOIN mailbox_outbox mail ON mail.mail_id = file.mail_id
-      WHERE file.sent_at IS NULL AND said.refused_at IS NULL AND mail.lost_at IS NULL
-        AND said.disposition IS NOT 'cancelled'
+      WHERE file.sent_at IS NULL AND mail.lost_at IS NULL
+        AND ((said.refused_at IS NULL AND said.disposition IS NOT 'cancelled')
+          OR (said.disposition = 'cancelled' AND said.delivered_at IS NULL))
         AND (mail.delivered_at IS NOT NULL OR mail.closing_json IS NULL)
     `.pipe(
       Effect.map((rows) => new Set(rows.map(({ messageId }) => MailMessageId.make(messageId)))),
@@ -737,6 +745,7 @@ const make = Effect.gen(function* () {
       );
     }),
     takeNews: Effect.fn("OutboxStore.takeNews")(function* (mailbox, news, now) {
+      const cancelled: Array<MailMessageId> = [];
       for (const { mailId, messages, closing, summarized, settledReply } of news) {
         const asked = yield* sql`
           UPDATE mailbox_outbox
@@ -749,15 +758,18 @@ const make = Effect.gen(function* () {
         if (asked.length === 0) continue;
         if (settledReply !== undefined) {
           const { id, seq, postedAt } = settledReply;
-          yield* sql`
+          const changed = yield* sql`
             UPDATE mailbox_outbox_message SET seq = ${seq},
               delivered_at = COALESCE(delivered_at, ${now}),
+              refused_at = NULL,
               disposition = ${seq === null ? "cancelled" : null},
               message_json = CASE WHEN ${postedAt ?? null} IS NOT NULL
                 THEN json_set(message_json, '$.at', ${postedAt ?? null}) ELSE message_json END
             WHERE mail_id = ${mailId} AND message_id = ${id}
               AND (disposition = 'waiting' OR (disposition = 'cancelled' AND delivered_at IS NULL))
+            RETURNING message_id
           `;
+          if (seq === null && changed.length > 0) cancelled.push(id);
         }
         if (closing?.outcome === "returned") {
           yield* sql`
@@ -786,6 +798,7 @@ const make = Effect.gen(function* () {
           ON CONFLICT (message_id) DO NOTHING
         `;
       }
+      return cancelled;
     }),
     mailsForThreads: sql<{ readonly mailId: string }>`
       SELECT mail_id AS "mailId" FROM (
@@ -924,6 +937,7 @@ const make = Effect.gen(function* () {
       const rows = yield* sql`
         SELECT 1 FROM mailbox_outbox_message
         WHERE mail_id = ${mailId} AND author = 'agent'
+          AND disposition IS NOT 'cancelled' AND refused_at IS NULL
           AND position > (
             SELECT position FROM mailbox_outbox_message WHERE message_id = ${messageId}
           )

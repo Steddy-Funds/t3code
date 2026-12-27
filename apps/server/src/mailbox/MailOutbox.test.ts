@@ -357,6 +357,59 @@ describe("mail over a link", () => {
     ),
   );
 
+  it.effect("withdraws the open mail after the user undoes Done on a cancelled reply", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const { outbox } = yield* laptop.start;
+        const { id: mailId } = yield* outbox.send({
+          caller: agent,
+          draft: { ...picksAColour, questions: [] },
+        });
+        const ref = { caller: agent, mailId };
+        yield* untilMailIs(desk.mailbox, "open", mailId);
+        yield* desk.mailbox.done({ mails: [{ mailId, lastSeen: 1 }], surface: "web" });
+        const sent = yield* outbox.reply({
+          ...ref,
+          said: { body: "Paint samples are here.", deliverAt: at("10:05:00") },
+          waitForMailbox: true,
+        });
+        assert.strictEqual((yield* outbox.withdraw(ref)).cancelledReplyId, sent.waitingReply!.id);
+        yield* desk.mailbox.undo({ mails: [{ mailId, messageId: null }] });
+        yield* outbox.withdraw(ref);
+        assert.strictEqual((yield* desk.mailbox.get(ref)).closing?.outcome, "withdrawn");
+      }),
+    ),
+  );
+
+  it.effect("drops copies held back for a waiting reply when it is replaced or withdrawn", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const { outbox, store, until } = yield* laptop.start;
+        const { id: mailId } = yield* outbox.send({ caller: agent, draft: picksAColour });
+        const ref = { caller: agent, mailId };
+        yield* untilMailIs(desk.mailbox, "open", mailId);
+        desk.disk.free = 0;
+        const files = [{ path: yield* laptop.file("colours.txt", "Red, blue and gold") }];
+        const send = outbox.reply({
+          ...ref,
+          said: { body: "Colour samples.", files, deliverAt: at("10:05:00") },
+          waitForMailbox: true,
+        });
+        const first = (yield* send).waitingReply!.id;
+        const exists = (id: string) =>
+          laptop.fileSystem.exists(`${laptop.stateDir}/mailbox/outbox-files/${id}`);
+        assert.isTrue(yield* exists(first));
+        const second = (yield* send).waitingReply!.id;
+        yield* until(store.messagesWithWaitingFiles, (pending) => !pending.has(first));
+        yield* outbox.withdraw(ref);
+        assert.isFalse(yield* exists(first));
+        assert.isFalse(yield* exists(second));
+      }),
+    ),
+  );
+
   it.effect("keeps a timed reply queued when a peer has no route for it, until an upgrade", () =>
     onTwoMachines(
       Effect.gen(function* () {
@@ -374,6 +427,13 @@ describe("mail over a link", () => {
         assert.strictEqual((yield* desk.mailbox.get(ref)).messages.length, 1);
         const other = yield* first.outbox.send({ caller: agent, draft: picksAColour });
         yield* untilMailIs(desk.mailbox, "open", other.id);
+        const ordinary = yield* first.outbox.reply({
+          caller: agent,
+          mailId: other.id,
+          said: { body: "The blue is in stock." },
+          waitForMailbox: true,
+        });
+        assert.strictEqual(ordinary.status.state, "open");
         assert.strictEqual((yield* first.outbox.read(ref)).waitingReply?.atMailbox, false);
         yield* first.stop;
         laptop.wire.state = "up";

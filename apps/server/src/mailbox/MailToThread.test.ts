@@ -2889,6 +2889,28 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
     ),
   );
 
+  it.effect("still reminds the agent about a question after a timed answer is taken back", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { id, outbox, settled } = yield* steeredIn(world);
+        const ref = { caller: agent, mailId: id };
+        const waiting = yield* outbox.reply({
+          ...ref,
+          said: { body: "Navy and sky.", deliverAt: at("14:00:00") },
+          waitForMailbox: true,
+        });
+        assert.strictEqual(waiting.status.state, "waiting");
+        assert.strictEqual(
+          (yield* outbox.withdraw(ref)).cancelledReplyId,
+          waiting.waitingReply!.id,
+        );
+        yield* world.endTurn("I took it back.");
+        yield* settled();
+        assert.strictEqual((yield* world.reminded).length, 1);
+      }),
+    ),
+  );
+
   it.effect("isn't sent once the agent answered with its tool", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
@@ -3035,9 +3057,10 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
           assert.strictEqual((yield* world.reminded).length, 1);
           assert.isNull((yield* shell)!.settledAt);
           if (after === "approval") {
-            yield* world.openRequest("command", false);
+            const resolve = yield* world.openRequest("command", false);
             assert.isNull((yield* shell)!.settledAt);
             assert.isNotNull((yield* shell)!.pendingRuntimeRequest);
+            yield* resolve;
             return;
           }
           if (after === "steered") yield* world.userSays("And the window?");

@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import * as DateTime from "effect/DateTime";
 import type { Notification, NotificationResponse } from "expo-notifications";
@@ -321,9 +321,9 @@ describe("foregroundNotificationBehavior budget alert deduplication", () => {
     status: "running",
     activityRunStatus: null,
     budget: null,
-    budgetStop: null,
-    fired: false,
-    delegatedFrom: null,
+    budgetStop: undefined,
+    fired: undefined,
+    delegatedFrom: undefined,
     promotedAt: null,
     lineage: {
       rootThreadId: ThreadId.make("thread-1"),
@@ -335,7 +335,7 @@ describe("foregroundNotificationBehavior budget alert deduplication", () => {
     latestRunCompletedAt: null,
     latestRunQuiet: false,
     latestRunStopRequested: false,
-    modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
     pendingBackgroundTasks: [],
     pendingRuntimeRequest: null,
     settledOverride: null,

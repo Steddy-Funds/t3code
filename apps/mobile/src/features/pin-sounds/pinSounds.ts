@@ -30,6 +30,7 @@ import {
   type OrchestrationV2ThreadShell,
   type ThreadId,
 } from "@t3tools/contracts";
+import type { ThreadBudgetAlert } from "@t3tools/shared/threadBudgetAlert";
 import * as Option from "effect/Option";
 import type { Atom, AtomRegistry } from "effect/reactivity";
 
@@ -45,6 +46,7 @@ interface PinnedThreadState extends ThreadNotificationObservation {
   readonly raw: OrchestrationV2ThreadShell;
   readonly subagentRequest: PendingSubagentRequest | null;
   readonly thread: EnvironmentThreadShell;
+  readonly budgetAlert: ThreadBudgetAlert["kind"] | null;
 }
 
 interface WatchedEnvironment {

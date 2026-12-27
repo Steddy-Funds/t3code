@@ -596,7 +596,7 @@ describe("MailDetailsPane and MailBundleDetailsPane", () => {
               reply: EMPTY_MAIL_REPLY,
               uploads: [],
               chips: [],
-              seen: true,
+              seen: 1,
               hasOwnContent: false,
               hasSharedText: false,
               isEmpty: true,
@@ -645,6 +645,7 @@ describe("mailbox VoiceOver labels and hidden decorative views", () => {
           senders,
           queuedAt: AT,
           opened: false,
+          isExternal: false,
         }}
         isOpen={false}
         sidebar={false}

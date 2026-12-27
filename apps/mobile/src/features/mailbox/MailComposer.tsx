@@ -15,7 +15,6 @@ import { Image } from "expo-image";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 import { type ReactNode, useRef, useState } from "react";
 import {
-  Platform,
   Pressable,
   ScrollView,
   TextInput,
@@ -281,7 +280,7 @@ export function MailComposer(props: {
   return (
     <View
       onLayout={(event) => props.onHeightChange?.(event.nativeEvent.layout.height)}
-      className={Platform.OS === "android" ? "bg-screen px-3" : "px-3"}
+      className="bg-screen px-3"
       style={{ paddingTop: 6, paddingBottom: props.bottomInset + COMPOSER_BOTTOM_GUTTER }}
     >
       <View

@@ -27,6 +27,7 @@ import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -229,6 +230,7 @@ const MODELS = {
   "claude-opus-5-6": "Opus 5.6",
   "claude-haiku-5-5": "Haiku 5.5",
   "gemini-4-neon": "Gemini 4 Neon",
+  "gemini-4-neon-high": "Gemini 4 Neon",
   "gpt-6.1-sol": "GPT-6.1 Sol",
   "gpt-6.1-terra": "GPT-6.1 Terra",
   "gpt-6.3-astra": "GPT-6.3 Astra",
@@ -237,9 +239,15 @@ const MODELS = {
   "gpt-6-luna": "GPT-6 Luna",
 } as const;
 type Model = keyof typeof MODELS;
-/** GPT models replay a Codex capture through CLIProxyAPI, the rest a Claude Code capture. */
-const isCodex = (model: Model): model is Extract<Model, `gpt-${string}`> =>
-  model.startsWith("gpt-");
+const isCodex = (model: Model): model is Extract<Model, `gpt-${string}` | `gemini-${string}`> =>
+  model.startsWith("gpt-") || model.startsWith("gemini-");
+const MODEL_EFFORT_SUFFIX = /-(?:minimal|low|medium|high|xhigh|max)$/u;
+export const modelFamily = (model: string): string => model.trim().replace(MODEL_EFFORT_SUFFIX, "");
+export const matchesModelFamily = (requested: string, actual: string): boolean => {
+  const family = modelFamily(requested);
+  const got = actual.trim();
+  return family.length > 0 && (got === family || got.startsWith(`${family}-`));
+};
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 // USD per million tokens. Cache writes use the 5-minute rate.
 export const PRICES = {
@@ -266,6 +274,35 @@ class EvalToolCallError extends Schema.TaggedError<EvalToolCallError>()("EvalToo
     return `The ${this.tool} tool call failed.`;
   }
 }
+
+export class UnexpectedModelError extends Schema.TaggedError<UnexpectedModelError>()(
+  "UnexpectedModelError",
+  {
+    requested: Schema.String,
+    actual: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `Requested ${this.requested}, but ${this.actual || "an unknown model"} answered.`;
+  }
+}
+
+export class RateLimitStopError extends Schema.TaggedError<RateLimitStopError>()(
+  "RateLimitStopError",
+  {
+    consecutive429: Schema.Number,
+    detail: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `Stopped after ${this.consecutive429} consecutive HTTP 429 responses: ${this.detail}`;
+  }
+}
+
+export const assertRespondingModel = (requested: string, actual: string) =>
+  matchesModelFamily(requested, actual)
+    ? Effect.succeed(actual)
+    : Effect.fail(new UnexpectedModelError({ requested, actual }));
 const DEFERRED_LIST =
   /(The following deferred tools are now available via ToolSearch\.[^\n]*\n)((?:[^\n]+\n)*)/;
 const MODEL_LINE = /You are powered by the model named .+?\. The exact model ID is [\w.-]+\./;
@@ -1015,6 +1052,7 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const Count = Schema.optional(Schema.NullOr(Schema.Number));
 const ApiResponse = Schema.Struct({
+  model: Schema.String,
   content: Schema.Array(AnyBlock),
   stop_reason: Schema.NullOr(Schema.String),
   usage: Schema.Struct({
@@ -3366,6 +3404,12 @@ export const mockOutput = (sample: Sample, command: string) =>
     ? undefined
     : shellMocksFor(sample, command).find((mock) => new RegExp(mock.match).test(command))?.output;
 
+type RateLimitState = {
+  readonly stopAt: number;
+  consecutive429: number;
+  delayMs: number;
+};
+
 type Config = {
   readonly apiKey: string;
   readonly model: Model;
@@ -3373,6 +3417,7 @@ type Config = {
   readonly effort: string;
   readonly maxSteps: number;
   readonly shellModel: ShellModel;
+  readonly rateLimit?: RateLimitState;
 };
 
 /**
@@ -4437,31 +4482,138 @@ const codexCatalog = (base: Base) => [
 ];
 
 const CodexResponse = Schema.Struct({
+  model: Schema.String,
   output: Schema.Array(AnyBlock),
   usage: Schema.Struct({
     input_tokens: Schema.Number,
     output_tokens: Schema.Number,
-    input_tokens_details: Schema.Struct({ cached_tokens: Schema.Number }),
+    input_tokens_details: Schema.optional(
+      Schema.NullOr(
+        Schema.Struct({
+          cached_tokens: Schema.optional(Schema.NullOr(Schema.Number)),
+        }),
+      ),
+    ),
   }),
 });
 
+const decodeApiResponse = Schema.decodeUnknownEffect(ApiResponse);
 const decodeCodexResponse = Schema.decodeUnknownEffect(CodexResponse);
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+
+const parseSseData = (raw: string): Array<Record<string, unknown>> =>
+  raw
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith("data: "))
+    .map((line) => line.slice(6).trim())
+    .filter((line) => line !== "" && line !== "[DONE]")
+    .flatMap((line) => {
+      const parsed = Option.getOrUndefined(decodeJson(line));
+      return isRecord(parsed) ? [parsed] : [];
+    });
+
+export const decodeResponsesBody = Effect.fn("evaluateMcpToolUse.decodeResponsesBody")(function* (
+  raw: string,
+) {
+  const trimmed = raw.trimStart();
+  if (trimmed.startsWith("{")) {
+    const parsed = Option.getOrUndefined(decodeJson(trimmed));
+    if (!isRecord(parsed)) {
+      return yield* Effect.die(new Error("Responses body is not a JSON object."));
+    }
+    const candidate = isRecord(parsed.response) ? parsed.response : parsed;
+    return yield* decodeCodexResponse(candidate);
+  }
+  const completed = parseSseData(raw).find((event) => event.type === "response.completed");
+  if (!completed)
+    return yield* Effect.die(new Error("Responses stream ended without response.completed."));
+  return yield* decodeCodexResponse(completed.response);
+});
+
+export const decodeMessagesResponse = Effect.fn("evaluateMcpToolUse.decodeMessagesResponse")(
+  function* (raw: string) {
+    const trimmed = raw.trimStart();
+    if (trimmed.startsWith("{")) {
+      const parsed = Option.getOrUndefined(decodeJson(trimmed));
+      return yield* decodeApiResponse(parsed);
+    }
+    const events = parseSseData(raw);
+    const start = events.find((event) => event.type === "message_start");
+    if (!start || !isRecord(start.message)) {
+      return yield* Effect.die(new Error("Messages stream ended without message_start."));
+    }
+    const message = start.message;
+    const blocks = new Map<number, { block: Record<string, unknown>; partialJson: string }>();
+    let stopReason: string | null =
+      typeof message.stop_reason === "string" ? message.stop_reason : null;
+    const startUsage = isRecord(message.usage) ? message.usage : {};
+    const usage: Record<string, unknown> = {
+      input_tokens: typeof startUsage.input_tokens === "number" ? startUsage.input_tokens : 0,
+      output_tokens: typeof startUsage.output_tokens === "number" ? startUsage.output_tokens : 0,
+      cache_creation_input_tokens: startUsage.cache_creation_input_tokens ?? null,
+      cache_read_input_tokens: startUsage.cache_read_input_tokens ?? null,
+    };
+    for (const event of events) {
+      if (
+        event.type === "content_block_start" &&
+        typeof event.index === "number" &&
+        isRecord(event.content_block)
+      ) {
+        blocks.set(event.index, { block: { ...event.content_block }, partialJson: "" });
+      } else if (
+        event.type === "content_block_delta" &&
+        typeof event.index === "number" &&
+        isRecord(event.delta)
+      ) {
+        const entry = blocks.get(event.index);
+        if (!entry) continue;
+        if (event.delta.type === "text_delta" && typeof event.delta.text === "string") {
+          entry.block.text = `${valueText(entry.block.text)}${event.delta.text}`;
+        } else if (
+          event.delta.type === "input_json_delta" &&
+          typeof event.delta.partial_json === "string"
+        ) {
+          entry.partialJson += event.delta.partial_json;
+        }
+      } else if (event.type === "message_delta") {
+        if (isRecord(event.delta) && typeof event.delta.stop_reason === "string") {
+          stopReason = event.delta.stop_reason;
+        }
+        if (isRecord(event.usage) && typeof event.usage.output_tokens === "number") {
+          usage.output_tokens = event.usage.output_tokens;
+        }
+      }
+    }
+    const content = [...blocks.entries()]
+      .toSorted(([a], [b]) => a - b)
+      .map(([, { block, partialJson }]) => {
+        if (block.type === "tool_use" && partialJson !== "") {
+          return {
+            ...block,
+            input: Option.getOrElse(decodeJson(partialJson), () => block.input ?? {}),
+          };
+        }
+        return block;
+      });
+    return yield* decodeApiResponse({
+      model: message.model,
+      content,
+      stop_reason: stopReason,
+      usage,
+    });
+  },
+);
 
 const callCodex = Effect.fn("evaluateMcpToolUse.callCodex")(function* (
   config: Config,
   body: unknown,
+  rateLimit?: RateLimitState,
 ) {
-  const raw = yield* postModel("", body, config.proxy, true);
-  const completed = raw
-    .split("\n")
-    .filter((line) => line.startsWith("data: "))
-    .map((line) => JSON.parse(line.slice(6)) as Record<string, unknown>)
-    .find((event) => event.type === "response.completed");
-  if (!completed)
-    return yield* Effect.die(new Error("Responses stream ended without response.completed."));
-  const response = yield* decodeCodexResponse(completed.response);
+  const raw = yield* postModel("", body, config.proxy, true, rateLimit);
+  const response = yield* decodeResponsesBody(raw);
+  const cached = response.usage.input_tokens_details?.cached_tokens ?? 0;
   return {
+    model: response.model,
     raw: response.output,
     content: response.output.flatMap((item): Array<Block> => {
       if (item.type === "message" && Array.isArray(item.content))
@@ -4485,8 +4637,8 @@ const callCodex = Effect.fn("evaluateMcpToolUse.callCodex")(function* (
       : "end_turn",
     usage: {
       ...response.usage,
-      input_tokens: response.usage.input_tokens - response.usage.input_tokens_details.cached_tokens,
-      cache_read_input_tokens: response.usage.input_tokens_details.cached_tokens,
+      input_tokens: Math.max(0, response.usage.input_tokens - cached),
+      cache_read_input_tokens: cached,
     },
   };
 });
@@ -4497,27 +4649,26 @@ const RETRY = Schedule.min([Schedule.exponential("2 seconds"), Schedule.spaced("
   Schedule.jittered,
 );
 
+const retryAfterMs = (header: string | undefined, fallbackMs: number) => {
+  if (!header) return fallbackMs;
+  const seconds = Number(header.trim());
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(120_000, Math.max(5_000, Math.round(seconds * 1_000)));
+  }
+  return fallbackMs;
+};
+
 const postModel = Effect.fn("evaluateMcpToolUse.postModel")(function* (
   apiKey: string,
   body: unknown,
   proxy?: Config["proxy"],
   responses = false,
+  rateLimit?: RateLimitState,
 ) {
-  const client = (yield* HttpClient.HttpClient).pipe(
-    // Anthropic answers 529 when it is overloaded; retryTransient already retries 429 and 5xx.
-    HttpClient.filterStatus((status) => status !== 529),
-    HttpClient.retryTransient({
-      retryOn: "errors-and-responses",
-      while: (error) =>
-        error.reason._tag === "StatusCodeError" && error.reason.response.status === 529,
-      schedule: RETRY,
-      times: 8,
-    }),
-  );
   const anthropicUrl = yield* Config.String("T3CODE_EVAL_ANTHROPIC_URL").pipe(
     Config.withDefault("https://api.anthropic.com/v1"),
   );
-  const response = yield* HttpClientRequest.post(
+  const request = yield* HttpClientRequest.post(
     `${(proxy?.url ?? anthropicUrl).replace(/\/+$/, "")}/${responses ? "responses" : "messages"}`,
   ).pipe(
     HttpClientRequest.setHeaders({
@@ -4528,18 +4679,72 @@ const postModel = Effect.fn("evaluateMcpToolUse.postModel")(function* (
       ...proxy?.headers,
     }),
     HttpClientRequest.bodyJson(body),
-    Effect.flatMap(client.execute),
   );
-  if (response.status !== 200) {
-    const body = yield* response.text;
-    return yield* Effect.die(new Error(`Model API ${response.status}: ${body}`));
+  if (rateLimit === undefined) {
+    const client = (yield* HttpClient.HttpClient).pipe(
+      // Anthropic answers 529 when it is overloaded; retryTransient already retries 429 and 5xx.
+      HttpClient.filterStatus((status) => status !== 529),
+      HttpClient.retryTransient({
+        retryOn: "errors-and-responses",
+        while: (error) =>
+          error.reason._tag === "StatusCodeError" && error.reason.response.status === 529,
+        schedule: RETRY,
+        times: 8,
+      }),
+    );
+    const response = yield* client.execute(request);
+    if (response.status !== 200) {
+      const responseText = yield* response.text;
+      return yield* Effect.die(new Error(`Model API ${response.status}: ${responseText}`));
+    }
+    return yield* response.text;
   }
-  return yield* response.text;
+  const rawClient = yield* HttpClient.HttpClient;
+  let serverErrors = 0;
+  for (;;) {
+    if (rateLimit.delayMs > 0) {
+      yield* Effect.sleep(Duration.millis(rateLimit.delayMs));
+    }
+    const response = yield* rawClient.execute(request);
+    if (response.status === 200) {
+      rateLimit.consecutive429 = 0;
+      return yield* response.text;
+    }
+    const responseText = yield* response.text;
+    if (response.status === 429) {
+      rateLimit.consecutive429 += 1;
+      if (rateLimit.consecutive429 >= rateLimit.stopAt) {
+        return yield* new RateLimitStopError({
+          consecutive429: rateLimit.consecutive429,
+          detail: responseText.slice(0, 300),
+        });
+      }
+      const waitMs = retryAfterMs(
+        response.headers["retry-after"],
+        15_000 * rateLimit.consecutive429,
+      );
+      rateLimit.delayMs = Math.max(rateLimit.delayMs, 5_000 * rateLimit.consecutive429);
+      yield* Effect.logWarning(
+        `Model API 429 (${rateLimit.consecutive429}/${rateLimit.stopAt}), waiting ${Math.round(waitMs / 1000)}s.`,
+      );
+      yield* Effect.sleep(Duration.millis(waitMs));
+      continue;
+    }
+    if ((response.status >= 500 || response.status === 529) && serverErrors < 8) {
+      serverErrors += 1;
+      const waitMs = Math.min(60_000, 2_000 * 2 ** (serverErrors - 1));
+      yield* Effect.sleep(Duration.millis(waitMs));
+      continue;
+    }
+    return yield* Effect.die(new Error(`Model API ${response.status}: ${responseText}`));
+  }
 });
-const callModel = (apiKey: string, body: unknown, proxy?: Config["proxy"]) =>
-  postModel(apiKey, body, proxy).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(ApiResponse))),
-  );
+const callModel = (
+  apiKey: string,
+  body: unknown,
+  proxy?: Config["proxy"],
+  rateLimit?: RateLimitState,
+) => postModel(apiKey, body, proxy, false, rateLimit).pipe(Effect.flatMap(decodeMessagesResponse));
 
 /** A tool call as graded. Claude Code runs an `Agent` in the background unless told otherwise. */
 const recordedCall = (step: number, use: typeof ToolUse.Type): Call => {
@@ -4581,7 +4786,7 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
   testCase: McpToolUseCase,
   config: Config,
   base: Base,
-  spent: { readonly usage: Usage; readonly shellUsage: Usage },
+  spent: { readonly usage: Usage; readonly shellUsage: Usage; readonly models: Array<string> },
 ) {
   const sample = { ...makeSample(testCase, base), shellUsage: spent.shellUsage };
   yield* withDevices(sample);
@@ -4604,13 +4809,16 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
   for (let step = 0; step < maxSteps; step++) {
     modelCalls++;
     const response = input
-      ? yield* callCodex(config, codexRequest(base, input))
+      ? yield* callCodex(config, codexRequest(base, input), config.rateLimit)
       : yield* callModel(
           config.apiKey,
           requestBody(sample, config.effort, messages),
           config.apiKey ? undefined : config.proxy,
+          config.rateLimit,
         );
+    spent.models.push(response.model);
     addUsage(usage, response.usage);
+    yield* assertRespondingModel(config.model, response.model);
     if ("raw" in response) {
       input?.push(...response.raw);
       transcript.push(...response.raw);
@@ -4718,6 +4926,7 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
     stopReason,
     finalText,
     modelCalls,
+    models: [...spent.models],
     cwd: base.environment.cwd,
     linked: [...sample.linked],
     ...(sample.devices ? { launchers: [...sample.devices.launchers] } : {}),
@@ -4747,6 +4956,7 @@ type ResultRow = Pick<McpToolUseCase, "id" | "kind" | "pattern"> & {
   readonly pass: boolean;
   /** Set when the sample could not run to the end, even after retries. It is not graded. */
   readonly error?: string;
+  readonly models?: ReadonlyArray<string>;
   readonly usage: Usage;
   readonly shellUsage: Usage;
 };
@@ -4833,9 +5043,25 @@ export const summarize = (
     "- native-subagent cases are approximate: the harness gives subagents their own system prompt, which this runner does not rebuild. T3's append is left out and its SubagentStart hook context added after the task.";
   const identityNote = `- The captured Claude Code identity line is replaced with "${NEUTRAL_IDENTITY}"`;
   const finished = rows.filter((row) => row.error === undefined).length;
+  const respondingModels = new Map<string, number>();
+  for (const row of rows) {
+    for (const answered of row.models ?? []) {
+      respondingModels.set(answered, (respondingModels.get(answered) ?? 0) + 1);
+    }
+  }
+  const modelsLine =
+    respondingModels.size > 0
+      ? [
+          `- Responding models: ${[...respondingModels.entries()]
+            .toSorted(([a], [b]) => a.localeCompare(b))
+            .map(([name, count]) => `${name} ×${count}`)
+            .join(", ")}.`,
+        ]
+      : [];
   return [
     "# MCP tool-use eval\n",
     `- ${options.header}`,
+    ...modelsLine,
     `- Pass: ${percent(passRate(rows))} of ${finished} samples.`,
     ...(errors.length > 0 ? [errorNote] : []),
     !priced
@@ -4881,6 +5107,7 @@ const Flags = Schema.Struct({
   "dry-run": Schema.Boolean,
   "stop-on-regression": Schema.Boolean,
   "regression-budget": Schema.optional(PositiveIntOrZero),
+  "stop-on-429": Schema.optional(PositiveInt),
   context: Schema.Boolean,
 });
 const decodeFlags = Schema.decodeUnknownEffect(Flags);
@@ -4924,6 +5151,7 @@ const main = Effect.gen(function* () {
       "dry-run": { type: "boolean", default: false },
       "stop-on-regression": { type: "boolean", default: false },
       "regression-budget": string,
+      "stop-on-429": string,
       // Prints the size of T3's text and tool schemas, then exits. Needs no template or key.
       context: { type: "boolean", default: false },
     },
@@ -5139,20 +5367,23 @@ const main = Effect.gen(function* () {
   // oxlint-disable-next-line t3code/prefer-redacted-config -- the runner strips this key from its own output through privateValues
   const apiKey = yield* Config.String("ANTHROPIC_API_KEY").pipe(Config.withDefault(""));
   const out = flags.out;
-  const neon = flags.model === "gemini-4-neon";
-  const useProxy = codex || neon;
+  const useProxy = codex;
   if ((!apiKey && !useProxy) || out === undefined) {
     const message =
       "Set ANTHROPIC_API_KEY and pass --out <directory>. ANTHROPIC_AUTH_TOKEN and ANTHROPIC_BASE_URL are never used; set T3CODE_EVAL_ANTHROPIC_URL to use another endpoint.";
     return yield* Effect.die(new Error(message));
   }
+  const stopOn429 = flags["stop-on-429"] ?? (flags.model.startsWith("gemini-") ? 3 : undefined);
   const config: Config = {
-    apiKey: neon ? "" : apiKey,
+    apiKey,
     model: flags.model,
     ...(useProxy || !isPricedModel(flags["shell-model"]) ? { proxy: proxyConfig() } : {}),
     effort,
     maxSteps: flags["max-steps"] ?? (codex ? 10 : 6),
     shellModel: flags["shell-model"],
+    ...(stopOn429 === undefined
+      ? {}
+      : { rateLimit: { stopAt: stopOn429, consecutive429: 0, delayMs: 0 } }),
   };
   const previous =
     flags.baseline === undefined ? [] : yield* readNdjson(flags.baseline, decodeBaselineRow);
@@ -5175,6 +5406,11 @@ const main = Effect.gen(function* () {
     ),
   );
   const inFlight = yield* Semaphore.make(flags.concurrency);
+  let abortReason: UnexpectedModelError | RateLimitStopError | undefined;
+  const isUnexpectedModelError = Schema.is(UnexpectedModelError);
+  const isRateLimitStopError = Schema.is(RateLimitStopError);
+  const isAbortError = (error: unknown): error is UnexpectedModelError | RateLimitStopError =>
+    isUnexpectedModelError(error) || isRateLimitStopError(error);
   const runOne = (testCase: McpToolUseCase) => {
     const { id, kind, pattern } = testCase;
     const identity = {
@@ -5185,7 +5421,11 @@ const main = Effect.gen(function* () {
       arm: flags.arm,
       shellModel: config.shellModel,
     };
-    const usage = { usage: emptyUsage(), shellUsage: emptyUsage() };
+    const usage = {
+      usage: emptyUsage(),
+      shellUsage: emptyUsage(),
+      models: [] as Array<string>,
+    };
     const privateValues = [config.apiKey, ...Object.values(config.proxy?.headers ?? {})]
       .flatMap((value) => [value, value.replace(/^Bearer /i, "")])
       .filter(Boolean);
@@ -5193,15 +5433,21 @@ const main = Effect.gen(function* () {
       inFlight.withPermits(1),
       Effect.matchCause({
         // Not graded: a sample that errors is left out of pass rates, with its tokens so far.
-        onFailure: (cause) => ({
-          ...identity,
-          ...usage,
-          pass: false,
-          error: privateValues.reduce(
-            (message, value) => message.replaceAll(value, "[redacted]"),
-            Cause.pretty(cause),
-          ),
-        }),
+        onFailure: (cause) => {
+          const failure = Cause.findErrorOption(cause);
+          if (Option.isSome(failure) && isAbortError(failure.value)) {
+            abortReason ??= failure.value;
+          }
+          return {
+            ...identity,
+            ...usage,
+            pass: false,
+            error: privateValues.reduce(
+              (message, value) => message.replaceAll(value, "[redacted]"),
+              Cause.pretty(cause),
+            ),
+          };
+        },
         onSuccess: (sample) => {
           const checks = gradeSample(
             testCase.expect,
@@ -5227,8 +5473,18 @@ const main = Effect.gen(function* () {
   };
   // Without --samples, a case whose 2 samples disagree gets a 3rd to settle it.
   const runCase = Effect.fn("evaluateMcpToolUse.runCase")(function* (testCase: McpToolUseCase) {
-    const samples = Array.from({ length: flags.samples ?? 2 }, () => testCase);
-    const first = yield* Effect.forEach(samples, runOne, { concurrency: "unbounded" });
+    const count = flags.samples ?? 2;
+    const first: Array<Effect.Success<ReturnType<typeof runOne>>> = [];
+    if (flags.concurrency === 1) {
+      for (let i = 0; i < count; i++) {
+        if (abortReason !== undefined) break;
+        first.push(yield* runOne(testCase));
+      }
+    } else {
+      const samples = Array.from({ length: count }, () => testCase);
+      first.push(...(yield* Effect.forEach(samples, runOne, { concurrency: "unbounded" })));
+    }
+    if (abortReason !== undefined) return first;
     const split = flags.samples === undefined && new Set(first.map((row) => row.pass)).size > 1;
     return split ? [...first, yield* runOne(testCase)] : first;
   });
@@ -5246,34 +5502,41 @@ const main = Effect.gen(function* () {
   yield* Effect.forEach(
     ordered,
     (testCase) =>
-      runCase(testCase).pipe(
-        Effect.flatMap((caseRows) =>
-          saveRows(caseRows).pipe(
-            Effect.orDie,
-            Effect.flatMap(() => {
-              rows.push(...caseRows);
-              // A case whose samples all errored has no rate, so it is no regression either.
-              if (!stopEarly || !passedBefore(testCase.id) || !(passRate(caseRows) <= 0.5)) {
-                return Effect.void;
-              }
-              regressions.push(testCase.id);
-              return regressions.length > budget ? Effect.fail(testCase.id) : Effect.void;
-            }),
-            Effect.uninterruptible,
+      abortReason !== undefined
+        ? Effect.fail(abortReason.message)
+        : runCase(testCase).pipe(
+            Effect.flatMap((caseRows) =>
+              saveRows(caseRows).pipe(
+                Effect.orDie,
+                Effect.flatMap(() => {
+                  rows.push(...caseRows);
+                  if (abortReason !== undefined) {
+                    return Effect.fail(abortReason.message);
+                  }
+                  // A case whose samples all errored has no rate, so it is no regression either.
+                  if (!stopEarly || !passedBefore(testCase.id) || !(passRate(caseRows) <= 0.5)) {
+                    return Effect.void;
+                  }
+                  regressions.push(testCase.id);
+                  return regressions.length > budget ? Effect.fail(testCase.id) : Effect.void;
+                }),
+                Effect.uninterruptible,
+              ),
+            ),
           ),
-        ),
-      ),
     { concurrency: flags.concurrency, discard: true },
   ).pipe(Effect.ignore);
   const samples = flags.samples === undefined ? "2-3 (adaptive)" : flags.samples;
   const header = `Commit \`${commit}\`, ${flags.model} at ${effort} effort, user instructions ${flags["user-instructions"]}, arm ${flags.arm}, ${samples} samples per case, template \`${path.basename(templatePath)}\``;
   const finished = new Set(rows.map((row) => row.id)).size;
-  const stopped =
-    regressions.length === 0
+  const stopped = [
+    ...(abortReason === undefined ? [] : [`- Aborted: ${abortReason.message}`]),
+    ...(regressions.length === 0
       ? []
       : [
           `- Regressions (passed every baseline sample, now fail): ${regressions.map((id) => `\`${id}\``).join(", ")}.${regressions.length > budget ? ` Stopped with ${finished} of ${selected.length} cases finished.` : ""}`,
-        ];
+        ]),
+  ];
   const summary = summarize(
     rows,
     {
@@ -5285,6 +5548,9 @@ const main = Effect.gen(function* () {
   );
   yield* fs.writeFileString(path.join(out, "summary.md"), summary);
   yield* Effect.log(`Wrote ${rows.length} samples to ${out}.\n\n${summary}`);
+  if (abortReason !== undefined) {
+    return yield* Effect.die(abortReason);
+  }
 });
 
 if (import.meta.main) {

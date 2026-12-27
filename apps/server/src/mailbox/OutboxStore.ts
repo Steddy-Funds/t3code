@@ -15,7 +15,6 @@ import {
   type MailStuck,
   MailUserMessage,
   MailWait,
-  type MessageId,
   NonNegativeInt,
   ThreadId,
 } from "@t3tools/contracts";
@@ -150,10 +149,6 @@ export interface ReturnToTell {
 }
 
 export type OriginalPaths = ReadonlyMap<string, string>;
-
-const TURN_ANSWER_ID = "mail-turn:";
-export const turnAnswerIdOf = (mailId: MailId, answerId: MessageId) =>
-  `${TURN_ANSWER_ID}${mailId}:${answerId}`;
 
 const callerKeyOf = (caller: OutboxCaller) => {
   switch (caller.origin) {
@@ -817,7 +812,7 @@ const make = Effect.gen(function* () {
           AND position > (
             SELECT position FROM mailbox_outbox_message WHERE message_id = ${messageId}
           )
-          AND (request_id IS NULL OR request_id NOT LIKE ${`${TURN_ANSWER_ID}%`})
+          AND (request_id IS NULL OR request_id NOT LIKE 'mail-turn:%')
         LIMIT 1
       `;
       return rows.length > 0;

@@ -228,7 +228,11 @@ const linkNameOf = ({ label }: EnvironmentAuth.McpClientSession) =>
 export const layer = Layer.mergeAll(
   postRoute(PEER_LINK_MAIL_ROUTE, MailDeliverRequest, MailDeliverResponse, (mail, session) =>
     MailArrivals.MailArrivals.use((arrivals) =>
-      arrivals.deliver({ ...mail, arrivedOver: { via: "link", linkName: linkNameOf(session) } }),
+      arrivals.deliver({
+        ...mail,
+        sessionId: session.sessionId,
+        arrivedOver: { via: "link", linkName: linkNameOf(session) },
+      }),
     ),
   ),
   postRoute(PEER_LINK_MAIL_MESSAGES_ROUTE, MailWriteBackRequest, MailWriteBackResponse, (message) =>

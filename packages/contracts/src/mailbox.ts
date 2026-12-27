@@ -545,6 +545,7 @@ export const MailEnvelope = Schema.Struct({
   draft: MailContent,
   files: Schema.Array(MailFile),
   from: MailSender,
+  series: Schema.optionalKey(Schema.NonEmptyString),
 });
 export type MailEnvelope = typeof MailEnvelope.Type;
 
@@ -1330,13 +1331,14 @@ export type MailAnswersResponse = typeof MailAnswersResponse.Type;
 
 export const MailWithdrawRequest = Schema.Struct({
   ...MailAndKey.fields,
+  onlyIfNotDue: Schema.optionalKey(Schema.Literal(true)),
   reason: Schema.optionalKey(MailWithdrawReason),
   waitingReplyId: Schema.optionalKey(MailMessageId),
 });
 export type MailWithdrawRequest = typeof MailWithdrawRequest.Type;
 
 export const MailWithdrawResponse = Schema.Struct({
-  outcome: MailOutcome,
+  outcome: Schema.Union([MailOutcome, Schema.Literal("already_due")]),
   cancelledReplyId: Schema.optionalKey(MailMessageId),
   postedReply: Schema.optionalKey(Schema.Struct({ seq: MailSeq, postedAt: IsoDateTime })),
 });

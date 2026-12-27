@@ -568,7 +568,7 @@ it.effect(
     Effect.gen(function* () {
       const fire = yield* Fire.Fire;
       const input = fireInput();
-      const first = yield* upload("Orders", "Safari");
+      const first = yield* upload("Orders] history", "Safari");
       const paste = yield* upload("Pasted");
       const last = yield* upload("checkout.ts", "WebStorm");
       yield* fire.send({
@@ -605,7 +605,9 @@ it.effect(
       expect(message.context?.records.at(-1)).not.toHaveProperty("fired");
       expect(message.context?.records.at(-1)).not.toHaveProperty("forwardedFire");
       const prompt = withMessageSenderNote(message, input.text);
-      expect(prompt).toContain('1 "Safari, Orders" (image 1). 2 "WebStorm, checkout.ts" (image 3)');
+      expect(prompt).toContain(
+        '1 "Safari, Orders history" (image 1). 2 "WebStorm, checkout.ts" (image 3)',
+      );
       expect(prompt).not.toContain("(image 2)");
       expect(prompt).not.toContain('3 "WebStorm');
       const to = { title: "Order history" };
@@ -620,7 +622,8 @@ it.effect(
         screenshots: [2],
         show: "beside",
       });
-      expect(yield* readDelivery(input.threadId)).toMatchObject({
+      const sent = yield* readDelivery(input.threadId);
+      expect(sent).toMatchObject({
         screenshots: { passed: [2], of: 2 },
         show: "beside",
       });
@@ -634,5 +637,12 @@ it.effect(
         screenshots: { passed: [], of: 2 },
         show: "main",
       });
+      const moved = yield* fire.move({
+        firedThreadId: input.threadId,
+        deliveryId: sent.id,
+        to: { environmentId: here, threadId: yield* startTarget(input.threadId) },
+      });
+      expect(moved.screenshots).toEqual(sent.screenshots);
+      expect(moved.show).toBeUndefined();
     }).pipe(Effect.provide(testLayer())),
 );

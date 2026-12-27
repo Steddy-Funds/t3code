@@ -551,8 +551,9 @@ const make = Effect.gen(function* () {
         JOIN mailbox_outbox_schedule newer
           ON newer.series = older.series AND newer.deliver_at > older.deliver_at
         JOIN mailbox_outbox replacement ON replacement.mail_id = newer.mail_id
-        WHERE previous.closing_json IS NULL AND previous.lost_at IS NULL
+        WHERE previous.caller = 't3' AND previous.closing_json IS NULL AND previous.lost_at IS NULL
           AND replacement.delivered_at IS NOT NULL AND replacement.lost_at IS NULL
+          AND json_extract(replacement.closing_json, '$.outcome') IS NOT 'withdrawn'
           AND NOT EXISTS (
             SELECT 1 FROM mailbox_outbox_message answer
             WHERE answer.mail_id = older.mail_id AND answer.author = 'user'
@@ -737,9 +738,17 @@ const make = Effect.gen(function* () {
       `;
     }),
     lost: Effect.fn("OutboxStore.lost")(function* (mailbox, mailIds, now) {
+      const ids = yield* jsonOf.unknown(mailIds);
       yield* sql`
         UPDATE mailbox_outbox SET lost_at = ${now}
-        WHERE mailbox = ${mailbox} AND mail_id IN (SELECT value FROM json_each(${yield* jsonOf.unknown(mailIds)}))
+        WHERE mailbox = ${mailbox} AND mail_id IN (SELECT value FROM json_each(${ids}))
+      `;
+      yield* sql`
+        DELETE FROM mailbox_outbox_schedule
+        WHERE deliver_at > ${now} AND mail_id IN (
+          SELECT mail_id FROM mailbox_outbox
+          WHERE mailbox = ${mailbox} AND mail_id IN (SELECT value FROM json_each(${ids}))
+        )
       `;
     }),
 

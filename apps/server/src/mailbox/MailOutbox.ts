@@ -360,7 +360,15 @@ const make = Effect.gen(function* () {
           .pipe(Effect.map(Base64Url.encode), Effect.flatMap(decodeKey), Effect.orDie);
         const id = MailId.make(messageId);
         const titled = yield* withTheirTitles(said);
-        const envelope = { v: 1 as const, id, sentAt: yield* nowIso, draft: titled, files, from };
+        const envelope = {
+          v: 1 as const,
+          id,
+          sentAt: yield* nowIso,
+          draft: titled,
+          files,
+          from,
+          ...(schedule && { series: schedule.series }),
+        };
         return store
           .addMail({
             ...(schedule && { schedule }),
@@ -479,6 +487,7 @@ const make = Effect.gen(function* () {
     caller: OutboxCaller,
     mailId: MailId,
     why: Pick<MailWithdrawRequest, "reason">,
+    onlyIfNotDue = false,
   ) {
     const atMailbox = Effect.fnUntraced(function* (
       mail: OutboxStore.OutgoingMail,
@@ -491,6 +500,7 @@ const make = Effect.gen(function* () {
           mailId,
           key,
           ...why,
+          ...(onlyIfNotDue && { onlyIfNotDue: true as const }),
           ...(waitingReplyId === undefined ? {} : { waitingReplyId }),
         })
         .pipe(
@@ -519,8 +529,15 @@ const make = Effect.gen(function* () {
       ) {
         return yield* new MailAlreadyClosedError({ mailId, outcome: mail.closing.outcome });
       }
+      const startedAt = yield* nowIso;
+      if (
+        onlyIfNotDue &&
+        (!mail.envelope.draft.deliverAt || mail.envelope.draft.deliverAt <= startedAt)
+      )
+        return;
       const { outcome, cancelledReplyId, postedReply }: MailWithdrawResponse =
         mail.attemptedAt === null ? { outcome: "withdrawn" } : yield* atMailbox(mail, waitingId);
+      if (outcome === "already_due") return;
       if (postedReply && waitingId) {
         yield* store
           .delivered(waitingId, { ...postedReply, files: [] }, yield* nowIso)
@@ -535,7 +552,7 @@ const make = Effect.gen(function* () {
         const now = yield* nowIso;
         yield* store.cancelWaiting(mailId, now, cancelled);
         if (outcome === "withdrawn") {
-          yield* store.close(mailId, { outcome, closedAt: now, ...why });
+          yield* store.close(mailId, { outcome, closedAt: onlyIfNotDue ? startedAt : now, ...why });
         }
       }).pipe(store.change("outbox.withdraw"));
       if (mail.deliveredAt === null) yield* files.drop(MailMessageId.make(mailId));
@@ -579,14 +596,13 @@ const make = Effect.gen(function* () {
         Equal.equals(previous.envelope.draft, draft)
       )
         return;
-      const withdrawn = yield* withdrawAs(threadless, previous.id, {}).pipe(
-        Effect.as(true),
+      yield* withdrawAs(threadless, previous.id, {}, true).pipe(
         Effect.catchTags({
-          MailAlreadyClosedError: () => Effect.succeed(false),
-          MailNotFoundError: () => Effect.succeed(false),
+          MailAlreadyClosedError: () => Effect.void,
+          MailNotFoundError: () => Effect.void,
         }),
       );
-      if (!withdrawn || deliverAt <= (yield* nowIso)) return;
+      if (yield* store.scheduled(slot).pipe(store.read("outbox.schedule"))) return;
     }
     if (!draft) return;
     yield* sendAs({
@@ -607,7 +623,7 @@ const make = Effect.gen(function* () {
           Effect.as("all_arrived" as const),
           Effect.catchTags({
             MailAlreadyClosedError: () => Effect.succeed("held" as const),
-            MailNotFoundError: () => Effect.succeed("held" as const),
+            MailNotFoundError: () => Effect.succeed("all_arrived" as const),
           }),
         ),
       undelivered: "Couldn't take back an earlier reminder.",

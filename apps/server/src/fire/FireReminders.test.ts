@@ -1,13 +1,18 @@
 import { NodeHttpServer } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import type { FireRemindInput } from "@t3tools/contracts";
+import { AuthSessionId, type FireRemindInput } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 
-import { senderMachine } from "../mailbox/LinkedMachines.testkit.ts";
+import { linkedMachines, senderMachine } from "../mailbox/LinkedMachines.testkit.ts";
 import { MailFromT3 } from "../mailbox/MailOutbox.ts";
 import {
   at,
+  envelopeOf,
+  key,
+  mailIdOf,
+  overLink,
   says,
   setTime,
   snapshotWhere,
@@ -160,4 +165,113 @@ it.effect(
         expect((yield* Effect.flip(remind({ ...today, at: "bad" }))).reason).toBe("refused");
       }),
     ),
+);
+
+it.effect("a linked mailbox retires yesterday's reminder while the sending laptop sleeps", () =>
+  run(
+    Effect.gen(function* () {
+      const { desk, laptop } = yield* linkedMachines;
+      const first = yield* start(laptop);
+      yield* first.remind(today);
+      const previous = yield* first.atMailbox(today);
+      yield* TestClock.adjust("1 second");
+      yield* untilMailIs(desk.mailbox, "open", previous.id);
+      yield* first.remind(tomorrow);
+      const next = yield* first.atMailbox(tomorrow);
+      yield* first.stop;
+      yield* TestClock.setTime(Date.parse(tomorrow.at));
+      const { mails } = yield* untilMailIs(desk.mailbox, "open", next.id);
+      expect(mails.map((mail) => mail.id)).toEqual([next.id]);
+    }),
+  ),
+);
+
+it.effect(
+  "a replacement waiting for the original mail's lock never withdraws an open reminder",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const { store, remind, atMailbox, mailbox } = yield* start(yield* senderMachine());
+        yield* remind(today);
+        const original = yield* atMailbox(today);
+        const editing = yield* store.alone(
+          original.id,
+          Effect.gen(function* () {
+            const fiber = yield* remind({ ...today, drafts: [{ ...draft, rev: 2 }] }).pipe(
+              Effect.forkScoped,
+            );
+            yield* TestClock.adjust("1 second");
+            yield* untilMailIs(mailbox, "open", original.id);
+            return fiber;
+          }),
+        );
+        yield* Fiber.join(editing);
+        expect((yield* atMailbox(today)).closing).toBeNull();
+      }),
+    ),
+);
+
+it.effect("a lost future reminder can be scheduled again with the same drafts", () =>
+  run(
+    Effect.gen(function* () {
+      const { store, remind, atMailbox } = yield* start(yield* senderMachine());
+      yield* remind(today);
+      const original = yield* atMailbox(today);
+      yield* store.lost(original.mailbox, [original.id], at("17:59:59")).pipe(store.change("test"));
+      yield* remind(today);
+      const restored = yield* atMailbox(today);
+      expect(restored.id).not.toBe(original.id);
+      expect(restored.lostAt).toBeNull();
+    }),
+  ),
+);
+
+it.effect("a linked mailbox ignores scheduled-only withdrawals received after the deadline", () =>
+  run(
+    Effect.gen(function* () {
+      const { desk, laptop } = yield* linkedMachines;
+      const { remind, atMailbox } = yield* start(laptop);
+      yield* remind(today);
+      const original = yield* atMailbox(today);
+      yield* TestClock.adjust("1 second");
+      yield* untilMailIs(desk.mailbox, "open", original.id);
+      const response = yield* desk.arrivals.withdraw({
+        mailId: original.id,
+        key: original.key,
+        onlyIfNotDue: true,
+      });
+      expect(response.outcome).toBe("already_due");
+    }),
+  ),
+);
+
+it.effect("two links with identical labels and claims cannot retire each other's reminders", () =>
+  run(
+    Effect.gen(function* () {
+      const { arrivals, mailbox } = yield* start(yield* senderMachine());
+      const deliver = (name: string, session: string, deliverAt: string) => {
+        const id = mailIdOf(name);
+        const envelope = envelopeOf(id, { kind: "reminder", deliverAt });
+        return arrivals.deliver({
+          key,
+          arrivedOver: overLink,
+          sessionId: AuthSessionId.make(session),
+          envelope: {
+            ...envelope,
+            series: "fire:Laptop",
+            from: { origin: "t3", machine: "Laptop", environmentId: envelope.from.environmentId },
+          },
+        });
+      };
+      yield* deliver("first", "one", at("17:59:57"));
+      yield* untilMailIs(mailbox, "open", mailIdOf("first"));
+      yield* deliver("other", "two", at("17:59:58"));
+      yield* untilMailIs(mailbox, "open", mailIdOf("other"));
+      yield* deliver("new", "one", at("17:59:59"));
+      const { mails } = yield* untilMailIs(mailbox, "open", mailIdOf("new"));
+      expect(mails.map((mail) => mail.id).sort()).toEqual(
+        [mailIdOf("other"), mailIdOf("new")].sort(),
+      );
+    }),
+  ),
 );

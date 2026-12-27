@@ -10,7 +10,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   attachMobileMarkedCopies,
   type DrawnMarkedCopy,
+  isMailFileIntegrityError,
   type LocalMailUploadFile,
+  mailFileIntegrityError,
 } from "./attachMobileMarkedCopies";
 
 const mailFile = (name: string, more: object = {}) =>
@@ -136,5 +138,14 @@ describe("attachMobileMarkedCopies", () => {
     const waiting = attachMobileMarkedCopies(messages, some, stuck, stop.signal);
     stop.abort();
     expect(await waiting).toEqual(some);
+
+    const integrityFailing = {
+      draw,
+      upload: () =>
+        Promise.reject(mailFileIntegrityError("The file changed before it could be signed.")),
+    };
+    await expect(
+      attachMobileMarkedCopies(messages, some, integrityFailing, open()),
+    ).rejects.toSatisfy(isMailFileIntegrityError);
   });
 });

@@ -21,7 +21,7 @@ import { compareTimestamps } from "../lib/time";
 export function threadListShells(
   source: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>,
   shelf: "ordinary" | "fired",
-) {
+): Atom.Atom<ReadonlyArray<EnvironmentThreadShell>> {
   return Atom.map(source, (threads) =>
     threads.filter((thread) => (thread.source.fired !== undefined) === (shelf === "fired")),
   ).pipe(Atom.withEquality(arrayElementsEqual<EnvironmentThreadShell>));

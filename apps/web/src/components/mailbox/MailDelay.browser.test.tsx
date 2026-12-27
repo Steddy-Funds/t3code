@@ -236,7 +236,7 @@ describe("putting mail off", () => {
   });
 
   it.each(["answered", "done"] as const)(
-    "shows a pending reply on an %s mail in Delayed alone and brings it back by id",
+    "shows a waiting reply only in Delayed after %s and brings it back by id",
     async (outcome) => {
       await using _desktop = await desktopViewport();
       vi.setSystemTime(new Date(now));

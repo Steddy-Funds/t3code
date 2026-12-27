@@ -239,8 +239,11 @@ const MODELS = {
   "gpt-6-luna": "GPT-6 Luna",
 } as const;
 type Model = keyof typeof MODELS;
-const isCodex = (model: Model): model is Extract<Model, `gpt-${string}` | `gemini-${string}`> =>
-  model.startsWith("gpt-") || model.startsWith("gemini-");
+const isDirectResponses = (model: Model): model is Extract<Model, `gemini-${string}`> =>
+  model.startsWith("gemini-");
+const isCodex = (model: Model): model is Extract<Model, `gpt-${string}`> =>
+  model.startsWith("gpt-");
+const isResponses = (model: Model): boolean => isCodex(model) || isDirectResponses(model);
 const MODEL_EFFORT_SUFFIX = /-(?:minimal|low|medium|high|xhigh|max)$/u;
 export const modelFamily = (model: string): string => model.trim().replace(MODEL_EFFORT_SUFFIX, "");
 export const matchesModelFamily = (requested: string, actual: string): boolean => {
@@ -1093,6 +1096,9 @@ const CODEX_NAMES: Readonly<Record<string, string>> = {
   exec_command: "Bash",
   shell_command: "Bash",
   shell: "Bash",
+  read_file: "Read",
+  write_file: "Write",
+  edit_file: "Edit",
   spawn_agent: "Agent",
   apply_patch: "Edit",
   request_user_input: "AskUserQuestion",
@@ -1473,7 +1479,7 @@ const t3ContextReport = (model: Model) => {
   const descriptions = t3Tools.reduce((sum, tool) => sum + valueText(tool.description).length, 0);
   const schemas = JSON.stringify(t3Tools).length;
   return [
-    `- T3 context: system text ${size((isCodex(model) ? JSON.stringify(buildCodexAdditionalContext({ model }, { browser: true, device: true })) : t3SystemAppend(model)).length)}`,
+    `- T3 context: system text ${size((isResponses(model) ? JSON.stringify(buildCodexAdditionalContext({ model }, { browser: true, device: true })) : t3SystemAppend(model)).length)}`,
     `tool descriptions ${size(descriptions)}`,
     `full tool schemas ${size(schemas)} across ${t3Tools.length} tools.`,
   ].join(", ");
@@ -1602,6 +1608,7 @@ export const buildBase = (
 
 type Base = ReturnType<typeof buildBase> & {
   readonly codex?: typeof ResponsesRequest.Type;
+  readonly direct?: true;
   /** A sandboxed thread's session: T3 puts `preamble` ahead of each user message. */
   readonly sandbox?: {
     readonly context: Contracts.ComputeSessionContext;
@@ -1773,6 +1780,245 @@ const buildCodexBase = (
     deferred: [...t3],
     codex: { ...template, input, reasoning: { ...template.reasoning, effort } },
   };
+};
+
+const DIRECT_NATIVE_TOOLS: ReadonlyArray<ApiTool> = [
+  {
+    name: "exec_command",
+    description: "Run a shell command in the workspace and return its output.",
+    input_schema: {
+      type: "object",
+      properties: { cmd: stringProperty("The shell command to run") },
+      required: ["cmd"],
+    },
+  },
+  {
+    name: "read_file",
+    description: "Read a file from the workspace.",
+    input_schema: {
+      type: "object",
+      properties: { file_path: stringProperty("Path to the file to read") },
+      required: ["file_path"],
+    },
+  },
+  {
+    name: "write_file",
+    description: "Create or overwrite a file in the workspace.",
+    input_schema: {
+      type: "object",
+      properties: {
+        file_path: stringProperty("Path to the file to write"),
+        content: stringProperty("Full file contents"),
+      },
+      required: ["file_path", "content"],
+    },
+  },
+  {
+    name: "edit_file",
+    description: "Replace an exact string in an existing workspace file.",
+    input_schema: {
+      type: "object",
+      properties: {
+        file_path: stringProperty("Path to the file to edit"),
+        old_string: stringProperty("Exact text to replace"),
+        new_string: stringProperty("Replacement text"),
+      },
+      required: ["file_path", "old_string", "new_string"],
+    },
+  },
+  {
+    name: `${T3_PREFIX}tool_search`,
+    description:
+      "Find T3 Code MCP tools not yet declared directly. Returns tool names, descriptions, and JSON schemas and loads them for direct use.",
+    input_schema: {
+      type: "object",
+      properties: { query: stringProperty("Keywords or exact tool name") },
+      required: ["query"],
+    },
+  },
+  {
+    name: `${T3_PREFIX}tool_call`,
+    description: "Invoke any T3 Code MCP tool by exact name after finding its schema.",
+    input_schema: {
+      type: "object",
+      properties: {
+        name: stringProperty("Exact T3 MCP tool name"),
+        arguments: { type: "object", description: "Arguments object for that tool" },
+      },
+      required: ["name"],
+    },
+  },
+];
+
+const DIRECT_EAGER_T3 = new Set([
+  `${T3_PREFIX}orchestrator_capabilities`,
+  `${T3_PREFIX}delegate_task`,
+  `${T3_PREFIX}task_status`,
+]);
+
+const DIRECT_DEFERRED_INSTRUCTIONS =
+  "Deferred T3 tools: only core orchestration tools, `tool_search`, and `tool_call` are declared directly. For any T3 tool not declared directly, call `tool_search` to get its schema and `tool_call({ name, arguments })` to run it.";
+
+export const buildDirectResponsesBase = (options: {
+  readonly model: Model;
+  readonly effort?: string | undefined;
+  readonly subagent?: boolean;
+  readonly forge?: boolean;
+  readonly deviceAccess?: boolean;
+  readonly browserAccess?: boolean;
+  readonly agentFeedback?: Contracts.AgentFeedbackMode;
+  readonly sandboxes?: McpToolUseCase["setup"]["sandboxes"];
+  readonly arm?: Arm;
+  readonly screensMail?: boolean;
+  readonly fired?: boolean;
+}): Base => {
+  const t3 = visibleT3Tools(options);
+  const cwd = "/home/user/app";
+  const effort = options.effort ?? "high";
+  const message = (value: string, role = "developer"): Block => ({
+    type: "message",
+    role,
+    content: [{ type: "input_text", text: value }],
+  });
+  const context = buildCodexAdditionalContext(
+    {
+      model: options.model,
+      reasoningEffort: effort,
+      agentFeedback: options.agentFeedback ?? "off",
+    },
+    {
+      browser: options.browserAccess ?? true,
+      device: options.deviceAccess ?? true,
+      homeWidgets: true,
+      gatewayBudget: true,
+    },
+  );
+  const input: Array<Block> = [
+    message("You are Codex, a coding agent. You and the user share one workspace."),
+    ...Object.entries(context).map(([key, entry]) =>
+      message(`<${key}>${forArm(entry.value, options.arm)}</${key}>`),
+    ),
+    message(DIRECT_DEFERRED_INSTRUCTIONS),
+    message(
+      `<environment_context>\n  <cwd>${cwd}</cwd>\n  <shell>bash</shell>\n</environment_context>`,
+      "user",
+    ),
+  ];
+  const nativeTools = [
+    ...DIRECT_NATIVE_TOOLS,
+    ...t3.filter((tool) => DIRECT_EAGER_T3.has(tool.name)),
+  ];
+  return {
+    model: options.model,
+    system: [],
+    reminders: [],
+    gitStatusAt: 0,
+    environment: { cwd, platform: "linux", date: undefined },
+    nativeTools,
+    t3,
+    deferred: [...t3],
+    direct: true,
+    codex: { input, reasoning: { effort }, tool_choice: "auto" },
+  };
+};
+
+export const directToolName = (name: string): string => {
+  if (name === "Bash") return "exec_command";
+  if (name === "Read") return "read_file";
+  if (name === "Write") return "write_file";
+  if (name === "Edit") return "edit_file";
+  return name.replace(T3_PREFIX, "mcp__t3_code__");
+};
+
+const directToolInput = (name: string, input: unknown): unknown => {
+  if (name === "Bash" && isRecord(input)) {
+    const { command, ...rest } = input;
+    return { ...rest, cmd: input.cmd ?? command };
+  }
+  return input;
+};
+
+export const directMessages = (messages: ReadonlyArray<ApiMessage>): Array<Block> =>
+  messages.flatMap((message) =>
+    message.content.map((block): Block =>
+      block.type === "tool_use"
+        ? {
+            type: "function_call",
+            call_id: block.id,
+            name: directToolName(valueText(block.name)),
+            arguments: JSON.stringify(directToolInput(valueText(block.name), block.input) ?? {}),
+          }
+        : block.type === "tool_result"
+          ? {
+              type: "function_call_output",
+              call_id: block.tool_use_id,
+              output: valueText(block.content),
+            }
+          : {
+              type: "message",
+              role: message.role,
+              content: [
+                {
+                  type: message.role === "user" ? "input_text" : "output_text",
+                  text: valueText(block.text),
+                },
+              ],
+            },
+    ),
+  );
+
+export const searchDirectTools = (
+  t3: ReadonlyArray<ApiTool>,
+  query: string,
+): ReadonlyArray<ApiTool> => {
+  const terms = query
+    .toLowerCase()
+    .split(/[^a-z0-9_]+/u)
+    .filter(Boolean);
+  if (terms.some((term) => term === "remind" || term === "reminder" || term === "reminders")) {
+    terms.push("schedule_task");
+  }
+  return t3
+    .map((tool) => {
+      const bare = normalizeToolName(tool.name).toLowerCase();
+      const desc = valueText(tool.description).toLowerCase();
+      let score = 0;
+      for (const term of terms) {
+        if (term === bare) score += 100;
+        else if (bare.includes(term)) score += 3;
+        else if (desc.includes(term)) score += 1;
+      }
+      return { tool, score };
+    })
+    .filter((entry) => entry.score > 0)
+    .toSorted((a, b) => b.score - a.score)
+    .slice(0, 10)
+    .map((entry) => entry.tool);
+};
+
+const formatDirectSearchResult = (found: ReadonlyArray<ApiTool>) => {
+  const listed: Array<Record<string, unknown>> = [];
+  for (const tool of found) {
+    const full = {
+      name: normalizeToolName(tool.name),
+      description: valueText(tool.description),
+      inputSchema: tool.input_schema,
+    };
+    if (Buffer.byteLength(JSON.stringify({ tools: [...listed, full] }), "utf8") <= 8_000) {
+      listed.push(full);
+      continue;
+    }
+    const compact = {
+      name: normalizeToolName(tool.name),
+      description: valueText(tool.description),
+    };
+    if (Buffer.byteLength(JSON.stringify({ tools: [...listed, compact] }), "utf8") <= 8_000) {
+      listed.push(compact);
+      continue;
+    }
+    break;
+  }
+  return { tools: listed };
 };
 
 /** Moves a base to a case's `world.cwd`: the harness prompt, the shell and file pills follow. */
@@ -2362,7 +2608,11 @@ export const buildMessages = (sample: Sample) => {
     const unloaded = [...new Set(calls.flatMap(({ tool }) => tool ?? []))].filter(
       (tool) => !hasTool(tools, tool.name),
     );
-    if (unloaded.length > 0 && !base.codex) {
+    if (unloaded.length > 0 && base.direct) {
+      for (const tool of unloaded) {
+        if (!hasTool(tools, tool.name)) tools.push(tool);
+      }
+    } else if (unloaded.length > 0 && !base.codex) {
       const id = `toolu_prior_${nextId++}`;
       const query = `select:${unloaded.map((tool) => tool.name).join(",")}`;
       const input = { query, max_results: unloaded.length };
@@ -2381,6 +2631,30 @@ export const buildMessages = (sample: Sample) => {
       push("user", failed ? { ...answer, is_error: true } : answer);
     }
     if (turn.text) push(turn.role, text(turn.text));
+  }
+  if (base.direct) {
+    const loadByBare = (bare: string) => {
+      const found = base.t3.find((tool) => normalizeToolName(tool.name) === bare);
+      if (found && !hasTool(tools, found.name)) tools.push(found);
+    };
+    if (
+      testCase.setup.answeredMail !== undefined ||
+      testCase.setup.unansweredMails !== undefined ||
+      testCase.setup.closedMail !== undefined ||
+      priorTurns.some((turn) =>
+        (turn.toolCalls ?? []).some(
+          (call) => call.tool === "t3_mail" || call.tool === "t3_mail_send",
+        ),
+      )
+    ) {
+      loadByBare("t3_mail");
+      loadByBare("t3_mail_send");
+    }
+    if (testCase.setup.screens !== undefined) {
+      loadByBare("t3_mail_screen");
+      loadByBare("t3_thread_search");
+      loadByBare("t3_thread_read");
+    }
   }
   const { handoff, senderThreadId } = testCase.setup;
   const userText =
@@ -4427,6 +4701,21 @@ const codexRequest = (base: Base, input: ReadonlyArray<Block>) => ({
   input: [...(base.codex?.input ?? []), ...input],
 });
 
+const directRequest = (sample: Sample, input: ReadonlyArray<Block>) => ({
+  model: sample.base.model,
+  stream: true,
+  store: false,
+  parallel_tool_calls: true,
+  tool_choice: "auto",
+  tools: sample.tools.map((tool) => ({
+    type: "function",
+    name: directToolName(tool.name),
+    description: valueText(tool.description),
+    parameters: tool.input_schema,
+  })),
+  input: [...(sample.base.codex?.input ?? []), ...input],
+});
+
 /** The bridge only accepts serialized data. Model code never receives host objects/functions. */
 export const executeCodex = async (
   code: string,
@@ -4673,9 +4962,12 @@ const postModel = Effect.fn("evaluateMcpToolUse.postModel")(function* (
   ).pipe(
     HttpClientRequest.setHeaders({
       ...(apiKey ? { "x-api-key": apiKey } : {}),
-      "anthropic-version": "2023-06-01",
-      // Claude Code sends this beta for `defer_loading` tools and `tool_reference` results.
-      "anthropic-beta": "advanced-tool-use-2025-11-20",
+      ...(responses
+        ? {}
+        : {
+            "anthropic-version": "2023-06-01",
+            "anthropic-beta": "advanced-tool-use-2025-11-20",
+          }),
       ...proxy?.headers,
     }),
     HttpClientRequest.bodyJson(body),
@@ -4725,7 +5017,7 @@ const postModel = Effect.fn("evaluateMcpToolUse.postModel")(function* (
       );
       rateLimit.delayMs = Math.max(rateLimit.delayMs, 5_000 * rateLimit.consecutive429);
       yield* Effect.logWarning(
-        `Model API 429 (${rateLimit.consecutive429}/${rateLimit.stopAt}), waiting ${Math.round(waitMs / 1000)}s.`,
+        `Model API 429 (${rateLimit.consecutive429}/${rateLimit.stopAt}), waiting ${Math.round(waitMs / 1000)}s: ${responseText.slice(0, 200)}`,
       );
       yield* Effect.sleep(Duration.millis(waitMs));
       continue;
@@ -4775,7 +5067,10 @@ export const ranCalls = (
   uses: ReadonlyArray<typeof ToolUse.Type>,
 ) =>
   uses
-    .filter((use) => base.codex !== undefined || hasTool(tools, use.name))
+    .filter((use) => {
+      if (base.direct && normalizeToolName(use.name) === "tool_call") return false;
+      return base.codex !== undefined || hasTool(tools, use.name);
+    })
     .map((use) => recordedCall(step, use));
 
 /**
@@ -4794,7 +5089,11 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
   withPriorRefusals(sample);
   const runPromise = Effect.runPromiseWith(yield* Effect.context<HttpClient.HttpClient>());
   const messages = buildMessages(sample);
-  const input = base.codex ? codexMessages(messages) : undefined;
+  const input = base.direct
+    ? directMessages(messages)
+    : base.codex
+      ? codexMessages(messages)
+      : undefined;
   const transcript: Array<unknown> = [];
   const start = messages.length;
   const calls: Array<Call> = [];
@@ -4802,14 +5101,17 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
   const { usage } = spent;
   let stopReason = "max_steps";
   let finalText = "";
-  // Codex's code-mode cells take more model calls, so a case's own budget grows for it too.
-  const extra = isCodex(config.model) ? 4 : 0;
+  const extra = isResponses(config.model) ? 4 : 0;
   const maxSteps = testCase.maxSteps === undefined ? config.maxSteps : testCase.maxSteps + extra;
   let modelCalls = 0;
   for (let step = 0; step < maxSteps; step++) {
     modelCalls++;
     const response = input
-      ? yield* callCodex(config, codexRequest(base, input), config.rateLimit)
+      ? yield* callCodex(
+          config,
+          base.direct ? directRequest(sample, input) : codexRequest(base, input),
+          config.rateLimit,
+        )
       : yield* callModel(
           config.apiKey,
           requestBody(sample, config.effort, messages),
@@ -4883,17 +5185,34 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
         };
         return yield* Effect.tryPromise({
           try: async () => {
-            const output =
-              use.name === "exec"
-                ? await executeCodex(
-                    valueText(use.input),
-                    codexCatalog(base),
-                    answer,
-                    sample.codeStore,
-                  )
-                : await answer(use.name, use.input, false);
+            let output: unknown;
+            if (use.name === "exec" && !base.direct) {
+              output = await executeCodex(
+                valueText(use.input),
+                codexCatalog(base),
+                answer,
+                sample.codeStore,
+              );
+            } else if (base.direct && normalizeToolName(use.name) === "tool_search") {
+              const query = isRecord(use.input) ? valueText(use.input.query) : "";
+              const found = searchDirectTools(base.t3, query);
+              for (const tool of found) {
+                if (!hasTool(sample.tools, tool.name)) sample.tools.push(tool);
+              }
+              output = formatDirectSearchResult(found);
+            } else if (base.direct && normalizeToolName(use.name) === "tool_call") {
+              const target = isRecord(use.input) ? valueText(use.input.name) : "";
+              const targetArgs = isRecord(use.input) ? (use.input.arguments ?? {}) : {};
+              const fullName = isT3Name(target) ? target : `${T3_PREFIX}${target}`;
+              output = await answer(fullName, targetArgs, true);
+            } else {
+              output = await answer(use.name, use.input, false);
+            }
             const item = {
-              type: use.name === "exec" ? "custom_tool_call_output" : "function_call_output",
+              type:
+                use.name === "exec" && !base.direct
+                  ? "custom_tool_call_output"
+                  : "function_call_output",
               call_id: use.id,
               output: valueText(output),
             };
@@ -5005,6 +5324,7 @@ export const summarize = (
   options: { readonly header: string; readonly shellModel: ShellModel; readonly model: Model },
   before?: Map<string, number>,
 ) => {
+  const direct = isDirectResponses(options.model);
   const codex = isCodex(options.model);
   const { model } = options;
   const priced = isPricedModel(model);
@@ -5069,11 +5389,15 @@ export const summarize = (
       : `- Estimated cost $${cost.toFixed(2)}, $${(cost / rows.length).toFixed(3)} per sample.`,
     `- Agent tokens: ${agent.tokens}${priced ? ` ($${agent.cost.toFixed(2)}).` : "."}`,
     `- Shell simulator (${options.shellModel}) tokens: ${shell.tokens} (API-price estimate $${shell.cost.toFixed(2)}).`,
-    ...(codex
+    ...(direct
       ? [
-          "- Code-mode tools use case mocks and a simulated machine. Native subagent prompts and asynchronous notifications are approximate.",
+          "- Direct Responses tools use case mocks and a simulated machine with T3's deferred tool search/call interface.",
         ]
-      : [identityNote]),
+      : codex
+        ? [
+            "- Code-mode tools use case mocks and a simulated machine. Native subagent prompts and asynchronous notifications are approximate.",
+          ]
+        : [identityNote]),
     ...(rows.some((row) => row.role === "native-subagent") ? [nativeNote] : []),
     "",
     ...table("Cases", (row) => row.id, before !== undefined),
@@ -5180,8 +5504,10 @@ const main = Effect.gen(function* () {
       .map((name) => path.join(casesDir, name));
   const cases = (yield* Effect.forEach(caseFiles, (file) => readNdjson(file, decodeCase))).flat();
   const wanted = flags.case?.flatMap((ids) => ids.split(","));
+  const direct = isDirectResponses(flags.model);
   const codex = isCodex(flags.model);
-  const harness = codex ? "codex" : "claude";
+  const responses = direct || codex;
+  const harness = responses ? "codex" : "claude";
   const selectedCases = cases.filter(
     ({ id, setup }) =>
       (wanted === undefined || wanted.includes(id)) &&
@@ -5250,15 +5576,19 @@ const main = Effect.gen(function* () {
       };
     }),
   );
-  // Trimmed captures without user data ship beside the cases. `--template` also takes a raw
-  // CLIProxyAPI capture.
   const templatePath =
     flags.template ||
-    path.join(import.meta.dirname, "templates", codex ? "codex.json.gz" : "claude.json.gz");
-  const templateBytes = yield* fs.readFile(templatePath);
-  const template = new TextDecoder().decode(
-    templatePath.endsWith(".gz") ? NodeZlib.gunzipSync(templateBytes) : templateBytes,
-  );
+    (direct
+      ? ""
+      : path.join(import.meta.dirname, "templates", codex ? "codex.json.gz" : "claude.json.gz"));
+  const template =
+    templatePath === ""
+      ? ""
+      : new TextDecoder().decode(
+          templatePath.endsWith(".gz")
+            ? NodeZlib.gunzipSync(yield* fs.readFile(templatePath))
+            : yield* fs.readFile(templatePath),
+        );
   const keepUserInstructions = flags["user-instructions"] === "keep";
   const buildFor = (
     role: McpToolUseCase["setup"]["role"],
@@ -5270,51 +5600,66 @@ const main = Effect.gen(function* () {
     screensMail = false,
     fired = false,
   ): Effect.Effect<Base, Schema.SchemaError> =>
-    codex
-      ? decodeCodexCapture(template).pipe(
-          Effect.map((capture) =>
-            buildCodexBase(capture.request.provider_native, {
-              model: flags.model,
-              keepUserInstructions,
-              effort: flags.effort,
-              subagent: role === "delegated-child",
-              forge,
-              deviceAccess,
-              browserAccess,
-              agentFeedback,
-              sandboxes,
-              arm: flags.arm,
-              screensMail,
-              fired,
-            }),
-          ),
-        )
-      : decodeCapture(template).pipe(
-          Effect.flatMap((capture) => {
-            const built = buildBase(capture.request.provider_native, {
-              model: flags.model,
-              keepUserInstructions,
-              subagent: role === "delegated-child",
-              nativeSubagent: role === "native-subagent",
-              forge,
-              deviceAccess,
-              browserAccess,
-              agentFeedback,
-              sandboxes,
-              arm: flags.arm,
-              screensMail,
-              fired,
-            });
-            return role === "native-subagent"
-              ? Effect.promise(() =>
-                  t3SubagentContext(flags.model, deviceAccess, browserAccess),
-                ).pipe(Effect.map((subagentContext): Base => ({ ...built, subagentContext })))
-              : Effect.succeed(built);
+    direct
+      ? Effect.succeed(
+          buildDirectResponsesBase({
+            model: flags.model,
+            effort: flags.effort,
+            subagent: role === "delegated-child",
+            forge,
+            deviceAccess,
+            browserAccess,
+            agentFeedback,
+            sandboxes,
+            arm: flags.arm,
+            screensMail,
+            fired,
           }),
-        );
-  // Codex has no native subagents; its cases with that role run as top-level threads.
+        )
+      : codex
+        ? decodeCodexCapture(template).pipe(
+            Effect.map((capture) =>
+              buildCodexBase(capture.request.provider_native, {
+                model: flags.model,
+                keepUserInstructions,
+                effort: flags.effort,
+                subagent: role === "delegated-child",
+                forge,
+                deviceAccess,
+                browserAccess,
+                agentFeedback,
+                sandboxes,
+                arm: flags.arm,
+                screensMail,
+                fired,
+              }),
+            ),
+          )
+        : decodeCapture(template).pipe(
+            Effect.flatMap((capture) => {
+              const built = buildBase(capture.request.provider_native, {
+                model: flags.model,
+                keepUserInstructions,
+                subagent: role === "delegated-child",
+                nativeSubagent: role === "native-subagent",
+                forge,
+                deviceAccess,
+                browserAccess,
+                agentFeedback,
+                sandboxes,
+                arm: flags.arm,
+                screensMail,
+                fired,
+              });
+              return role === "native-subagent"
+                ? Effect.promise(() =>
+                    t3SubagentContext(flags.model, deviceAccess, browserAccess),
+                  ).pipe(Effect.map((subagentContext): Base => ({ ...built, subagentContext })))
+                : Effect.succeed(built);
+            }),
+          );
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}:${setup.sandboxes ?? ""}:${setup.screens !== undefined}:${setup.fire === "route"}`;
+    `${responses && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}:${setup.sandboxes ?? ""}:${setup.screens !== undefined}:${setup.fire === "route"}`;
   const base = yield* buildFor("top", true, true, true);
   const bases = new Map<string, Base>([["top:true:true:true:off::false:false", base]]);
   for (const testCase of selected) {
@@ -5357,9 +5702,11 @@ const main = Effect.gen(function* () {
       yield* Effect.scoped(Effect.andThen(withDevices(sample), withBackgroundWait(sample)));
       withPriorRefusals(sample);
       const messages = buildMessages(sample);
-      const body = sample.base.codex
-        ? codexRequest(sample.base, codexMessages(messages))
-        : requestBody(sample, effort, messages);
+      const body = sample.base.direct
+        ? directRequest(sample, directMessages(messages))
+        : sample.base.codex
+          ? codexRequest(sample.base, codexMessages(messages))
+          : requestBody(sample, effort, messages);
       process.stdout.write(`${yield* encodeJson(body)}\n`);
     }
     return;
@@ -5367,7 +5714,7 @@ const main = Effect.gen(function* () {
   // oxlint-disable-next-line t3code/prefer-redacted-config -- the runner strips this key from its own output through privateValues
   const apiKey = yield* Config.String("ANTHROPIC_API_KEY").pipe(Config.withDefault(""));
   const out = flags.out;
-  const useProxy = codex;
+  const useProxy = responses;
   if ((!apiKey && !useProxy) || out === undefined) {
     const message =
       "Set ANTHROPIC_API_KEY and pass --out <directory>. ANTHROPIC_AUTH_TOKEN and ANTHROPIC_BASE_URL are never used; set T3CODE_EVAL_ANTHROPIC_URL to use another endpoint.";
@@ -5379,7 +5726,7 @@ const main = Effect.gen(function* () {
     model: flags.model,
     ...(useProxy || !isPricedModel(flags["shell-model"]) ? { proxy: proxyConfig() } : {}),
     effort,
-    maxSteps: flags["max-steps"] ?? (codex ? 10 : 6),
+    maxSteps: flags["max-steps"] ?? (responses ? 10 : 6),
     shellModel: flags["shell-model"],
     ...(stopOn429 === undefined
       ? {}
@@ -5527,7 +5874,8 @@ const main = Effect.gen(function* () {
     { concurrency: flags.concurrency, discard: true },
   ).pipe(Effect.ignore);
   const samples = flags.samples === undefined ? "2-3 (adaptive)" : flags.samples;
-  const header = `Commit \`${commit}\`, ${flags.model} at ${effort} effort, user instructions ${flags["user-instructions"]}, arm ${flags.arm}, ${samples} samples per case, template \`${path.basename(templatePath)}\``;
+  const templateLabel = templatePath === "" ? "direct-responses" : path.basename(templatePath);
+  const header = `Commit \`${commit}\`, ${flags.model} at ${effort} effort, user instructions ${flags["user-instructions"]}, arm ${flags.arm}, ${samples} samples per case, template \`${templateLabel}\``;
   const finished = new Set(rows.map((row) => row.id)).size;
   const stopped = [
     ...(abortReason === undefined ? [] : [`- Aborted: ${abortReason.message}`]),

@@ -14,9 +14,11 @@ import {
   answerToolCall,
   assertRespondingModel,
   buildBase,
+  buildDirectResponsesBase,
   buildMessages,
   decodeMessagesResponse,
   decodeResponsesBody,
+  directMessages,
   failedEarly,
   executeCodex,
   gradeSample,
@@ -28,6 +30,7 @@ import {
   normalizeToolName,
   pastedText,
   type SampleRun,
+  searchDirectTools,
   shellRequest,
   startResults,
   summarize,
@@ -1844,3 +1847,39 @@ it.effect("reads responding model from plain and streamed messages and responses
     );
   }),
 );
+
+it("builds direct Responses base, prior calls, and tool search for Gemini", () => {
+  const base = buildDirectResponsesBase({ model: "gemini-4-neon-high", effort: "high" });
+  assert.isTrue(base.direct);
+  assert.strictEqual(normalizeToolName("read_file"), "Read");
+  assert.strictEqual(normalizeToolName("write_file"), "Write");
+  assert.strictEqual(normalizeToolName("edit_file"), "Edit");
+  const found = searchDirectTools(base.t3, "mail");
+  assert.isTrue(found.some((tool) => normalizeToolName(tool.name) === "t3_mail"));
+  assert.isTrue(found.some((tool) => normalizeToolName(tool.name) === "t3_mail_send"));
+  const converted = directMessages([
+    {
+      role: "assistant",
+      content: [
+        { type: "tool_use", id: "c1", name: "Bash", input: { command: "ls" } },
+        { type: "tool_use", id: "c2", name: "mcp__t3-code__t3_mail", input: { action: "list" } },
+      ],
+    },
+    {
+      role: "user",
+      content: [
+        { type: "tool_result", tool_use_id: "c1", content: "README.md" },
+        { type: "tool_result", tool_use_id: "c2", content: "{}" },
+      ],
+    },
+  ]);
+  assert.deepEqual(
+    converted.map((item) => [item.type, item.name ?? item.call_id]),
+    [
+      ["function_call", "exec_command"],
+      ["function_call", "mcp__t3_code__t3_mail"],
+      ["function_call_output", "c1"],
+      ["function_call_output", "c2"],
+    ],
+  );
+});

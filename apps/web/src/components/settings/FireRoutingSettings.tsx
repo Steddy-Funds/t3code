@@ -1,4 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
+  AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
   isManagedSettingPath,
   type EnvironmentId,
@@ -7,6 +9,7 @@ import {
 import { createModelSelection } from "@t3tools/shared/model";
 import { useGT, useMessages } from "gt-react";
 
+import { resolveFireEnvironmentId } from "~/fire/outbox";
 import {
   useClientSettings,
   useEnvironmentSettings,
@@ -18,11 +21,10 @@ import {
   type EnvironmentPresentation,
   useEnvironments,
   useEnvironmentProvidersIgnoringCheckedAt,
-  usePrimaryEnvironmentId,
 } from "../../state/environments";
-import { useMailboxEnvironmentId } from "../../state/mailbox";
+import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
-import { useEnvironmentScope } from "../../state/session";
+import { useEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { resolveDefaultModelSettingsPresentation } from "./ProjectDefaultsSettings.logic";
@@ -42,24 +44,19 @@ export function FireRoutingSettings({
   const setting = useSearchableSetting();
   const { environments } = useEnvironments();
   const selected = useClientSettings((settings) => settings.fireEnvironmentId);
-  const mailbox = useMailboxEnvironmentId();
-  const primary = usePrimaryEnvironmentId();
+  useAtomValue(localEnvironmentIdAtom);
+  useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
   const machines = environments.filter(
     ({ serverConfig }) =>
       serverConfig?.environment.capabilities.fireDesktop ||
       serverConfig?.environment.capabilities.fire,
   );
-  const connected = machines.filter((machine) => machine.connection.phase === "connected");
-  const automatic =
-    machines.find(({ environmentId }) => environmentId === mailbox) ??
-    connected.find(
-      ({ environmentId, serverConfig }) =>
-        environmentId === primary && serverConfig?.environment.capabilities.fireDesktop,
-    ) ??
-    connected.find(({ serverConfig }) => serverConfig?.environment.capabilities.fireDesktop) ??
-    connected.find(({ environmentId }) => environmentId === primary) ??
-    connected[0];
-  const chosen = selected ?? automatic?.environmentId ?? null;
+  const resolved = resolveFireEnvironmentId(selected);
+  const chosen =
+    selected ??
+    (resolved && machines.some(({ environmentId }) => environmentId === resolved)
+      ? resolved
+      : null);
   const machine = machines.find(({ environmentId }) => environmentId === chosen);
   const items = machines.map(({ environmentId, label }) => ({ value: environmentId, label }));
   if (!machine && chosen !== null) {

@@ -598,7 +598,7 @@ export function MailBundleComposer(props: {
               />
             )}
 
-            {sending || voiceInput.sendPending ? (
+            {sending ? (
               <View
                 accessible
                 accessibilityRole="progressbar"
@@ -610,7 +610,11 @@ export function MailBundleComposer(props: {
             ) : (
               <ComposerActionButton
                 size={chrome.controlSize}
-                accessibilityLabel={gt({ context: "verb, sends the reply" })`Send`}
+                accessibilityLabel={
+                  voiceInput.sendPending
+                    ? gt`Sending`
+                    : gt({ context: "verb, sends the reply" })`Send`
+                }
                 icon="arrow.up"
                 variant="primary"
                 disabled={submitDisabled}

@@ -219,6 +219,8 @@ interface DictationHarness {
   readonly publish: () => void;
   readonly add: (stored: StoredMail) => StoredMail;
   readonly updateMail: (mailId: MailId, mutate: (detail: MailDetail) => MailDetail) => void;
+  readonly holdNextReply: () => () => void;
+  readonly takeHeldReply: () => Promise<void> | null;
 }
 
 const subscribers = new Set<Queue.Queue<MailboxSnapshot>>();
@@ -232,6 +234,7 @@ function createHarness(): DictationHarness {
     readonly mails: ReadonlyArray<{ readonly mailId: MailId; readonly lastSeen: number }>;
   }> = [];
   const delayCalls: Array<MailDelayInput> = [];
+  let heldReply: PromiseWithResolvers<void> | null = null;
   let closedRevision = 0;
 
   const snapshot = (): MailboxSnapshot => {
@@ -273,6 +276,16 @@ function createHarness(): DictationHarness {
       if (stored.detail.status.state === "closed") closedRevision += 1;
       publish();
       appAtomRegistry.refresh(mailboxEnvironment.mail({ environmentId: ENV, input: { mailId } }));
+    },
+    holdNextReply: () => {
+      const gate = Promise.withResolvers<void>();
+      heldReply = gate;
+      return () => gate.resolve();
+    },
+    takeHeldReply: () => {
+      const gate = heldReply;
+      heldReply = null;
+      return gate ? gate.promise : null;
     },
   };
 }
@@ -338,9 +351,9 @@ function installRpc(harness: DictationHarness) {
               }
               return Effect.succeed(stored.detail);
             }),
-          [WS_METHODS.mailboxReply]: (input: MailReplyInput) =>
-            Effect.sync((): MailHeldResult => {
-              const current = activeHarness!;
+          [WS_METHODS.mailboxReply]: (input: MailReplyInput) => {
+            const current = activeHarness!;
+            const applyReply = (): MailHeldResult => {
               current.replyCalls.push(input);
               for (const entry of input.mails) {
                 const stored = current.mails.get(entry.mailId);
@@ -378,7 +391,14 @@ function installRpc(harness: DictationHarness) {
                 );
               }
               return { now: AT, undoUntil: AT };
-            }),
+            };
+            const gate = current.takeHeldReply();
+            if (gate === null) return Effect.sync(applyReply);
+            return Effect.promise(async () => {
+              await gate;
+              return applyReply();
+            });
+          },
           [WS_METHODS.mailboxDone]: (input: {
             readonly mails: ReadonlyArray<{ readonly mailId: MailId; readonly lastSeen: number }>;
           }) =>
@@ -2326,5 +2346,151 @@ describe("mobile mailbox dictation", () => {
       });
       expect(onCancel).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it("shows at most one spinner while transcribing a pending Send and swaps once actual sending starts", async () => {
+    const harness = createHarness();
+    const m1 = harness.add(
+      makeMail({
+        title: "Single spinner reply",
+        agent: "Release Bot",
+        body: "Confirm release.",
+        questions: [yesNoQuestion("q1", "Deploy API?")],
+      }),
+    );
+    const bundle: MailBundle = { id: "bundle-single-spinner", title: "Release" };
+    const b1 = harness.add(
+      makeMail({
+        title: "API row",
+        agent: "API Bot",
+        body: "API body.",
+        bundle,
+        questions: [yesNoQuestion("bq1", "Deploy API?")],
+      }),
+    );
+    harness.add(
+      makeMail({
+        title: "Web row",
+        agent: "Web Bot",
+        body: "Web body.",
+        bundle,
+      }),
+    );
+    installRpc(harness);
+    const voice = await armTranscriber();
+
+    const dom = await renderNode(mailScreen(m1.detail.id));
+    await flush();
+
+    await click(dom.querySelector('[aria-label="Start dictation: Deploy API?"]'));
+    await click(dom.querySelector('[aria-label="Send"]'));
+    expect(voice.pending).toHaveLength(1);
+    expect(dom.querySelectorAll("[data-activity-indicator]")).toHaveLength(1);
+    expect(
+      dom.querySelector('[aria-label="Transcribing: Deploy API?"] [data-activity-indicator]'),
+    ).not.toBeNull();
+    const questionPendingSend = dom.querySelector('[aria-label="Sending"]');
+    expect(questionPendingSend?.getAttribute("role")).toBe("button");
+    expect(questionPendingSend?.getAttribute("aria-disabled")).toBe("true");
+    expect(questionPendingSend?.querySelector("[data-activity-indicator]")).toBeNull();
+    expect(questionPendingSend?.querySelector('[data-symbol="arrow.up"]')).not.toBeNull();
+
+    await act(async () => {
+      dom
+        .querySelector('[aria-label="Transcribing: Deploy API?"]')!
+        .dispatchEvent(
+          new CustomEvent("t3-accessibility-action", { detail: { actionName: "cancel" } }),
+        );
+    });
+    await flush();
+    expect(dom.querySelectorAll("[data-activity-indicator]")).toHaveLength(0);
+    expect(dom.querySelector('[aria-label="Send"]')).not.toBeNull();
+
+    await click(dom.querySelector('[aria-label="Start dictation"]'));
+    await click(dom.querySelector('[aria-label="Send"]'));
+    expect(voice.pending).toHaveLength(2);
+    expect(dom.querySelectorAll("[data-activity-indicator]")).toHaveLength(1);
+    expect(
+      dom.querySelector('[aria-label="Transcribing"] [data-activity-indicator]'),
+    ).not.toBeNull();
+    const replyPendingSend = dom.querySelector('[aria-label="Sending"]');
+    expect(replyPendingSend?.getAttribute("role")).toBe("button");
+    expect(replyPendingSend?.getAttribute("aria-disabled")).toBe("true");
+    expect(replyPendingSend?.querySelector("[data-activity-indicator]")).toBeNull();
+
+    const releaseSingleReply = harness.holdNextReply();
+    await act(async () => {
+      voice.pending[1]!.resolve("Ship single");
+    });
+    await flush();
+
+    expect(dom.querySelectorAll("[data-activity-indicator]")).toHaveLength(1);
+    expect(
+      dom.querySelector('[role="progressbar"][aria-label="Sending"] [data-activity-indicator]'),
+    ).not.toBeNull();
+    expect(dom.querySelector('[aria-label="Transcribing"]')).toBeNull();
+
+    await act(async () => {
+      releaseSingleReply();
+    });
+    await flush();
+    expect(harness.replyCalls).toHaveLength(1);
+    expect(dom.querySelectorAll("[data-activity-indicator]")).toHaveLength(0);
+
+    await renderNode(mailScreen(b1.detail.id));
+    await flush();
+
+    await click(dom.querySelector('[aria-label="Start dictation: Deploy API?"]'));
+    await click(dom.querySelector('[aria-label="Send"]'));
+    expect(voice.pending).toHaveLength(3);
+    expect(dom.querySelectorAll("[data-activity-indicator]")).toHaveLength(1);
+    expect(
+      dom.querySelector('[aria-label="Transcribing: Deploy API?"] [data-activity-indicator]'),
+    ).not.toBeNull();
+    const bundleQuestionSend = dom.querySelector('[aria-label="Sending"]');
+    expect(bundleQuestionSend?.getAttribute("role")).toBe("button");
+    expect(bundleQuestionSend?.getAttribute("aria-disabled")).toBe("true");
+    expect(bundleQuestionSend?.querySelector("[data-activity-indicator]")).toBeNull();
+
+    await act(async () => {
+      dom
+        .querySelector('[aria-label="Transcribing: Deploy API?"]')!
+        .dispatchEvent(
+          new CustomEvent("t3-accessibility-action", { detail: { actionName: "cancel" } }),
+        );
+    });
+    await flush();
+    expect(dom.querySelectorAll("[data-activity-indicator]")).toHaveLength(0);
+
+    await click(dom.querySelector('[aria-label="Start dictation"]'));
+    await click(dom.querySelector('[aria-label="Send"]'));
+    expect(voice.pending).toHaveLength(4);
+    expect(dom.querySelectorAll("[data-activity-indicator]")).toHaveLength(1);
+    expect(
+      dom.querySelector('[aria-label="Transcribing"] [data-activity-indicator]'),
+    ).not.toBeNull();
+    const bundleReplySend = dom.querySelector('[aria-label="Sending"]');
+    expect(bundleReplySend?.getAttribute("role")).toBe("button");
+    expect(bundleReplySend?.getAttribute("aria-disabled")).toBe("true");
+    expect(bundleReplySend?.querySelector("[data-activity-indicator]")).toBeNull();
+
+    const releaseBundleReply = harness.holdNextReply();
+    await act(async () => {
+      voice.pending[3]!.resolve("Ship bundle");
+    });
+    await flush();
+
+    expect(dom.querySelectorAll("[data-activity-indicator]")).toHaveLength(1);
+    expect(
+      dom.querySelector('[role="progressbar"][aria-label="Sending"] [data-activity-indicator]'),
+    ).not.toBeNull();
+    expect(dom.querySelector('[aria-label="Transcribing"]')).toBeNull();
+
+    await act(async () => {
+      releaseBundleReply();
+    });
+    await flush();
+    expect(harness.replyCalls).toHaveLength(2);
+    expect(dom.querySelectorAll("[data-activity-indicator]")).toHaveLength(0);
   });
 });

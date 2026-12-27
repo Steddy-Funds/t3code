@@ -12,6 +12,8 @@ process.env.EXPO_NO_TYPESCRIPT_SETUP = "1";
 
 const APP_VARIANT = resolveAppVariant(repoEnv.APP_VARIANT);
 const isIosPersonalTeamBuild = repoEnv.T3CODE_IOS_PERSONAL_TEAM === "1";
+const iosPersonalTeamWidgetsEnabled = isIosPersonalTeamBuild && repoEnv.T3CODE_IOS_WIDGETS === "1";
+const iosWidgetsEnabled = !isIosPersonalTeamBuild || iosPersonalTeamWidgetsEnabled;
 const requestedIosApsEnvironment = resolveIosApsEnvironment(repoEnv.T3CODE_IOS_APS_ENVIRONMENT);
 const iosPersonalTeamPushEnabled =
   isIosPersonalTeamBuild && requestedIosApsEnvironment !== undefined;
@@ -401,8 +403,11 @@ const config: ExpoConfig = {
       ? [
           [
             "./plugins/withoutIosPersonalTeamCapabilities.cjs",
-            { keepPushNotifications: iosPersonalTeamPushEnabled },
-          ] as [string, { keepPushNotifications: boolean }],
+            {
+              keepPushNotifications: iosPersonalTeamPushEnabled,
+              keepAppGroups: iosPersonalTeamWidgetsEnabled,
+            },
+          ] as [string, { keepPushNotifications: boolean; keepAppGroups: boolean }],
         ]
       : []),
     "expo-asset",
@@ -552,7 +557,7 @@ const config: ExpoConfig = {
     // Compile out the unused pedometer to avoid an iOS motion purpose string.
     ["expo-sensors", { motionPermission: false }],
     // Mods run in reverse order; expo-widgets must create and wipe the target before assets are added.
-    ...(!isIosPersonalTeamBuild ? ["./plugins/withWidgetLogoAsset.cjs", widgetsPlugin] : []),
+    ...(iosWidgetsEnabled ? ["./plugins/withWidgetLogoAsset.cjs", widgetsPlugin] : []),
     "./plugins/withAndroidNetworkSecurityConfig.cjs",
     "./plugins/withAndroidGradleHeap.cjs",
     "./plugins/withAndroidInputBackground.cjs",

@@ -14,11 +14,13 @@ import {
   MailProjectIcon,
   MailReply,
   type MailReplyDraft,
+  type MailReplyDisposition,
   type MailSummary,
   type MailSurface,
   MailUserMessage,
   MailWait,
   MailWritten,
+  type MailSaid,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -39,9 +41,12 @@ import {
   MailRowSummary,
   mailSummaryOf,
   rowSummaryOf,
+  ScheduledReply,
+  nextSeq,
   type UserSaid,
 } from "./mailRecord.ts";
 import {
+  afterAgentMessage,
   backSince,
   closingKnownToSender,
   incomingOf,
@@ -53,6 +58,7 @@ import { replyForSender } from "./policyAnswer.ts";
 import { makePolicyQuestionRows, type PolicyQuestionRows } from "./policyQuestionRows.ts";
 
 const MailRow = Schema.Struct({
+  waitingReply: Schema.NullOr(Schema.fromJsonString(ScheduledReply)),
   id: MailId,
   keyHash: Schema.String,
   revision: Schema.Int,
@@ -101,6 +107,8 @@ const AskedMailRow = Schema.Struct({
   after: Schema.Int,
   closedAt: Schema.NullOr(IsoDateTime),
   askedHash: Schema.String,
+  settledId: Schema.NullOr(MailMessageId),
+  settledSeq: Schema.NullOr(Schema.Int),
 });
 const NoticeRow = Schema.Struct({
   eventId: Schema.Int,
@@ -115,6 +123,7 @@ const NewMessageRow = Schema.Struct({
   policyQuestionId: Schema.NullOr(Schema.String),
 });
 
+const decodeScheduled = Schema.decodeUnknownEffect(Schema.fromJsonString(ScheduledReply));
 const decodeMailRow = Schema.decodeUnknownEffect(MailRow);
 const decodeSaidRows = Schema.decodeUnknownEffect(Schema.Array(SaidRow));
 const decodeListRows = Schema.decodeUnknownEffect(Schema.Array(ListRow));
@@ -131,6 +140,7 @@ const jsonOf = {
   origin: Schema.encodeEffect(Schema.fromJsonString(MailOrigin)),
   envelope: Schema.encodeEffect(Schema.fromJsonString(MailEnvelope)),
   written: Schema.encodeEffect(Schema.fromJsonString(MailWritten)),
+  scheduled: Schema.encodeEffect(Schema.fromJsonString(ScheduledReply)),
   agentMessage: Schema.encodeEffect(Schema.fromJsonString(MailAgentMessage)),
   userMessage: Schema.encodeEffect(Schema.fromJsonString(MailUserMessage)),
   arrival: Schema.encodeEffect(Schema.fromJsonString(MailArrival)),
@@ -146,6 +156,7 @@ export interface MailAsk {
   readonly keyHash: MailKeyHash;
   readonly after: number;
   readonly closedAt: IsoDateTime | null;
+  readonly waitingReplyId?: MailMessageId;
 }
 
 interface MailRows {
@@ -160,8 +171,14 @@ interface ClosedRows {
 
 type Changeable = Pick<
   MailRecord,
-  "standing" | "queuedAt" | "opened" | "bundle" | "written" | "screenerThreadId"
+  "standing" | "queuedAt" | "opened" | "bundle" | "written" | "screenerThreadId" | "waitingReply"
 >;
+
+type AgentReply = MailSaid & {
+  readonly id: MailMessageId;
+  readonly at: IsoDateTime;
+  readonly deliverAt?: IsoDateTime;
+};
 
 export interface PendingNotice {
   readonly eventId: number;
@@ -204,7 +221,17 @@ export class MailStore extends Context.Service<
       readonly inBundles: (bundleIds: ReadonlyArray<string>) => Rows<ReadonlyArray<MailId>>;
 
       readonly mailOfMessage: (id: MailMessageId) => Rows<MailId | null>;
-      readonly addAgentMessage: (record: MailRecord, message: MailAgentMessage) => Rows<MailRecord>;
+      readonly scheduled: (mailId: MailId, id: MailMessageId) => Rows<ScheduledReply | null>;
+      readonly postReply: (
+        record: MailRecord,
+        reply: AgentReply,
+        now: IsoDateTime,
+      ) => Rows<{
+        readonly record: MailRecord;
+        readonly seq: number;
+        readonly disposition: MailReplyDisposition;
+      }>;
+      readonly deliverDueReply: (record: MailRecord, now: IsoDateTime) => Rows<MailRecord>;
       readonly addUserMessage: (
         record: MailRecord,
         message: MailUserMessage,
@@ -325,6 +352,18 @@ const make = Effect.gen(function* () {
     WHERE author = 'user' AND handed_out_at IS NULL AND undone_at IS NULL
   `;
   yield* sql`
+    CREATE TABLE IF NOT EXISTS mailbox_scheduled_reply (
+      message_id TEXT PRIMARY KEY,
+      mail_id TEXT NOT NULL,
+      message_json TEXT NOT NULL,
+      pending INTEGER NOT NULL DEFAULT 1
+    )
+  `;
+  yield* sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS mailbox_one_scheduled_reply
+    ON mailbox_scheduled_reply (mail_id) WHERE pending = 1
+  `;
+  yield* sql`
     CREATE TABLE IF NOT EXISTS mailbox_message_wait (
       message_id TEXT PRIMARY KEY,
       wait_json TEXT NOT NULL
@@ -387,7 +426,9 @@ const make = Effect.gen(function* () {
         standing_json AS "standing", visible AS "visible", arrived_at AS "arrivedAt",
         queued_at AS "queuedAt", opened AS "opened", origin_json AS "origin",
         envelope_json AS "envelope", summary_json AS "summary", written_json AS "written",
-        screener_thread_id AS "screenerThreadId"
+        screener_thread_id AS "screenerThreadId",
+        (SELECT message_json FROM mailbox_scheduled_reply
+          WHERE mail_id = ${mailId} AND pending = 1) AS "waitingReply"
       FROM mailbox_mail WHERE mail_id = ${mailId}
     `;
     if (row === undefined) return yield* new MailNotFoundError({ mailId });
@@ -426,8 +467,37 @@ const make = Effect.gen(function* () {
     now: IsoDateTime,
     { announces } = { announces: true },
   ) {
-    const next: MailRecord = { ...record, ...change, revision: record.revision + 1 };
-    const { standing } = next;
+    const standing = change.standing ?? record.standing;
+    const terminal =
+      standing.state === "closed" &&
+      (standing.outcome === "withdrawn" || standing.outcome === "returned");
+    const waitingReply = terminal
+      ? null
+      : change.waitingReply === undefined
+        ? record.waitingReply
+        : change.waitingReply;
+    const next: MailRecord = { ...record, ...change, waitingReply, revision: record.revision + 1 };
+    if (waitingReply?.id !== record.waitingReply?.id) {
+      if (record.waitingReply !== null) {
+        const messageId = record.waitingReply.id;
+        yield* sql`UPDATE mailbox_scheduled_reply SET pending = 0 WHERE message_id = ${messageId}`;
+        if (record.said.at(-1)?.message.id !== messageId) {
+          yield* event(record.id, "reply_cancelled", now, { messageId });
+        }
+      }
+      if (waitingReply !== null) {
+        yield* sql`
+          INSERT INTO mailbox_scheduled_reply (mail_id, message_id, message_json)
+          VALUES (${record.id}, ${waitingReply.id}, ${yield* jsonOf.scheduled(waitingReply)})
+        `;
+        yield* event(record.id, "reply_scheduled", now, { messageId: waitingReply.id });
+      }
+    }
+    const wake = wakesAt(standing);
+    const wakeAt =
+      waitingReply !== null && (wake === null || waitingReply.deliverAt < wake)
+        ? waitingReply.deliverAt
+        : wake;
     if (record.stored.state === "not_due" && record.standing.state !== "not_due") {
       yield* event(record.id, "due", record.stored.deliverAt);
     }
@@ -438,7 +508,7 @@ const make = Effect.gen(function* () {
         state = ${standing.state},
         standing_json = ${yield* jsonOf.standing(standing)},
         visible = ${next.visible ? 1 : 0},
-        wake_at = ${wakesAt(standing)},
+        wake_at = ${wakeAt},
         waits_for = ${incomingOf(standing)?.waitsFor ?? null},
         queued_at = ${next.queuedAt},
         closed_at = ${standing.state === "closed" ? standing.closedAt : null},
@@ -456,7 +526,11 @@ const make = Effect.gen(function* () {
       `;
     }
     const isBack = standing.state === "open" && backSince(record.stored, record.standing) !== null;
-    const isQueued = next.queuedAt !== null && next.queuedAt !== record.queuedAt;
+    const isQueued =
+      next.queuedAt !== null &&
+      (next.queuedAt !== record.queuedAt ||
+        (standing.state === "open" &&
+          (record.standing.state === "closed" || record.standing.state === "held")));
     if (change.opened === true) {
       yield* sql`DELETE FROM mailbox_notice WHERE mail_id = ${record.id}`;
     }
@@ -482,6 +556,46 @@ const make = Effect.gen(function* () {
       INSERT INTO mailbox_message (mail_id, seq, message_id, author, message_json, deliver_after)
       VALUES (${mailId}, ${message.seq}, ${message.id}, ${message.by}, ${json}, ${deliverAfter})
     `;
+  });
+
+  const postReply: MailStore["Service"]["postReply"] = Effect.fn("MailStore.postReply")(
+    function* (record, reply, now) {
+      const standing = afterAgentMessage(record.standing, reply);
+      const { deliverAt, ...content } = reply;
+      const seq = nextSeq(record);
+      const message: MailAgentMessage = {
+        ...content,
+        at: deliverAt === undefined ? content.at : now,
+        seq,
+        by: "agent",
+      };
+      yield* insertMessage(record.id, message, yield* jsonOf.agentMessage(message), null);
+      const said: AgentSaid = { by: "agent", message };
+      const quiet = standing.state === "closed" || standing.state === "held";
+      const updated = yield* update(
+        { ...record, said: [...record.said, said] },
+        {
+          standing,
+          waitingReply: null,
+          ...(quiet ? {} : { opened: false }),
+          ...(standing.state === "open" && record.standing.state !== "open"
+            ? { queuedAt: now }
+            : {}),
+        },
+        now,
+      );
+      yield* event(record.id, "written_back", now, { messageId: message.id });
+      return { record: updated, seq, disposition: quiet ? "quiet" : standing.state };
+    },
+  );
+
+  const deliverDueReply = Effect.fn("MailStore.deliverDueReply")(function* (
+    record: MailRecord,
+    now: IsoDateTime,
+  ) {
+    const reply = record.waitingReply;
+    if (reply === null || reply.deliverAt > now) return record;
+    return (yield* postReply(record, reply, now)).record;
   });
 
   const insert: MailStore["Service"]["insert"] = Effect.fn("MailStore.insert")(function* ({
@@ -511,6 +625,7 @@ const make = Effect.gen(function* () {
       bundle: null,
       iconId,
       policyQuestion: null,
+      waitingReply: null,
       said: [said],
     });
     yield* sql`
@@ -571,13 +686,19 @@ const make = Effect.gen(function* () {
     mailOfMessage: Effect.fn("MailStore.mailOfMessage")(function* (id) {
       const rows = yield* sql<{ readonly mailId: string }>`
         SELECT mail_id AS "mailId" FROM mailbox_message WHERE message_id = ${id}
+        UNION ALL
+        SELECT mail_id AS "mailId" FROM mailbox_scheduled_reply WHERE message_id = ${id}
       `;
       return mailIdsOf(rows)[0] ?? null;
     }),
-    addAgentMessage: Effect.fn("MailStore.addAgentMessage")(function* (record, message) {
-      yield* insertMessage(record.id, message, yield* jsonOf.agentMessage(message), null);
-      const said: AgentSaid = { by: "agent", message };
-      return { ...record, said: [...record.said, said] };
+    postReply,
+    deliverDueReply,
+    scheduled: Effect.fn("MailStore.scheduled")(function* (mailId, id) {
+      const [row] = yield* sql<{ readonly message: string }>`
+        SELECT message_json AS "message" FROM mailbox_scheduled_reply
+        WHERE message_id = ${id} AND mail_id = ${mailId}
+      `;
+      return row === undefined ? null : yield* decodeScheduled(row.message);
     }),
     addUserMessage: Effect.fn("MailStore.addUserMessage")(
       function* (record, message, deliverAfter) {
@@ -682,6 +803,8 @@ const make = Effect.gen(function* () {
       const rows = yield* sql`
         SELECT ${listColumns} FROM mailbox_mail
         WHERE state IN ('incoming', 'open', 'delayed', 'held')
+          OR (state = 'closed' AND visible = 1 AND mail_id IN
+            (SELECT mail_id FROM mailbox_scheduled_reply WHERE pending = 1))
         ORDER BY COALESCE(queued_at, arrived_at) DESC
       `.pipe(Effect.flatMap(decodeListRows));
       const [closed] = yield* sql<{ readonly revision: number | null }>`
@@ -759,9 +882,13 @@ const make = Effect.gen(function* () {
           mail.written_json IS NOT NULL AS "summarized",
           json_extract(ask.value, '$.after') AS "after",
           json_extract(ask.value, '$.closedAt') AS "closedAt",
-          json_extract(ask.value, '$.keyHash') AS "askedHash"
+          json_extract(ask.value, '$.keyHash') AS "askedHash",
+          finished.message_id AS "settledId", posted.seq AS "settledSeq"
         FROM json_each(${asked}) ask
         JOIN mailbox_mail mail ON mail.mail_id = json_extract(ask.value, '$.mailId')
+        LEFT JOIN mailbox_scheduled_reply finished ON finished.mail_id = mail.mail_id
+          AND finished.message_id = json_extract(ask.value, '$.waitingReplyId') AND finished.pending = 0
+        LEFT JOIN mailbox_message posted ON posted.message_id = finished.message_id
       `.pipe(Effect.flatMap(decodeAskedMailRows));
       const known = [
         ...new Map(
@@ -785,7 +912,7 @@ const make = Effect.gen(function* () {
       const knownIds = new Set(known.map(({ id }) => id));
       return {
         notFound: [...new Set(asks.map(({ mailId }) => mailId))].filter((id) => !knownIds.has(id)),
-        mails: known.flatMap(({ id, standing, summarized, closedAt }) => {
+        mails: known.flatMap(({ id, standing, summarized, closedAt, settledId, settledSeq }) => {
           const news = messages.filter(({ mailId }) => mailId === id);
           const held = news.findIndex(({ deliverAfter }) => deliverAfter > now);
           const ready = (held === -1 ? news : news.slice(0, held)).flatMap(
@@ -795,12 +922,15 @@ const make = Effect.gen(function* () {
             },
           );
           const closing = closingKnownToSender(settledAt(standing, now));
-          return ready.length > 0 || (closing?.closedAt ?? null) !== closedAt
+          return settledId !== null || ready.length > 0 || (closing?.closedAt ?? null) !== closedAt
             ? [
                 {
                   mailId: id,
                   messages: ready,
                   closing,
+                  ...(settledId === null
+                    ? {}
+                    : { settledReply: { id: settledId, seq: settledSeq } }),
                   ...(summarized ? { summarized: true } : {}),
                 },
               ]

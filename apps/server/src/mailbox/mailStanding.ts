@@ -17,7 +17,11 @@ export type MailStanding =
 
 export const afterAgentMessage = <Standing extends MailStanding>(
   standing: Standing,
-  { questions = [], actions = [], deliverAt }: Pick<MailSaid, "questions" | "actions"> & {
+  {
+    questions = [],
+    actions = [],
+    deliverAt,
+  }: Pick<MailSaid, "questions" | "actions"> & {
     readonly deliverAt?: IsoDateTime;
   },
 ): Standing | { readonly state: "open" } => {

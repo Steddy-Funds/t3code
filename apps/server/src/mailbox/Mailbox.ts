@@ -450,8 +450,15 @@ const make = Effect.gen(function* () {
     mailId: MailId,
     until: IsoDateTime | null,
     now: IsoDateTime,
+    waitingReplyId: MailDelayInput["waitingReplyId"],
   ) {
     const record = yield* shown(mailId, now);
+    if (waitingReplyId !== undefined && until === null) {
+      if (record.waitingReply?.id === waitingReplyId) {
+        yield* store.postReply(record, record.waitingReply, now);
+      }
+      return;
+    }
     const { standing } = record;
     if (!isUsersTurn(standing)) return yield* new MailNotYourTurnError({ mailId });
     if (until !== null) {
@@ -468,12 +475,17 @@ const make = Effect.gen(function* () {
   const delay: Mailbox["Service"]["delay"] = Effect.fn("Mailbox.delay")(function* ({
     mailIds,
     until,
+    waitingReplyId,
   }) {
     const now = yield* nowIso;
     const ahead = until !== null && until > now ? until : null;
-    yield* Effect.forEach(new Set(mailIds), (mailId) => delayOne(mailId, ahead, now), {
-      discard: true,
-    });
+    yield* Effect.forEach(
+      new Set(mailIds),
+      (mailId) => delayOne(mailId, ahead, now, waitingReplyId),
+      {
+        discard: true,
+      },
+    );
   }, store.change("mailbox.delay"));
 
   const done: Mailbox["Service"]["done"] = Effect.fn("Mailbox.done")(function* ({
@@ -688,10 +700,11 @@ const make = Effect.gen(function* () {
     const due = yield* store.dueBy(now).pipe(store.read("mailbox.settle"));
     const settled = yield* Effect.forEach(due, (mailId) =>
       Effect.gen(function* () {
-        const record = yield* store.load(mailId, now);
+        const current = yield* store.load(mailId, now);
+        const record = yield* store.deliverDueReply(current, now);
         const until = incomingOf(record.standing)?.until ?? null;
-        const isWaitOver = until !== null && until <= now;
-        yield* store.update(record, isWaitOver ? admitted(record, now) : {}, now);
+        if (until !== null && until <= now) yield* store.update(record, admitted(record, now), now);
+        else if (current === record) yield* store.update(record, {}, now);
       }).pipe(
         store.change("mailbox.settle"),
         logged("A mail couldn't be brought to its time."),

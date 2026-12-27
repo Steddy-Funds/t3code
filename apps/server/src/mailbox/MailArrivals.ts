@@ -1,6 +1,5 @@
 import {
   type IsoDateTime,
-  type MailAgentMessage,
   MailAlreadyClosedError,
   type MailAnswersRequest,
   type MailAnswersResponse,
@@ -16,7 +15,7 @@ import {
   MailMessageIdReusedError,
   MailNotFoundError,
   type MailOrigin,
-  type MailOutcome,
+  type MailWithdrawResponse,
   MailReplyRefusedError,
   type MailWithdrawRequest,
   mailWriteBackProblem,
@@ -43,12 +42,10 @@ import {
   agentPagesOf,
   agentPanelsOf,
   type MailRecord,
-  nextSeq,
   senderKindOf,
   standsStill,
   userSaidWith,
 } from "./mailRecord.ts";
-import { afterAgentMessage, isUsersTurn } from "./mailStanding.ts";
 import * as MailStore from "./MailStore.ts";
 
 type Refused = MailNotFoundError | MailboxStorageError;
@@ -68,7 +65,7 @@ export class MailArrivals extends Context.Service<
     readonly answers: (
       input: MailAnswersRequest,
     ) => Effect.Effect<MailAnswersResponse, MailboxStorageError>;
-    readonly withdraw: (input: MailWithdrawRequest) => Effect.Effect<MailOutcome, Refused>;
+    readonly withdraw: (input: MailWithdrawRequest) => Effect.Effect<MailWithdrawResponse, Refused>;
     readonly receiveFile: (input: {
       readonly mailId: MailId;
       readonly key: MailKey;
@@ -145,41 +142,52 @@ const make = Effect.gen(function* () {
     function* ({ mailId, key, message, files: attached }) {
       const keyHash = yield* hashOf(key);
       const now = yield* nowIso;
-      const seq = yield* Effect.gen(function* () {
-        const record = yield* loadWithKey(mailId, keyHash, now);
-        const asSaid = (seq: number): MailAgentMessage => ({
-          ...message,
-          seq,
-          by: "agent",
-          files: attached,
-        });
-        const known = agentMessagesOf(record).find(({ id }) => id === message.id);
-        if (known !== undefined && Equal.equals(known, asSaid(known.seq))) return known.seq;
-        if ((yield* store.mailOfMessage(message.id)) !== null) {
-          return yield* new MailMessageIdReusedError({ mailId, messageId: message.id });
+      const result = yield* Effect.gen(function* () {
+        const record = yield* store.deliverDueReply(yield* loadWithKey(mailId, keyHash, now), now);
+        const replies = agentMessagesOf(record);
+        const reply = { ...message, files: attached };
+        const { id } = reply;
+        if ((yield* store.mailOfMessage(id)) !== null) {
+          const known = replies.find((said) => said.id === id);
+          const scheduled = yield* store.scheduled(mailId, id);
+          if (scheduled !== null && Equal.equals(scheduled, reply)) {
+            if (known !== undefined) return { seq: known.seq };
+            return {
+              seq: null,
+              disposition: record.waitingReply?.id === id ? "waiting" : "cancelled",
+            } as const;
+          }
+          if (
+            scheduled === null &&
+            known !== undefined &&
+            Equal.equals(known, { ...reply, by: "agent", seq: known.seq })
+          ) {
+            return { seq: known.seq };
+          }
+          return yield* new MailMessageIdReusedError({ mailId, messageId: id });
         }
         const { standing } = record;
-        const next = afterAgentMessage(standing, message);
-        if (next.state === "closed" && next.outcome !== "done") {
-          return yield* new MailAlreadyClosedError({ mailId, outcome: next.outcome });
+        if (
+          standing.state === "closed" &&
+          (standing.outcome === "withdrawn" || standing.outcome === "returned")
+        ) {
+          return yield* new MailAlreadyClosedError({ mailId, outcome: standing.outcome });
         }
-        const said = asSaid(nextSeq(record));
-        const problem = mailWriteBackProblem(agentMessagesOf(record), said);
+        const problem = mailWriteBackProblem(replies, reply);
         if (problem !== null) return yield* new MailReplyRefusedError({ mailId, problem });
-        const grown = yield* store.addAgentMessage(record, said);
-        yield* store.update(
-          grown,
-          {
-            standing: next,
-            ...(next.state === "closed" || next.state === "held" ? {} : { opened: false }),
-            ...(next.state === "open" && !isUsersTurn(standing) ? { queuedAt: now } : {}),
-          },
-          now,
-        );
-        yield* store.event(mailId, "written_back", now, { messageId: message.id });
-        return said.seq;
+        let current = record;
+        if (reply.deliverAt !== undefined) {
+          current = yield* store.update(
+            record,
+            { waitingReply: { ...reply, deliverAt: reply.deliverAt } },
+            now,
+          );
+          if (reply.deliverAt > now) return { seq: null, disposition: "waiting" } as const;
+        }
+        const { seq, disposition } = yield* store.postReply(current, reply, now);
+        return { seq, disposition };
       }).pipe(store.change("mailbox.writeBack"));
-      return { seq, files: yield* files.progressOf(mailId, attached) };
+      return { ...result, files: yield* files.progressOf(mailId, attached) };
     },
   );
 
@@ -292,19 +300,28 @@ const make = Effect.gen(function* () {
       const keyHash = yield* hashOf(key);
       const now = yield* nowIso;
       return yield* Effect.gen(function* () {
-        const record = yield* loadWithKey(mailId, keyHash, now);
-        const { standing } = record;
-        if (standing.state === "held" || standing.state === "closed") return standing.outcome;
+        const record = yield* store.deliverDueReply(yield* loadWithKey(mailId, keyHash, now), now);
+        const { standing, waitingReply } = record;
+        const cancelled = waitingReply === null ? {} : { cancelledReplyId: waitingReply.id };
+        if (standing.state === "held" || standing.state === "closed") {
+          if (waitingReply !== null) yield* store.update(record, { waitingReply: null }, now);
+          return { outcome: standing.outcome, ...cancelled };
+        }
         yield* store.update(
           record,
           { standing: { state: "closed", outcome: "withdrawn", closedAt: now, ...why } },
           now,
         );
         yield* store.event(mailId, "withdrawn", now);
-        return "withdrawn" as const;
+        return { outcome: "withdrawn", ...cancelled } as const;
       }).pipe(store.change("mailbox.withdraw"));
     },
   );
+
+  const messagesWithUploads = (record: MailRecord) =>
+    record.waitingReply === null
+      ? agentMessagesOf(record)
+      : [...agentMessagesOf(record), record.waitingReply];
 
   const agentFileOf = Effect.fn("MailArrivals.agentFileOf")(function* ({
     mailId,
@@ -318,7 +335,7 @@ const make = Effect.gen(function* () {
     const keyHash = yield* hashOf(key);
     const now = yield* nowIso;
     const record = yield* loadWithKey(mailId, keyHash, now).pipe(store.read("mailbox.agentFile"));
-    return agentMessagesOf(record)
+    return messagesWithUploads(record)
       .flatMap((said) => said.files)
       .find((file) => file.sha256 === sha256);
   });
@@ -327,7 +344,7 @@ const make = Effect.gen(function* () {
     record: MailRecord,
   ) {
     if (senderKindOf(record) === "external") return;
-    const messages = agentMessagesOf(record);
+    const messages = messagesWithUploads(record);
     const pages = messages.flatMap(agentPagesOf);
     if (pages.length === 0) return;
     const attached = messages.flatMap((said) => said.files);

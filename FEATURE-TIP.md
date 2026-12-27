@@ -7,11 +7,6 @@ upstream; a feature can, from its own branch, when Akiva decides.
 Synced to upstream v0.1.17 (`7d83e0cad9`). Upstream #42692 handles Cursor worker
 registration under the Linux process launcher, so #117 stays reverted.
 
-> **The Mac doesn't take this branch as it is right now.** Its desktop part of the
-> fire panel (#476) waits for the other pieces. Until this note is gone, a Mac
-> update uses `akiva/desktop-without-fire-panel`, which is this branch without that
-> part. The Linux servers take this branch.
-
 ## Included
 
 | Feature                                                                                                                                                                                                                                                                                                                                                                                                         | PR                                                               | Merge   |
@@ -262,6 +257,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | A reply deletes only the draft it was made from: text written on another device meanwhile stays, on web and phone, and a save without an answer blocks nothing (builds on #473, #477)                                                                                                                                                                                                                           | #484                                                             | 9ef4b22 |
 | Fire and forget server routing extras (C14/C6/C5b/C7): existing-thread take-back on `fire.move` (queued cancel or non-interrupting take-back notice locally and via `t3_fire_retire`), recent-fires feed & pre-start dedupe, `sameAsFiredThreadId` delivery/move following across local & linked peers, and past user `"Move to"` learning with 4 real-model evals (builds on #457, #462, #471, #478, #487)         | #492                                                             | 8eb2420 |
 | Fire and forget drafts, history & daily reminder mail: 5-minute wall-clock stop-continue across sleep/restart, Escape recording transcription & silent-drop handling, `New` button, Drafts section on top of Fired messages with picture-only rows & 7-day soft-delete/restore, static P6↔P4 outbox wiring, and daily `fire.remind` sync & settled mailbox answer execution (builds on #457, #462, #471, #478, #480, #483) | #493                                                             | 6d47e9c |
+| Fire and forget stitch: mobile & `mobile-nitro` fired-message parity (view chip sheet, pictures above bubble, left-out screenshot links, Gate 5 quote cards & overrides in main and linked threads), reminder mail header polish & 390px FireBox header wrap, two-server & Gate 5 unknown-key tests, `docs/user/fire-and-forget.md`, glossary & complete UX specs (builds on #457, #462, #471, #476, #478, #480, #481, #483, #487, #492, #493) | #495                                                             | 2635d87 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

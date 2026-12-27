@@ -102,9 +102,25 @@ function sameRememberedRouteBundle(
   );
 }
 
+function useSyncMailRouteParams(
+  environmentId: EnvironmentId | null,
+  replaceToMailId: MailId | null,
+) {
+  const navigation = useNavigation();
+  // Only while focused: a screen kept as a placeholder throws on any navigation action.
+  useFocusEffect(
+    useCallback(() => {
+      if (environmentId === null || replaceToMailId === null) return;
+      navigation.setParams({
+        environmentId: String(environmentId),
+        mailId: String(replaceToMailId),
+      });
+    }, [environmentId, navigation, replaceToMailId]),
+  );
+}
+
 export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
   const gt = useGT();
-  const navigation = useNavigation();
   const returnToList = useAndroidWorkspaceBack();
   const activeMailboxEnv = useMailboxEnvironmentId();
   const mailbox = useMailboxState();
@@ -142,16 +158,7 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
       ? resolved.target.mailId
       : null;
 
-  // Only while focused: a screen kept as a placeholder throws on any navigation action.
-  useFocusEffect(
-    useCallback(() => {
-      if (environmentId === null || replaceToMailId === null) return;
-      navigation.setParams({
-        environmentId: String(environmentId),
-        mailId: String(replaceToMailId),
-      });
-    }, [environmentId, navigation, replaceToMailId]),
-  );
+  useSyncMailRouteParams(environmentId, replaceToMailId);
 
   const summaryTitle = mails.find(({ id }) => id === targetMailId)?.title;
 

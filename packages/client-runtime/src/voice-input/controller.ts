@@ -806,10 +806,10 @@ export class VoiceInputController {
     this.transcriptionAbortController?.abort();
     this.postProcessingAbortController?.abort();
     this.rememberRecordingUri(this.recordingUri);
-    try {
-      this.rememberRecordingUri(this.dependencies.recorder.uri);
-    } catch {}
     if (this.recordingConfigured) {
+      try {
+        this.rememberRecordingUri(this.dependencies.recorder.uri);
+      } catch {}
       try {
         await this.dependencies.recorder.stop();
       } catch {}

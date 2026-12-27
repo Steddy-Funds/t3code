@@ -226,10 +226,7 @@ export function OpenMailBundle(props: {
   };
 
   const contentMaxWidth = layout.usesSplitView ? BUNDLE_CONTENT_MAX_WIDTH : undefined;
-  const rowWidth = Math.max(
-    0,
-    Math.min(windowWidth - 32, contentMaxWidth ?? windowWidth - 32),
-  );
+  const rowWidth = Math.max(0, Math.min(windowWidth - 32, contentMaxWidth ?? windowWidth - 32));
   const ScrollComponent = Platform.OS === "ios" ? NativeScrollView : ScrollView;
   const viewport = {
     top: Math.max(0, scrollBand - BUNDLE_VIEWPORT_BUFFER_PX),

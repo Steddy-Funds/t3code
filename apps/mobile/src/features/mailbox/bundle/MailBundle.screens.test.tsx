@@ -3374,7 +3374,6 @@ describe("mobile mailbox bundles", () => {
       renderCount += 1;
     };
 
-    const startedAt = performance.now();
     const dom = await renderNode(
       <Profiler id="bundle-100" onRender={onRender}>
         {openRoute(mails[0]!.detail.id).element}
@@ -3392,17 +3391,12 @@ describe("mobile mailbox bundles", () => {
         }
       });
     }
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 60));
-    });
     await flush();
-    const elapsedMs = Math.round(performance.now() - startedAt);
 
     expect(dom.textContent).toContain("100 asks");
     expect(dom.textContent).toContain("Proceed 1?");
     expect(dom.textContent).toContain("Proceed 100?");
     expect(dom.querySelectorAll('[aria-label="Loading"]')).toHaveLength(0);
     expect(renderCount).toBeLessThanOrEqual(20);
-    expect(elapsedMs).toBeGreaterThanOrEqual(0);
   });
 });

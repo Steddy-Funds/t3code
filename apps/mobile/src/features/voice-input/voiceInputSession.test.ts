@@ -147,7 +147,8 @@ describe("global voice input", () => {
     const { session, recorder, deleteRecording } = createSession({
       configureRecording: async () => {
         const token = acquireAudioSession("recording");
-        if (!isAudioSessionOwner(token)) throw new Error("Another recording is already in progress.");
+        if (!isAudioSessionOwner(token))
+          throw new Error("Another recording is already in progress.");
         dictationToken = token;
         const activated = await activateAudioSession(token);
         if (!activated) throw new Error("Another recording is already in progress.");
@@ -171,6 +172,9 @@ describe("global voice input", () => {
     await session.start(createVoiceInputTarget("mail-1", () => "", vi.fn(), { start: 0, end: 0 }));
     expect(recorder.record).toHaveBeenCalledOnce();
     expect(session.controller.currentState.phase).toBe("recording");
+    const activeDictationToken = dictationToken;
+    expect(activeDictationToken).not.toBeNull();
+    expect(isAudioSessionOwner(activeDictationToken!)).toBe(true);
 
     const rival = acquireAudioSession("recording");
     expect(isAudioSessionOwner(rival)).toBe(false);
@@ -180,7 +184,7 @@ describe("global voice input", () => {
     expect(deleteRecording).not.toHaveBeenCalled();
 
     await session.controller.stop();
-    expect(isAudioSessionOwner(dictationToken!)).toBe(false);
+    expect(isAudioSessionOwner(activeDictationToken!)).toBe(false);
   });
 
   it.each([{ selection: { start: 6, end: 6 }, expected: "hello spoken text world", cursor: 18 }])(

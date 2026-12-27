@@ -138,6 +138,10 @@ export function isVoiceSendPendingForGroup(group: string | null): boolean {
   return activeVoiceInputSession.hasPendingSend(group);
 }
 
+export function withdrawVoiceSendForGroup(group: string): void {
+  activeVoiceInputSession?.withdrawGroupSend(group);
+}
+
 /**
  * The app has one microphone and one dictation at a time, so the session
  * lives for the registry's lifetime rather than any screen's.

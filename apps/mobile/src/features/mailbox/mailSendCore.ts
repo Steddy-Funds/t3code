@@ -215,6 +215,11 @@ export interface MailSenderDeps {
     ref: MailRef,
     state: { readonly sending: boolean; readonly deferDiskLoad: boolean },
   ) => void;
+  readonly onWithdrawPendingSend?: (
+    environmentId: EnvironmentId,
+    mailIds: ReadonlyArray<MailId>,
+    bundleId?: string,
+  ) => void;
   readonly now?: () => number;
   readonly schedule?: (fn: () => void, ms: number) => void;
 }
@@ -841,6 +846,7 @@ export function createMailSender(deps: MailSenderDeps) {
         return mailProblem({ _tag: "MailUndoTooLateError" });
       }
       const mailIds = heldMailIdsOf(held);
+      deps.onWithdrawPendingSend?.(environmentId, mailIds);
       const restoreUntil = held.previousUntil ?? null;
       const result = await delayMailBatch({
         environmentId,
@@ -852,6 +858,9 @@ export function createMailSender(deps: MailSenderDeps) {
     }
     const items = heldItemsOf(held);
     if (items.length === 0) return null;
+    const mailIds = items.map(({ mailId }) => mailId);
+    const bundleId = held.kind === "reply" ? held.bundleId : undefined;
+    deps.onWithdrawPendingSend?.(environmentId, mailIds, bundleId);
     const undoPayload = items.map(({ mailId, messageId }) => ({ mailId, messageId }));
     const result =
       deps.postUndoBatch !== undefined
@@ -869,6 +878,7 @@ export function createMailSender(deps: MailSenderDeps) {
       }
       return mailProblem(result.error);
     }
+    deps.onWithdrawPendingSend?.(environmentId, mailIds, bundleId);
     const undoneMessageId = held.kind === "reply" ? held.messageId : null;
     release(
       (entry) =>

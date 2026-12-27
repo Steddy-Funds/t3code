@@ -382,6 +382,33 @@ function installRpc(harness: DictationHarness) {
               }
               return { delayed: true };
             }),
+          [WS_METHODS.mailboxUndo]: (input: {
+            readonly mails: ReadonlyArray<{
+              readonly mailId: MailId;
+              readonly messageId: MailMessageId | null;
+            }>;
+          }) =>
+            Effect.sync(() => {
+              const current = activeHarness!;
+              for (const entry of input.mails) {
+                const stored = current.mails.get(entry.mailId);
+                if (stored === undefined) continue;
+                stored.revision += 1;
+                stored.detail = {
+                  ...stored.detail,
+                  revision: stored.revision,
+                  status: { state: "open" },
+                  messages: stored.detail.messages.filter(({ id }) => id !== entry.messageId),
+                };
+              }
+              current.publish();
+              for (const entry of input.mails) {
+                appAtomRegistry.refresh(
+                  mailboxEnvironment.mail({ environmentId: ENV, input: { mailId: entry.mailId } }),
+                );
+              }
+              return { undone: true };
+            }),
           [WS_METHODS.mailboxSaveDraft]: (input: MailSaveDraftInput) =>
             Effect.sync((): MailSaveDraftResult => {
               const stored = activeHarness?.mails.get(input.mailId);
@@ -1558,5 +1585,73 @@ describe("mobile mailbox dictation", () => {
         reply: expect.objectContaining({ text: "Ship together", answers: {} }),
       }),
     ]);
+  });
+
+  it("withdraws a waiting dictated Send when an earlier reply is undone and keeps both drafts", async () => {
+    const harness = createHarness();
+    const m1 = harness.add(
+      makeMail({
+        title: "Undo while dictating",
+        agent: "Release Bot",
+        body: "Confirm release.",
+        questions: [yesNoQuestion("q1", "Deploy API?")],
+      }),
+    );
+    const earlierId = nextMsgId();
+    const restoredFile = {
+      name: "plan.txt",
+      sha256: "a".repeat(64),
+      bytes: 120,
+      mime: "text/plain",
+    };
+    const futureUndo = IsoDateTime.make("2099-12-27T12:00:00.000Z");
+    m1.detail = {
+      ...m1.detail,
+      messages: [
+        ...m1.detail.messages,
+        {
+          id: earlierId,
+          seq: 2,
+          at: AT,
+          by: "user",
+          lastSeen: 1,
+          surface: "mobile",
+          undoUntil: futureUndo,
+          reply: {
+            text: "Earlier reply",
+            answers: { q1: { typed: "Earlier answer" } },
+            comments: [],
+            files: [restoredFile],
+          },
+          delivery: { reached: "not_yet" },
+        } as MailMessageView,
+      ],
+    };
+    installRpc(harness);
+    const voice = await armTranscriber();
+
+    const dom = await renderNode(mailScreen(m1.detail.id));
+    await flush();
+
+    await click(dom.querySelector('[aria-label="Start dictation"]'));
+    await click(dom.querySelector('[aria-label="Send"]'));
+    expect(voice.pending).toHaveLength(1);
+    expect(dom.querySelector('[aria-label="Sending"]')).not.toBeNull();
+
+    await click(dom.querySelector('[aria-label="Undo"]'));
+    expect(dom.querySelector('[aria-label="Sending"]')).toBeNull();
+    expect(dom.querySelector('[aria-label="Send"]')).not.toBeNull();
+
+    await act(async () => {
+      voice.pending[0]!.resolve("Spoken follow-up");
+    });
+    await flush();
+
+    expect(harness.replyCalls).toHaveLength(0);
+    const draft = readMailDraft({ environmentId: ENV, mailId: m1.detail.id }, m1.detail);
+    expect(draft.text).toContain("Earlier reply");
+    expect(draft.text).toContain("Spoken follow-up");
+    expect(draft.answers.q1).toEqual({ typed: "Earlier answer" });
+    expect(draft.files.map(({ name }) => name)).toContain("plan.txt");
   });
 });

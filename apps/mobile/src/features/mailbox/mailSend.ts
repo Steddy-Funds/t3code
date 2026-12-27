@@ -1,4 +1,6 @@
 import type { Marked } from "@t3tools/client-runtime/errors";
+import { bundleVoiceOwnerKey } from "@t3tools/client-runtime/state/mailBundle";
+import { mailReplyVoiceOwnerKey } from "@t3tools/client-runtime/state/mailDictation";
 import {
   type AtomCommandResult,
   isAtomCommandOutcomeUnknown,
@@ -10,9 +12,15 @@ import { useSyncExternalStore } from "react";
 
 import { uuidv4 } from "../../lib/uuid";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { withdrawVoiceSendForGroup } from "../voice-input/VoiceInputProvider";
 import { clearMailBundleRowActions, restoreBundleRowActions } from "./bundle/bundleRowActions";
 import { mailboxEnvironment } from "./mailboxState";
-import { clearSentMailDraft, putBackUndoneMail, setMailDraftSendState } from "./mailDraft";
+import {
+  clearSentMailDraft,
+  putBackUndoneMail,
+  readLoadedMail,
+  setMailDraftSendState,
+} from "./mailDraft";
 import { withMobileMarkedCopies } from "./mailMarkedCopies";
 import {
   createMailSender,
@@ -162,6 +170,24 @@ const sender = createMailSender({
   onClearBundleRowActions: clearMailBundleRowActions,
   onRestoreBundleRowActions: restoreBundleRowActions,
   onSendStateChange: setMailDraftSendState,
+  onWithdrawPendingSend: (environmentId, mailIds, bundleId) => {
+    if (bundleId !== undefined) {
+      withdrawVoiceSendForGroup(bundleVoiceOwnerKey(environmentId, bundleId));
+    }
+    for (const mailId of mailIds) {
+      withdrawVoiceSendForGroup(
+        mailReplyVoiceOwnerKey(environmentId, {
+          id: mailId,
+          status: { state: "closed" },
+          bundle: undefined,
+        }),
+      );
+      const loaded = readLoadedMail({ environmentId, mailId });
+      if (loaded?.bundle !== undefined) {
+        withdrawVoiceSendForGroup(bundleVoiceOwnerKey(environmentId, loaded.bundle.id));
+      }
+    }
+  },
 });
 
 function heldMailIdsFrom(held: ReadonlyArray<HeldMail>): ReadonlySet<string> {

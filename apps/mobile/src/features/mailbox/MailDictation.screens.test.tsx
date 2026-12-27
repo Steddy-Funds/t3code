@@ -90,6 +90,7 @@ import { mailboxEnvironment } from "./mailboxState";
 import { changeMailDraft, clearSentMailDraft, readMailDraft } from "./mailDraft";
 import { MailRouteScreen } from "./MailRouteScreen";
 import { delayMailBatch } from "./mailSend";
+import { MailDictationEnabledContext } from "./MailVoice";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -210,6 +211,9 @@ function toSummary({ detail, revision }: StoredMail): MailSummary {
 interface DictationHarness {
   readonly mails: Map<MailId, StoredMail>;
   readonly replyCalls: Array<MailReplyInput>;
+  readonly doneCalls: Array<{
+    readonly mails: ReadonlyArray<{ readonly mailId: MailId; readonly lastSeen: number }>;
+  }>;
   readonly delayCalls: Array<MailDelayInput>;
   readonly publish: () => void;
   readonly add: (stored: StoredMail) => StoredMail;
@@ -223,6 +227,9 @@ let rpcInstalled = false;
 function createHarness(): DictationHarness {
   const mails = new Map<MailId, StoredMail>();
   const replyCalls: Array<MailReplyInput> = [];
+  const doneCalls: Array<{
+    readonly mails: ReadonlyArray<{ readonly mailId: MailId; readonly lastSeen: number }>;
+  }> = [];
   const delayCalls: Array<MailDelayInput> = [];
   let closedRevision = 0;
 
@@ -250,6 +257,7 @@ function createHarness(): DictationHarness {
   return {
     mails,
     replyCalls,
+    doneCalls,
     delayCalls,
     publish,
     add: (stored) => {
@@ -360,6 +368,31 @@ function installRpc(harness: DictationHarness) {
                       delivery: { reached: "not_yet" },
                     } as MailMessageView,
                   ],
+                };
+              }
+              current.publish();
+              for (const entry of input.mails) {
+                appAtomRegistry.refresh(
+                  mailboxEnvironment.mail({ environmentId: ENV, input: { mailId: entry.mailId } }),
+                );
+              }
+              return { now: AT, undoUntil: AT };
+            }),
+          [WS_METHODS.mailboxDone]: (input: {
+            readonly mails: ReadonlyArray<{ readonly mailId: MailId; readonly lastSeen: number }>;
+          }) =>
+            Effect.sync((): MailHeldResult => {
+              const current = activeHarness!;
+              current.doneCalls.push(input);
+              for (const entry of input.mails) {
+                const stored = current.mails.get(entry.mailId);
+                if (stored === undefined) continue;
+                stored.revision += 1;
+                stored.detail = {
+                  ...stored.detail,
+                  revision: stored.revision,
+                  status: { state: "closed", outcome: "done", closedAt: AT },
+                  draft: null,
                 };
               }
               current.publish();
@@ -1984,5 +2017,117 @@ describe("mobile mailbox dictation", () => {
     expect(readMailDraft({ environmentId: ENV, mailId: b1.detail.id }).answers).toEqual({
       "q-open": { typed: "Critical security patch" },
     });
+  });
+
+  it("hides microphones while keeping Send, Done, and Yes to all working when mail dictation is disabled", async () => {
+    const harness = createHarness();
+    const singleReply = harness.add(
+      makeMail({
+        title: "Single reply",
+        agent: "Release Bot",
+        body: "Reply with mics off.",
+        questions: [yesNoQuestion("q-off", "Proceed?")],
+      }),
+    );
+    const singleDone = harness.add(
+      makeMail({
+        title: "Single done",
+        agent: "Release Bot",
+        body: "Close with Done.",
+      }),
+    );
+    const bundle: MailBundle = { id: "bundle-mics-off", title: "Batch with mics off" };
+    const b1 = harness.add(
+      makeMail({
+        title: "Row 1",
+        agent: "API Bot",
+        body: "Row 1 body",
+        bundle,
+        questions: [
+          {
+            id: "q-b1",
+            header: "Confirm",
+            question: "Deploy API?",
+            options: [
+              { label: "Yes", value: "yes" },
+              { label: "No", value: "no" },
+            ],
+          },
+        ],
+      }),
+    );
+    const b2 = harness.add(
+      makeMail({
+        title: "Row 2",
+        agent: "Web Bot",
+        body: "Row 2 body",
+        bundle,
+        questions: [
+          {
+            id: "q-b2",
+            header: "Confirm",
+            question: "Deploy Web?",
+            options: [
+              { label: "Yes", value: "yes" },
+              { label: "No", value: "no" },
+            ],
+          },
+        ],
+      }),
+    );
+    installRpc(harness);
+    await armTranscriber();
+
+    const dom = await renderNode(
+      <MailDictationEnabledContext value={false}>
+        {mailScreen(singleReply.detail.id)}
+      </MailDictationEnabledContext>,
+    );
+    await flush();
+
+    expect(dom.querySelector('[aria-label^="Start dictation"]')).toBeNull();
+    const replyInput = dom.querySelector(
+      'input[aria-label="Reply to Release Bot"]',
+    ) as HTMLInputElement;
+    await typeInto(replyInput, "Looks good");
+    await click(dom.querySelector('[aria-label="Send"]'));
+    await flush();
+
+    expect(harness.replyCalls).toHaveLength(1);
+    expect(harness.replyCalls[0]!.mails[0]!.reply.text).toBe("Looks good");
+
+    await renderNode(
+      <MailDictationEnabledContext value={false}>
+        {mailScreen(singleDone.detail.id)}
+      </MailDictationEnabledContext>,
+    );
+    await flush();
+
+    expect(dom.querySelector('[aria-label^="Start dictation"]')).toBeNull();
+    await click(dom.querySelector('[aria-label="Done"]'));
+    await flush();
+    expect(harness.doneCalls).toHaveLength(1);
+    expect(harness.doneCalls[0]!.mails[0]!.mailId).toBe(singleDone.detail.id);
+
+    await renderNode(
+      <MailDictationEnabledContext value={false}>
+        {mailScreen(b1.detail.id)}
+      </MailDictationEnabledContext>,
+    );
+    await flush();
+
+    expect(dom.querySelector('[aria-label^="Start dictation"]')).toBeNull();
+    const yesToAll = Array.from(dom.querySelectorAll<HTMLElement>('[role="button"]')).find((el) =>
+      el.textContent?.includes("Yes to all 2"),
+    );
+    expect(yesToAll).toBeDefined();
+    await click(yesToAll!);
+    await flush();
+
+    expect(harness.replyCalls).toHaveLength(2);
+    expect(harness.replyCalls[1]!.mails.map((entry) => entry.mailId)).toEqual([
+      b1.detail.id,
+      b2.detail.id,
+    ]);
   });
 });

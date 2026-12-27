@@ -374,6 +374,7 @@ export const ViewContextRecord = Schema.Struct({
 export type ViewContextRecord = typeof ViewContextRecord.Type;
 
 export const FireClientSurface = Schema.Literals(["desktop", "web", "mobile"]);
+export type FireClientSurface = typeof FireClientSurface.Type;
 
 const ViewFields = Schema.Struct({
   takenAt: ForwardCompatibleOptional(Schema.String),

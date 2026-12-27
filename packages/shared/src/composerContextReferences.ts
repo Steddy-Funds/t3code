@@ -10,6 +10,8 @@ import {
   type ScopedThreadRef,
   type EnvironmentContextRecord,
   type ThreadContextRecord,
+  type UnknownContextRecord,
+  type ViewContextRecord,
 } from "@t3tools/contracts";
 
 import * as DateTime from "effect/DateTime";
@@ -471,12 +473,18 @@ interface ProviderProjectionOptions {
   readonly reviewReplies?: boolean | undefined;
 }
 
+export function formatContextPayloadForProvider(
+  record: ViewContextRecord | UnknownContextRecord,
+): string {
+  return JSON.stringify(record.kind === "view" ? readView(record.payload) : record.payload);
+}
+
 function formatComposerContextProviderPayload(
   record: ComposerContextRecord,
   options: ProviderProjectionOptions,
 ): string {
   if ("payload" in record) {
-    return JSON.stringify(record.kind === "view" ? readView(record.payload) : record.payload);
+    return formatContextPayloadForProvider(record);
   }
   switch (record.kind) {
     case "image":

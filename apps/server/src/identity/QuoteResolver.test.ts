@@ -152,6 +152,36 @@ const resolver = (
     Layer.provide(data(options.messages, options.call)),
   );
 
+it.effect("quoted views expose only recognized fields", () =>
+  Effect.gen(function* () {
+    const quotes = yield* QuoteResolver;
+    const quote = yield* quotes.resolveOne({ threadId, messageId });
+    expect(quote).toMatchObject({ chips: [{ kind: "view", content: '{"page":"chat"}' }] });
+  }).pipe(
+    Effect.provide(
+      resolver({
+        messages: [
+          {
+            ...original,
+            context: {
+              version: 1,
+              records: [
+                {
+                  version: 1,
+                  kind: "view",
+                  label: "View",
+                  contextId: ComposerContextId.make("view_1"),
+                  payload: { page: "chat", future: "private" },
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    ),
+  ),
+);
+
 it.effect(
   "a pending copy cannot claim the source before or after the signing key is pinned",
   () => {

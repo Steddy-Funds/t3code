@@ -84,6 +84,7 @@ import { type MailBundleControl, useMailBundle } from "./useMailBundle";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const ENV = EnvironmentId.make("env-mobile-bundle-tests");
+const OFFICE_ENV = EnvironmentId.make("env-mobile-bundle-office");
 const AT = IsoDateTime.make("2026-12-26T10:00:00.000Z");
 const UNDO_UNTIL = IsoDateTime.make("2026-12-26T10:00:10.000Z");
 
@@ -681,11 +682,25 @@ function installBundleRpc(harness: BundleHarness) {
       httpBaseUrl: "https://desk.local",
       wsBaseUrl: "wss://desk.local",
     });
+    const officeTarget = new PrimaryConnectionTarget({
+      environmentId: OFFICE_ENV,
+      label: "Office",
+      httpBaseUrl: "https://office.local",
+      wsBaseUrl: "wss://office.local",
+    });
     const catalogEntries = new Map<EnvironmentId, ConnectionCatalogEntry>([
       [
         ENV,
         {
           target,
+          profile: Option.none(),
+          enabled: true,
+        },
+      ],
+      [
+        OFFICE_ENV,
+        {
+          target: officeTarget,
           profile: Option.none(),
           enabled: true,
         },
@@ -715,7 +730,9 @@ function installBundleRpc(harness: BundleHarness) {
     hold(mobilePreferencesAtom, AsyncResult.success({}));
     hold(environmentCatalog.catalogValueAtom, { isReady: true, entries: catalogEntries });
     hold(environmentCatalog.stateAtom(ENV), AsyncResult.success(AVAILABLE_CONNECTION_STATE));
+    hold(environmentCatalog.stateAtom(OFFICE_ENV), AsyncResult.success(AVAILABLE_CONNECTION_STATE));
     hold(serverEnvironment.connectedProvidersAtom(ENV), []);
+    hold(serverEnvironment.connectedProvidersAtom(OFFICE_ENV), []);
     hold(serverEnvironment.configValueAtom(ENV), {
       environment: {
         environmentId: ENV,
@@ -731,8 +748,32 @@ function installBundleRpc(harness: BundleHarness) {
       settings: DEFAULT_SERVER_SETTINGS,
       providers: [],
     } as unknown as ServerConfig);
+    hold(serverEnvironment.configValueAtom(OFFICE_ENV), {
+      environment: {
+        environmentId: OFFICE_ENV,
+        label: "Office",
+        capabilities: { mailbox: false },
+        platform: { os: "linux", arch: "x64" },
+        serverVersion: "0.0.0",
+      },
+      settings: DEFAULT_SERVER_SETTINGS,
+      providers: [],
+    } as unknown as ServerConfig);
     hold(
       environmentSession.sessionStateAtom(ENV),
+      AsyncResult.success({
+        authenticated: true,
+        auth: {
+          policy: "remote-reachable",
+          bootstrapMethods: ["one-time-token"],
+          sessionMethods: ["bearer-access-token"],
+          sessionCookieName: "session",
+        },
+        scopes: [AuthOrchestrationOperateScope],
+      }),
+    );
+    hold(
+      environmentSession.sessionStateAtom(OFFICE_ENV),
       AsyncResult.success({
         authenticated: true,
         auth: {
@@ -2234,5 +2275,56 @@ describe("mobile mailbox bundles", () => {
     await flush();
     expect(doneDom.textContent).toContain("Lost the connection while sending");
     expect(doneDom.textContent).toContain("These mails may be closed already.");
+  });
+
+  it("shows signed-only delivery wait in collapsed and expanded bundle rows without an Environments link", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-signed-only", title: "Signed waits" };
+    const m1 = harness.add(
+      makeMail({
+        title: "Signed row",
+        agent: "Alpha",
+        body: "Approve?",
+        bundle,
+        extraMessages: [
+          {
+            id: nextMsgId(),
+            seq: 2,
+            at: AT,
+            by: "user",
+            lastSeen: 1,
+            surface: "mobile",
+            reply: { ...EMPTY_MAIL_REPLY, text: "Approved" },
+            delivery: {
+              reached: "not_yet",
+              waits: {
+                reason: "signed_only",
+                thread: {
+                  environmentId: OFFICE_ENV,
+                  threadId: ThreadId.make("thread-signed-bundle"),
+                },
+              },
+            },
+          } as MailMessageView,
+        ],
+      }),
+    );
+    harness.add(makeMail({ title: "Row 2", agent: "Beta", body: "Check", bundle }));
+    installBundleRpc(harness);
+
+    const dom = await renderNode(openRoute(m1.detail.id).element);
+    await flush();
+
+    // Collapsed row shows signed_only wait without Environments link.
+    expect(dom.textContent).toContain("Waiting: Office takes only signed messages");
+    expect(dom.querySelector('[role="button"][aria-label="Open environments"]')).toBeNull();
+
+    // Expanded row also shows signed_only wait without Environments link.
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Signed row, Alpha"]')!.click();
+    });
+    await flush();
+    expect(dom.textContent).toContain("Waiting: Office takes only signed messages");
+    expect(dom.querySelector('[role="button"][aria-label="Open environments"]')).toBeNull();
   });
 });

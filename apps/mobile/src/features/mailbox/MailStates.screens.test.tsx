@@ -1058,6 +1058,128 @@ describe("MailConversation link-access waits", () => {
     expect(dom.textContent).toContain("Plain pending reply");
     expect(dom.textContent).not.toContain("Goes to desk when it's back");
   });
+
+  it("shows signed-only wait copy with thread link when known and omits the Environments link", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse(AT));
+
+    const remoteEnv = EnvironmentId.make("env-office");
+    const unknownEnv = EnvironmentId.make("env-unlinked");
+    const agentThreadId = ThreadId.make("thread-signed-agent");
+    const policyThreadId = ThreadId.make("thread-signed-policy");
+    const policyQ = policyQuestion();
+
+    const messages: MailDetail["messages"] = [
+      {
+        id: msgId(101),
+        seq: 1,
+        at: AT,
+        by: "agent",
+        body: "Approve rollout?",
+        files: [],
+        questions: [agentQuestion, policyQ],
+      },
+      {
+        id: msgId(102),
+        seq: 2,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "mobile",
+        reply: { ...EMPTY_MAIL_REPLY, text: "Ship it" },
+        delivery: {
+          reached: "not_yet",
+          waits: {
+            reason: "signed_only",
+            thread: { environmentId: remoteEnv, threadId: agentThreadId },
+          },
+        },
+      },
+      {
+        id: msgId(103),
+        seq: 3,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "mobile",
+        reply: { ...EMPTY_MAIL_REPLY, text: "Follow-up" },
+        delivery: {
+          reached: "not_yet",
+          waits: {
+            reason: "signed_only",
+            thread: { environmentId: unknownEnv, threadId: ThreadId.make("thread-far") },
+          },
+        },
+      },
+      {
+        id: msgId(104),
+        seq: 4,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "mobile",
+        reply: {
+          ...EMPTY_MAIL_REPLY,
+          answers: { [policyQ.id]: { picked: ["Always"] } },
+        },
+        delivery: {
+          reached: "not_yet",
+          waits: {
+            reason: "signed_only",
+            thread: { environmentId: remoteEnv, threadId: policyThreadId },
+          },
+        },
+        policyAnswer: { reached: "not_yet" },
+      },
+      {
+        id: msgId(105),
+        seq: 5,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "mobile",
+        reply: {
+          ...EMPTY_MAIL_REPLY,
+          answers: { [policyQ.id]: { picked: ["Ask me"] } },
+        },
+        delivery: {
+          reached: "not_yet",
+          waits: {
+            reason: "signed_only",
+            thread: { environmentId: unknownEnv, threadId: ThreadId.make("thread-far-policy") },
+          },
+        },
+        policyAnswer: { reached: "not_yet" },
+      },
+    ];
+
+    const mail = makeMailDetail({ messages });
+    const registry = makeRegistry({
+      knownEnvironments: [{ environmentId: remoteEnv, label: "Office" }],
+      threadTitles: [
+        { environmentId: remoteEnv, threadId: agentThreadId, title: "Staging rollout" },
+        { environmentId: remoteEnv, threadId: policyThreadId, title: "Policy home" },
+      ],
+    });
+    const dom = await renderNode(
+      <NavigationContext value={makeTestNavigation()}>
+        <MailConversation control={makeControl(mail)} machine="desk" />
+      </NavigationContext>,
+      registry,
+    );
+
+    expect(dom.textContent).toContain("Waiting: Office takes only signed messages");
+    expect(dom.querySelector('[role="button"][aria-label="Staging rollout"]')).not.toBeNull();
+    expect(dom.textContent).toContain("Waiting: another machine takes only signed messages");
+    expect(dom.textContent).toContain(
+      "Your answer to the policy agent waits: Office takes only signed messages",
+    );
+    expect(dom.querySelector('[role="button"][aria-label="Policy home"]')).not.toBeNull();
+    expect(dom.textContent).toContain(
+      "Your answer to the policy agent waits: another machine takes only signed messages",
+    );
+    expect(dom.querySelector('[role="button"][aria-label="Open environments"]')).toBeNull();
+  });
 });
 
 interface AppRpcHandlers {

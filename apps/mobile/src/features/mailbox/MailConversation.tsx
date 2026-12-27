@@ -303,7 +303,7 @@ const policyDeliveryOf = (message: UserMailMessage): MailDelivery =>
       ? message.delivery
       : message.policyAnswer;
 
-export function mailLinkAccessWaits(messages: MailMessages): ReadonlyArray<{
+export function mailDeliveryWaits(messages: MailMessages): ReadonlyArray<{
   readonly id: MailMessageId;
   readonly wait: MailWait;
   readonly forPolicyAgent: boolean;
@@ -317,21 +317,15 @@ export function mailLinkAccessWaits(messages: MailMessages): ReadonlyArray<{
     if (message.by !== "user") continue;
     if (isPolicyOnlyReply(messages, message.reply)) {
       const policyDelivery = policyDeliveryOf(message);
-      if (policyDelivery.reached === "not_yet" && policyDelivery.waits?.reason === "link_access") {
+      if (policyDelivery.reached === "not_yet" && policyDelivery.waits !== undefined) {
         waits.push({ id: message.id, wait: policyDelivery.waits, forPolicyAgent: true });
       }
       continue;
     }
-    if (
-      message.delivery.reached === "not_yet" &&
-      message.delivery.waits?.reason === "link_access"
-    ) {
+    if (message.delivery.reached === "not_yet" && message.delivery.waits !== undefined) {
       waits.push({ id: message.id, wait: message.delivery.waits, forPolicyAgent: false });
     }
-    if (
-      message.policyAnswer?.reached === "not_yet" &&
-      message.policyAnswer.waits?.reason === "link_access"
-    ) {
+    if (message.policyAnswer?.reached === "not_yet" && message.policyAnswer.waits !== undefined) {
       waits.push({ id: message.id, wait: message.policyAnswer.waits, forPolicyAgent: true });
     }
   }
@@ -376,7 +370,7 @@ function WhereItWent(props: {
   );
 }
 
-export function LinkAccessWaitLine(props: {
+export function DeliveryWaitLine(props: {
   readonly environmentId: EnvironmentId;
   readonly wait: MailWait;
   readonly forPolicyAgent?: boolean;
@@ -395,13 +389,22 @@ export function LinkAccessWaitLine(props: {
   const shell = useThreadShell(ref);
   const isInThisApp = presentation !== null;
   const threadTitle = shell?.title ?? gt`Thread`;
-  const message = forPolicyAgent
-    ? targetMachine !== null
-      ? gt`Your answer to the policy agent waits: the link to ${{ machine: targetMachine }} refused it`
-      : gt`Your answer to the policy agent waits: another machine's link refused it`
-    : targetMachine !== null
-      ? gt`Waiting: the link to ${{ machine: targetMachine }} refused this answer`
-      : gt`Waiting: another machine's link refused this answer`;
+  const message =
+    wait.reason === "signed_only"
+      ? forPolicyAgent
+        ? targetMachine !== null
+          ? gt`Your answer to the policy agent waits: ${{ machine: targetMachine }} takes only signed messages`
+          : gt`Your answer to the policy agent waits: another machine takes only signed messages`
+        : targetMachine !== null
+          ? gt`Waiting: ${{ machine: targetMachine }} takes only signed messages`
+          : gt`Waiting: another machine takes only signed messages`
+      : forPolicyAgent
+        ? targetMachine !== null
+          ? gt`Your answer to the policy agent waits: the link to ${{ machine: targetMachine }} refused it`
+          : gt`Your answer to the policy agent waits: another machine's link refused it`
+        : targetMachine !== null
+          ? gt`Waiting: the link to ${{ machine: targetMachine }} refused this answer`
+          : gt`Waiting: another machine's link refused this answer`;
 
   return (
     <View
@@ -438,20 +441,24 @@ export function LinkAccessWaitLine(props: {
           </Pressable>
         </>
       ) : null}
-      <Text textRole="caption" className="text-foreground-muted">
-        ·
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={gt`Open environments`}
-        onPress={() => navigation.navigate("SettingsEnvironments")}
-        hitSlop={6}
-        className="active:opacity-70"
-      >
-        <Text textRole="caption" className="text-foreground-muted underline">
-          {gt`Environments`}
-        </Text>
-      </Pressable>
+      {wait.reason === "link_access" ? (
+        <>
+          <Text textRole="caption" className="text-foreground-muted">
+            ·
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt`Open environments`}
+            onPress={() => navigation.navigate("SettingsEnvironments")}
+            hitSlop={6}
+            className="active:opacity-70"
+          >
+            <Text textRole="caption" className="text-foreground-muted underline">
+              {gt`Environments`}
+            </Text>
+          </Pressable>
+        </>
+      ) : null}
     </View>
   );
 }
@@ -472,8 +479,8 @@ function AgentDeliveryLine(props: {
     case "thread":
       return null;
     case "not_yet":
-      if (delivery.waits?.reason === "link_access") {
-        return <LinkAccessWaitLine environmentId={props.environmentId} wait={delivery.waits} />;
+      if (delivery.waits !== undefined) {
+        return <DeliveryWaitLine environmentId={props.environmentId} wait={delivery.waits} />;
       }
       if (!pastInitialWait) return null;
       return (
@@ -524,9 +531,9 @@ function PolicyDeliveryLine(props: {
     case "thread":
       return null;
     case "not_yet":
-      if (delivery.waits?.reason === "link_access") {
+      if (delivery.waits !== undefined) {
         return (
-          <LinkAccessWaitLine
+          <DeliveryWaitLine
             environmentId={props.environmentId}
             wait={delivery.waits}
             forPolicyAgent

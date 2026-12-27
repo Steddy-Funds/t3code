@@ -171,6 +171,8 @@ function VoiceActionButton(props: {
   const { scale } = useAndroidControlSizing();
   const gt = useGT();
   const loading = props.loading === true;
+  const canCancelWhileLoading = loading && props.onCancel !== undefined;
+  const effectiveDisabled = Boolean(props.disabled && !canCancelWhileLoading);
   const pressKey = loading ? "loading" : props.icon;
   const touchIcon = useRef<AppSymbolName | "loading" | null>(null);
   const iconSize = Math.round(
@@ -180,14 +182,14 @@ function VoiceActionButton(props: {
   return (
     <Pressable
       accessibilityLabel={props.accessibilityLabel}
-      accessibilityHint={loading && props.onCancel ? gt`Double tap to cancel` : undefined}
+      accessibilityHint={canCancelWhileLoading ? gt`Double tap to cancel` : undefined}
       accessibilityRole="button"
-      accessibilityState={{ busy: props.loading, disabled: props.disabled && !loading }}
+      accessibilityState={{ busy: loading, disabled: effectiveDisabled }}
       className={cn(
         props.size === "compact"
           ? "size-9 shrink-0 items-center justify-center"
           : "size-[44px] shrink-0 items-center justify-center",
-        !props.disabled && "active:opacity-70",
+        !effectiveDisabled && "active:opacity-70",
       )}
       accessibilityActions={
         props.onCancel ? [{ name: "cancel", label: gt`Cancel dictation` }] : undefined
@@ -196,21 +198,21 @@ function VoiceActionButton(props: {
         if (event.nativeEvent.actionName === "cancel") props.onCancel?.();
       }}
       onLongPress={props.onCancel}
-      disabled={props.disabled && !loading}
+      disabled={effectiveDisabled}
       onTouchStart={() => {
-        touchIcon.current = props.disabled && !(loading && props.onCancel) ? null : pressKey;
+        touchIcon.current = effectiveDisabled ? null : pressKey;
       }}
       onPress={(event) => {
         // Keep the native button focused, but never let a cancelled Stop gesture start the mic.
         if (typeof event.nativeEvent.identifier === "number" && touchIcon.current !== pressKey)
           return;
-        if (loading && props.onCancel) {
-          props.onCancel();
+        if (canCancelWhileLoading) {
+          props.onCancel?.();
           return;
         }
         if (!props.disabled) props.onPress();
       }}
-      style={{ opacity: props.disabled && !props.loading ? 0.4 : 1 }}
+      style={{ opacity: props.disabled && !loading ? 0.4 : 1 }}
     >
       {props.loading ? (
         <AppActivityIndicator size="small" colorClassName="accent-icon-muted" />

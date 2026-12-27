@@ -2207,7 +2207,7 @@ describe("mobile mailbox dictation", () => {
     const button = dom.querySelector<HTMLElement>('[aria-label="Preparing"]');
     expect(button).not.toBeNull();
     expect(button?.getAttribute("aria-description")).toBe("Double tap to cancel");
-    expect(button?.getAttribute("aria-disabled")).toBe("false");
+    expect(button?.getAttribute("aria-disabled")).toBeNull();
 
     await click(button);
     expect(onCancel).toHaveBeenCalledTimes(1);

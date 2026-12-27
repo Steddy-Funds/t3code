@@ -297,7 +297,11 @@ it("leaves a pinned thread's budget alert ring to Mail when connected to that ma
       ...threadShell("a", "working"),
       budget: {
         alerts: {
-          over: { key: destination, at: DateTime.makeUnsafe("2026-09-13T08:01:00.000Z"), mailbox: destination },
+          over: {
+            key: destination,
+            at: DateTime.makeUnsafe("2026-09-13T08:01:00.000Z"),
+            mailbox: destination,
+          },
         },
       },
     }) as ReturnType<typeof threadShell>;

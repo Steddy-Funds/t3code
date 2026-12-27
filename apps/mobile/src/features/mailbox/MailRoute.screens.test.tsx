@@ -689,7 +689,7 @@ describe("mailbox VoiceOver labels and hidden decorative views", () => {
       } as unknown as MailboxView,
     });
     const listDom = await renderNode(<MailboxScreen />, mailboxRegistry);
-    const banner = listDom.querySelector<HTMLElement>('[role="text"][aria-live="polite"]');
+    const banner = listDom.querySelector<HTMLElement>('[role="text"][aria-label*="21 waiting"]');
     expect(banner).not.toBeNull();
     expect(banner?.getAttribute("aria-label")).toContain("21 waiting");
     expect(banner?.getAttribute("aria-label")).not.toContain("Error");

@@ -74,7 +74,12 @@ import {
   type StoredBundleRowAction,
   useBundleRowActions,
 } from "./bundleRowActions";
-import { pushBundleNotice } from "./MailBundleNotice";
+import {
+  bundleNoticeScopeKey,
+  clearScopedBundleNotice,
+  pushBundleNotice,
+  setScopedBundleNotice,
+} from "./MailBundleNotice";
 
 export interface BundleRowState {
   readonly index: number;
@@ -306,6 +311,7 @@ export function useMailBundle(
   const gt = useGT();
   const m = useMessages();
   const registry = useContext(RegistryContext);
+  const noticeScopeKey = bundleNoticeScopeKey(environmentId, bundle.id);
   const mailIds = bundle.mails.map(({ id }) => id);
   const mailIdsKey = JSON.stringify([environmentId, mailIds]);
   const detailResults = useAtomValue(
@@ -1070,6 +1076,7 @@ export function useMailBundle(
   const settle = (result: MailSendResult, staysOpen = false) => {
     if (result.state === "sent") {
       setRawBlocker(null);
+      clearScopedBundleNotice(noticeScopeKey);
       if (!staysOpen) {
         composerTextRef.current = "";
         setComposerTextState("");
@@ -1078,21 +1085,23 @@ export function useMailBundle(
       return;
     }
     if (result.state === "moved_on") {
+      clearScopedBundleNotice(noticeScopeKey);
       reportMovedOn(result.mailId ?? null, result.newest);
       return;
     }
     if (result.state === "unclear") {
-      pushBundleNotice({
+      setScopedBundleNotice(noticeScopeKey, {
         tone: "warning",
         title: gt`Lost the connection while sending`,
         description:
           result.what === "done"
-            ? gt`This mail may be closed already.`
+            ? gt`These mails may be closed already.`
             : gt`Your reply may have gone already. If it's still in the composer, send it again: it won't go twice.`,
       });
       return;
     }
     if (result.state === "refused") {
+      clearScopedBundleNotice(noticeScopeKey);
       const mailId = result.mailId ?? null;
       const row = rowInfoOf(mailId);
       if (mailId !== null) refreshMail(mailId);

@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@t3tools/contracts";
 import { useSyncExternalStore } from "react";
 import { View } from "react-native";
 
@@ -7,12 +8,16 @@ import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 
 export interface BundleNoticeItem {
   readonly id: string;
+  readonly scopeKey?: string;
   readonly title: string;
   readonly description?: string;
   readonly tone: "default" | "warning";
   readonly copyText?: string;
   readonly copyLabel?: string;
 }
+
+export const bundleNoticeScopeKey = (environmentId: EnvironmentId, bundleId: string): string =>
+  JSON.stringify([environmentId, bundleId]);
 
 let nextId = 0;
 let notices: ReadonlyArray<BundleNoticeItem> = [];
@@ -29,12 +34,33 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-export function pushBundleNotice(item: Omit<BundleNoticeItem, "id">): string {
+export function pushBundleNotice(item: Omit<BundleNoticeItem, "id" | "scopeKey">): string {
   nextId += 1;
   const id = `bundle-notice-${nextId}`;
   notices = [...notices, { ...item, id }];
   notify();
   return id;
+}
+
+export function setScopedBundleNotice(
+  scopeKey: string,
+  item: Omit<BundleNoticeItem, "id" | "scopeKey">,
+): string {
+  nextId += 1;
+  const id = `bundle-notice-${nextId}`;
+  notices = [
+    ...notices.filter((existing) => existing.scopeKey !== scopeKey),
+    { ...item, id, scopeKey },
+  ];
+  notify();
+  return id;
+}
+
+export function clearScopedBundleNotice(scopeKey: string): void {
+  const next = notices.filter((existing) => existing.scopeKey !== scopeKey);
+  if (next.length === notices.length) return;
+  notices = next;
+  notify();
 }
 
 export function dismissBundleNotice(id: string): void {
@@ -58,8 +84,11 @@ export function useBundleNotices(): ReadonlyArray<BundleNoticeItem> {
   );
 }
 
-export function MailBundleNotice() {
-  const items = useBundleNotices();
+export function MailBundleNotice(props: { readonly scopeKey?: string }) {
+  const { scopeKey } = props;
+  const items = useBundleNotices().filter(
+    (item) => item.scopeKey === undefined || (scopeKey !== undefined && item.scopeKey === scopeKey),
+  );
   if (items.length === 0) return null;
 
   return (

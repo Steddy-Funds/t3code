@@ -45,7 +45,7 @@ import { MailUndoNotice } from "../MailUndoNotice";
 import { MailBundleComposer } from "./MailBundleComposer";
 import { MailBundleDetailsPane } from "./MailBundleDetailsPane";
 import { MailBundleItemRow } from "./MailBundleItemRow";
-import { MailBundleNotice } from "./MailBundleNotice";
+import { bundleNoticeScopeKey, MailBundleNotice } from "./MailBundleNotice";
 import { useMailBundle } from "./useMailBundle";
 
 const BUNDLE_CONTENT_MAX_WIDTH = 720;
@@ -407,7 +407,7 @@ export function OpenMailBundle(props: {
               style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
             >
               <MailboxAwayNotice />
-              <MailBundleNotice />
+              <MailBundleNotice scopeKey={bundleNoticeScopeKey(environmentId, bundle.id)} />
               {layout.usesSplitView ? null : (
                 <MailUndoNotice openMailKey={`${environmentId}:${bundle.leadMailId}`} />
               )}

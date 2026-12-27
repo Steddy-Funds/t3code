@@ -246,6 +246,7 @@ interface BundleHarness {
   readonly holdGetResolvers: Map<MailId, () => void>;
   undoWindowMs: number;
   nextReplyMode: ReplyMode;
+  nextDoneMode: "ok" | "cut_before";
   movedOnOnce: { readonly mailId: MailId; readonly body: string } | null;
   undoTooLateOnce: boolean;
   onUndoApply: ((input: MailUndoInput) => void) | null;
@@ -302,6 +303,7 @@ function createHarness(): BundleHarness {
     holdGetResolvers,
     undoWindowMs: 0,
     nextReplyMode: "ok",
+    nextDoneMode: "ok",
     movedOnOnce: null,
     undoTooLateOnce: false,
     onUndoApply: null,
@@ -501,9 +503,14 @@ function installBundleRpc(harness: BundleHarness) {
                   return Effect.succeed(held);
                 }),
               [WS_METHODS.mailboxDone]: (input: MailDoneInput) =>
-                Effect.sync(() => {
+                Effect.suspend<MailHeldResult, RpcClientError.RpcClientError, never>(() => {
                   const current = activeHarness!;
                   current.doneCalls.push(input);
+                  const mode = current.nextDoneMode;
+                  current.nextDoneMode = "ok";
+                  if (mode === "cut_before") {
+                    return Effect.fail(lostTransportError());
+                  }
                   const heldUntil = current.undoWindowMs > 0 ? UNDO_UNTIL : AT;
                   for (const item of input.mails) {
                     const stored = current.mails.get(item.mailId);
@@ -519,7 +526,7 @@ function installBundleRpc(harness: BundleHarness) {
                     };
                   }
                   current.publish();
-                  return { now: AT, undoUntil: heldUntil } satisfies MailHeldResult;
+                  return Effect.succeed({ now: AT, undoUntil: heldUntil } satisfies MailHeldResult);
                 }),
               [WS_METHODS.mailboxDelay]: (input: MailDelayInput) =>
                 Effect.sync(() => {
@@ -2158,5 +2165,74 @@ describe("mobile mailbox bundles", () => {
     await flush();
     expect(dom.textContent).toContain("Couldn't keep shared reply");
     expect(dom.textContent).toContain("Shared note not on U3");
+  });
+
+  it("scopes connection-cut notices to their bundle, replaces repeats, clears on settle, and uses plural wording on unclear Done", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-scoped-notice", title: "Scoped cut" };
+    const m1 = harness.add(makeMail({ title: "S1", agent: "Alpha", body: "1", bundle }));
+    harness.add(makeMail({ title: "S2", agent: "Beta", body: "2", bundle }));
+    const other = harness.add(makeMail({ title: "Other mail", agent: "Other", body: "Solo" }));
+    harness.nextReplyMode = "cut_before";
+    installBundleRpc(harness);
+
+    const dom = await renderNode(
+      <>
+        <div data-pane="bundle">{openRoute(m1.detail.id).element}</div>
+        <div data-pane="list">
+          <NavigationContext value={makeTestNavigation()}>
+            <MailboxScreen />
+          </NavigationContext>
+        </div>
+        <div data-pane="other">{openRoute(other.detail.id).element}</div>
+      </>,
+    );
+    await flush();
+
+    const bundlePane = dom.querySelector('[data-pane="bundle"]')!;
+    const listPane = dom.querySelector('[data-pane="list"]')!;
+    const otherPane = dom.querySelector('[data-pane="other"]')!;
+    await setInputValue(
+      bundlePane.querySelector<HTMLInputElement>('input[aria-label="Reply to all 2"]')!,
+      "Try send",
+    );
+    await act(async () => {
+      bundlePane.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flush();
+
+    expect(bundlePane.textContent).toContain("Lost the connection while sending");
+    expect(listPane.textContent).not.toContain("Lost the connection while sending");
+    expect(otherPane.textContent).not.toContain("Lost the connection while sending");
+
+    // Second cut replaces the first notice instead of stacking a duplicate.
+    harness.nextReplyMode = "cut_before";
+    await act(async () => {
+      bundlePane.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flush();
+    expect(bundlePane.textContent?.match(/Lost the connection while sending/g)).toHaveLength(1);
+
+    // Retry settles -> notice clears.
+    await act(async () => {
+      bundlePane.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flush();
+    expect(bundlePane.textContent).not.toContain("Lost the connection while sending");
+
+    // Unclear Done uses plural wording ("These mails may be closed already.").
+    const doneBundle: MailBundle = { id: "b-scoped-done", title: "Done cut" };
+    const d1 = harness.add(makeMail({ title: "D1", agent: "Alpha", body: "1", bundle: doneBundle }));
+    harness.add(makeMail({ title: "D2", agent: "Beta", body: "2", bundle: doneBundle }));
+    harness.nextDoneMode = "cut_before";
+    harness.publish();
+    const doneDom = await renderNode(openRoute(d1.detail.id).element);
+    await flush();
+    await act(async () => {
+      doneDom.querySelector<HTMLElement>('[aria-label="Done"]')!.click();
+    });
+    await flush();
+    expect(doneDom.textContent).toContain("Lost the connection while sending");
+    expect(doneDom.textContent).toContain("These mails may be closed already.");
   });
 });

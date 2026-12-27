@@ -12575,6 +12575,14 @@
   "f31917b6fa995267": "Envoyer",
   "837993cecee361ca": "Conversation",
   "cd510d9826cff631": "Question",
+  "49702871e455a897": [
+    "Votre réponse à l'agent de règles attend : ",
+    ["machine"],
+    " n’accepte que les messages signés"
+  ],
+  "c54dc0fa767cb72e": "Votre réponse à l'agent de règles attend : une autre machine n’accepte que les messages signés",
+  "423827d3744cf016": ["En attente : ", ["machine"], " n’accepte que les messages signés"],
+  "5d3d4b252aab7ce2": "En attente : une autre machine n’accepte que les messages signés",
   "cd3b0a50129211f8": ["Partira vers ", ["machine"], " à son retour"],
   "ae71490018d87d78": "Envoyé au nouvel emplacement du fil",
   "b71e29e3014e6d88": "Personne ne l’a reçu : son fil a été supprimé",
@@ -14924,6 +14932,7 @@
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "d818bb7d6e141dec": "Conversations",
   "266afba0a5935799": "PR",
+  "439b117b48c9e252": "Joindre un fichier à une ligne",
   "d25bb6870d32fe56": [
     "Démarré",
     " ",
@@ -18206,6 +18215,7 @@
   "0d1eb605c7deb39b": "L’un de ces courriers n’est plus ouvert.",
   "e8c9c9f038be43dd": ["Oui à tous les ", ["count"]],
   "1e137a964ea9bd7c": ["Oui aux ", ["count"], " restants"],
+  "4f23f4d11636af64": "Joindre un fichier à…",
   "48fd91bb6621c569": ["Répondre aux ", ["count"]],
   "b5f6af8e0db8df4b": ["Répondre aux ", ["count"], "…"],
   "d15e7da536e43bec": [
@@ -18219,6 +18229,7 @@
     ]
   ],
   "31d0692c3f4fe587": ["Retirer ", ["name"], " pour ", ["agent"]],
+  "44919307857ab89d": ["Joindre un fichier pour ", ["agent"]],
   "3aa68d84d4fdcf91": ["Commentaire pour ", ["agent"]],
   "753f9c0caac3e1cf": ["Note pour ", ["agent"]],
   "cb2b8b04f965f101": ["Note pour ", ["agent"], " uniquement…"],
@@ -18279,6 +18290,7 @@
     " ne contient pas la réponse partagée. Vérifiez son brouillon avant de renvoyer."
   ],
   "ce13e1b07d63acaf": "Trop long pour un seul message. Raccourcissez cette note ou la réponse commune.",
+  "c93d0d3e62e8c65b": "Ces courriers sont peut-être déjà fermés.",
   "9048022a56d6109e": "Rien n’a été envoyé",
   "e8e21136517f34fe": ["Rien n’a été envoyé : « ", ["mail"], " » a rejoint ce lot"],
   "0e829824968cbade": "Vérifiez la nouvelle ligne avant d’envoyer.",

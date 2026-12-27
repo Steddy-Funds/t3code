@@ -12246,6 +12246,14 @@
   "f31917b6fa995267": "Send",
   "837993cecee361ca": "Conversation",
   "cd510d9826cff631": "Question",
+  "49702871e455a897": [
+    "Your answer to the policy agent waits: ",
+    ["machine"],
+    " takes only signed messages"
+  ],
+  "c54dc0fa767cb72e": "Your answer to the policy agent waits: another machine takes only signed messages",
+  "423827d3744cf016": ["Waiting: ", ["machine"], " takes only signed messages"],
+  "5d3d4b252aab7ce2": "Waiting: another machine takes only signed messages",
   "cd3b0a50129211f8": ["Goes to ", ["machine"], " when it's back"],
   "ae71490018d87d78": "Went to the thread's new place",
   "b71e29e3014e6d88": "This reached nobody: its thread was deleted",
@@ -14568,6 +14576,7 @@
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "d818bb7d6e141dec": "Threads",
   "266afba0a5935799": "Pulls",
+  "439b117b48c9e252": "Attach file to a row",
   "d25bb6870d32fe56": [
     "Started",
     " ",
@@ -17704,6 +17713,7 @@
   "0d1eb605c7deb39b": "One of these mails is no longer open.",
   "e8c9c9f038be43dd": ["Yes to all ", ["count"]],
   "1e137a964ea9bd7c": ["Yes to remaining ", ["count"]],
+  "4f23f4d11636af64": "Attach file to…",
   "48fd91bb6621c569": ["Reply to all ", ["count"]],
   "b5f6af8e0db8df4b": ["Reply to all ", ["count"], "…"],
   "d15e7da536e43bec": [
@@ -17717,6 +17727,7 @@
     ]
   ],
   "31d0692c3f4fe587": ["Remove ", ["name"], " for ", ["agent"]],
+  "44919307857ab89d": ["Attach file for ", ["agent"]],
   "3aa68d84d4fdcf91": ["Comment for ", ["agent"]],
   "753f9c0caac3e1cf": ["Note for ", ["agent"]],
   "cb2b8b04f965f101": ["Note for ", ["agent"], " only…"],
@@ -17774,6 +17785,7 @@
     " doesn't have the shared reply. Check its draft before sending again."
   ],
   "ce13e1b07d63acaf": "Too long for one message. Shorten this note or the shared reply.",
+  "c93d0d3e62e8c65b": "These mails may be closed already.",
   "9048022a56d6109e": "Nothing was sent",
   "e8e21136517f34fe": ["Nothing was sent: \"", ["mail"], "\" joined this bundle"],
   "0e829824968cbade": "Review the new row before sending.",

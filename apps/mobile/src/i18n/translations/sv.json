@@ -12382,6 +12382,14 @@
   "f31917b6fa995267": "Skicka",
   "837993cecee361ca": "Konversation",
   "cd510d9826cff631": "Fråga",
+  "49702871e455a897": [
+    "Ditt svar till policyagenten väntar: ",
+    ["machine"],
+    " tar bara emot signerade meddelanden"
+  ],
+  "c54dc0fa767cb72e": "Ditt svar till policyagenten väntar: en annan dator tar bara emot signerade meddelanden",
+  "423827d3744cf016": ["Väntar: ", ["machine"], " tar bara emot signerade meddelanden"],
+  "5d3d4b252aab7ce2": "Väntar: en annan dator tar bara emot signerade meddelanden",
   "cd3b0a50129211f8": ["Går till ", ["machine"], " när den är tillbaka"],
   "ae71490018d87d78": "Gick till trådens nya plats",
   "b71e29e3014e6d88": "Det nådde ingen: tråden är borttagen",
@@ -14698,6 +14706,7 @@
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "d818bb7d6e141dec": "Trådar",
   "266afba0a5935799": "PR",
+  "439b117b48c9e252": "Bifoga fil till en rad",
   "d25bb6870d32fe56": [
     "Startad",
     " ",
@@ -17890,6 +17899,7 @@
   "0d1eb605c7deb39b": "Ett av de här mejlen är inte längre öppet.",
   "e8c9c9f038be43dd": ["Ja till alla ", ["count"]],
   "1e137a964ea9bd7c": ["Ja till återstående ", ["count"]],
+  "4f23f4d11636af64": "Bifoga fil till…",
   "48fd91bb6621c569": ["Svara alla ", ["count"]],
   "b5f6af8e0db8df4b": ["Svara alla ", ["count"], "…"],
   "d15e7da536e43bec": [
@@ -17903,6 +17913,7 @@
     ]
   ],
   "31d0692c3f4fe587": ["Ta bort ", ["name"], " för ", ["agent"]],
+  "44919307857ab89d": ["Bifoga fil för ", ["agent"]],
   "3aa68d84d4fdcf91": ["Kommentar för ", ["agent"]],
   "753f9c0caac3e1cf": ["Anteckning för ", ["agent"]],
   "cb2b8b04f965f101": ["Anteckning endast för ", ["agent"], "…"],
@@ -17963,6 +17974,7 @@
     " har inte det gemensamma svaret. Kontrollera dess utkast innan du skickar igen."
   ],
   "ce13e1b07d63acaf": "För långt för ett meddelande. Korta ner den här anteckningen eller det gemensamma svaret.",
+  "c93d0d3e62e8c65b": "De här mejlen kan redan vara stängda.",
   "9048022a56d6109e": "Inget skickades",
   "e8e21136517f34fe": ["Inget skickades: \"", ["mail"], "\" lades till i den här bunten"],
   "0e829824968cbade": "Granska den nya raden innan du skickar.",

@@ -12541,6 +12541,14 @@
   "f31917b6fa995267": "Senden",
   "837993cecee361ca": "Unterhaltung",
   "cd510d9826cff631": "Frage",
+  "49702871e455a897": [
+    "Deine Antwort an den Richtlinien-Agent wartet: ",
+    ["machine"],
+    " akzeptiert nur signierte Nachrichten"
+  ],
+  "c54dc0fa767cb72e": "Deine Antwort an den Richtlinien-Agent wartet: Ein anderer Rechner akzeptiert nur signierte Nachrichten",
+  "423827d3744cf016": ["Wartet: ", ["machine"], " akzeptiert nur signierte Nachrichten"],
+  "5d3d4b252aab7ce2": "Wartet: Ein anderer Rechner akzeptiert nur signierte Nachrichten",
   "cd3b0a50129211f8": ["Geht an ", ["machine"], ", sobald der Rechner wieder da ist"],
   "ae71490018d87d78": "Ging an den neuen Ort des Threads",
   "b71e29e3014e6d88": "Das hat niemanden erreicht: Der Thread wurde gelöscht",
@@ -14928,6 +14936,7 @@
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "d818bb7d6e141dec": "Threads",
   "266afba0a5935799": "Pulls",
+  "439b117b48c9e252": "Datei an eine Zeile anhängen",
   "d25bb6870d32fe56": [
     "Gestartet",
     " ",
@@ -18211,6 +18220,7 @@
   "0d1eb605c7deb39b": "Eine dieser Mails ist nicht mehr offen.",
   "e8c9c9f038be43dd": ["Ja für alle ", ["count"]],
   "1e137a964ea9bd7c": ["Ja für die übrigen ", ["count"]],
+  "4f23f4d11636af64": "Datei anhängen an…",
   "48fd91bb6621c569": ["Allen ", ["count"], " antworten"],
   "b5f6af8e0db8df4b": ["Allen ", ["count"], " antworten…"],
   "d15e7da536e43bec": [
@@ -18224,6 +18234,7 @@
     ]
   ],
   "31d0692c3f4fe587": [["name"], " für ", ["agent"], " entfernen"],
+  "44919307857ab89d": ["Datei für ", ["agent"], " anhängen"],
   "3aa68d84d4fdcf91": ["Kommentar für ", ["agent"]],
   "753f9c0caac3e1cf": ["Notiz für ", ["agent"]],
   "cb2b8b04f965f101": ["Nur Notiz für ", ["agent"], "…"],
@@ -18290,6 +18301,7 @@
     " enthält die gemeinsame Antwort nicht. Prüfe ihren Entwurf vor dem erneuten Senden."
   ],
   "ce13e1b07d63acaf": "Zu lang für eine Nachricht. Kürze diese Notiz oder die gemeinsame Antwort.",
+  "c93d0d3e62e8c65b": "Diese Mails sind vielleicht schon geschlossen.",
   "9048022a56d6109e": "Es wurde nichts gesendet",
   "e8e21136517f34fe": ["Es wurde nichts gesendet: „", ["mail"], "“ wurde diesem Paket hinzugefügt"],
   "0e829824968cbade": "Prüfe die neue Zeile vor dem Senden.",

@@ -12480,6 +12480,14 @@
   "f31917b6fa995267": "Enviar",
   "837993cecee361ca": "Conversa",
   "cd510d9826cff631": "Pergunta",
+  "49702871e455a897": [
+    "Sua resposta ao agente de regras aguarda: ",
+    ["machine"],
+    " aceita apenas mensagens assinadas"
+  ],
+  "c54dc0fa767cb72e": "Sua resposta ao agente de regras aguarda: outra máquina aceita apenas mensagens assinadas",
+  "423827d3744cf016": ["Aguardando: ", ["machine"], " aceita apenas mensagens assinadas"],
+  "5d3d4b252aab7ce2": "Aguardando: outra máquina aceita apenas mensagens assinadas",
   "cd3b0a50129211f8": ["Vai para ", ["machine"], " quando ela voltar"],
   "ae71490018d87d78": "Foi para o novo local da thread",
   "b71e29e3014e6d88": "Não chegou a ninguém: a thread foi excluída",
@@ -14846,6 +14854,7 @@
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "d818bb7d6e141dec": "Threads",
   "266afba0a5935799": "PRs",
+  "439b117b48c9e252": "Anexar arquivo a uma linha",
   "d25bb6870d32fe56": [
     "Iniciado",
     " ",
@@ -18092,6 +18101,7 @@
   "0d1eb605c7deb39b": "Uma destas mensagens não está mais aberta.",
   "e8c9c9f038be43dd": ["Sim para todas as ", ["count"]],
   "1e137a964ea9bd7c": ["Sim para as ", ["count"], " restantes"],
+  "4f23f4d11636af64": "Anexar arquivo em…",
   "48fd91bb6621c569": ["Responder para todas as ", ["count"]],
   "b5f6af8e0db8df4b": ["Responder para todas as ", ["count"], "…"],
   "d15e7da536e43bec": [
@@ -18105,6 +18115,7 @@
     ]
   ],
   "31d0692c3f4fe587": ["Remover ", ["name"], " de ", ["agent"]],
+  "44919307857ab89d": ["Anexar arquivo para ", ["agent"]],
   "3aa68d84d4fdcf91": ["Comentar para ", ["agent"]],
   "753f9c0caac3e1cf": ["Nota para ", ["agent"]],
   "cb2b8b04f965f101": ["Nota somente para ", ["agent"], "…"],
@@ -18162,6 +18173,7 @@
     " não tem a resposta compartilhada. Confira o rascunho dela antes de enviar novamente."
   ],
   "ce13e1b07d63acaf": "Longo demais para uma mensagem. Encurte esta nota ou a resposta compartilhada.",
+  "c93d0d3e62e8c65b": "Estas mensagens talvez já estejam fechadas.",
   "9048022a56d6109e": "Nada foi enviado",
   "e8e21136517f34fe": ["Nada foi enviado: \"", ["mail"], "\" entrou neste pacote"],
   "0e829824968cbade": "Revise a nova linha antes de enviar.",

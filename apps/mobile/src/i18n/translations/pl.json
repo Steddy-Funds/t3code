@@ -13557,6 +13557,14 @@
   "f31917b6fa995267": "Wyślij",
   "837993cecee361ca": "Rozmowa",
   "cd510d9826cff631": "Pytanie",
+  "49702871e455a897": [
+    "Twoja odpowiedź dla agenta zasad czeka: ",
+    ["machine"],
+    " przyjmuje tylko podpisane wiadomości"
+  ],
+  "c54dc0fa767cb72e": "Twoja odpowiedź dla agenta zasad czeka: inna maszyna przyjmuje tylko podpisane wiadomości",
+  "423827d3744cf016": ["Oczekuje: ", ["machine"], " przyjmuje tylko podpisane wiadomości"],
+  "5d3d4b252aab7ce2": "Oczekuje: inna maszyna przyjmuje tylko podpisane wiadomości",
   "cd3b0a50129211f8": ["Trafi do ", ["machine"], ", gdy znów będzie dostępny"],
   "ae71490018d87d78": "Trafiło w nowe miejsce wątku",
   "b71e29e3014e6d88": "Nikt tego nie otrzymał: wątek usunięto",
@@ -16026,6 +16034,7 @@
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "d818bb7d6e141dec": "Wątki",
   "266afba0a5935799": "Pulle",
+  "439b117b48c9e252": "Załącz plik do wiersza",
   "d25bb6870d32fe56": [
     "Rozpoczęto",
     " ",
@@ -19505,6 +19514,7 @@
   "0d1eb605c7deb39b": "Jedna z tych wiadomości nie jest już otwarta.",
   "e8c9c9f038be43dd": ["Tak na wszystkie ", ["count"]],
   "1e137a964ea9bd7c": ["Tak na pozostałe ", ["count"]],
+  "4f23f4d11636af64": "Załącz plik do…",
   "48fd91bb6621c569": ["Odpowiedz wszystkim ", ["count"]],
   "b5f6af8e0db8df4b": ["Odpowiedz wszystkim ", ["count"], "…"],
   "d15e7da536e43bec": [
@@ -19520,6 +19530,7 @@
     ]
   ],
   "31d0692c3f4fe587": ["Usuń ", ["name"], " dla ", ["agent"]],
+  "44919307857ab89d": ["Załącz plik dla ", ["agent"]],
   "3aa68d84d4fdcf91": ["Komentarz dla ", ["agent"]],
   "753f9c0caac3e1cf": ["Notatka dla ", ["agent"]],
   "cb2b8b04f965f101": ["Notatka tylko dla ", ["agent"], "…"],
@@ -19579,6 +19590,7 @@
     " nie zawiera wspólnej odpowiedzi. Sprawdź jego wersję roboczą przed ponownym wysłaniem."
   ],
   "ce13e1b07d63acaf": "Za długie na jedną wiadomość. Skróć tę notatkę lub wspólną odpowiedź.",
+  "c93d0d3e62e8c65b": "Te wiadomości mogą być już zamknięte.",
   "9048022a56d6109e": "Nic nie wysłano",
   "e8e21136517f34fe": ["Nic nie wysłano: „", ["mail"], "” dołączyła do tego pakietu"],
   "0e829824968cbade": "Sprawdź nowy wiersz przed wysłaniem.",

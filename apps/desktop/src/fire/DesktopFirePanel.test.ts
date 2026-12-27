@@ -70,6 +70,7 @@ it("places and resizes a reusable panel in a single step without revealing the h
   expect(fire.hide()).toBe(false);
   expect(panel.isVisible()).toBe(false);
   expect(panel.destroy).not.toHaveBeenCalled();
+  expect(panel.webContents.setBackgroundThrottling).toHaveBeenLastCalledWith(false);
   holdBackgroundThrottlingOff(main.webContents, "thread-popouts", false);
   expect(main.webContents.setBackgroundThrottling).toHaveBeenLastCalledWith(false);
   await fire.show(name);

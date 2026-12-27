@@ -148,6 +148,7 @@ export function installFirePanel(
       current?.panel.destroy();
       current = { panel, name };
       panel.setAlwaysOnTop(true, "floating");
+      panel.webContents.setBackgroundThrottling(false);
       panel.setVisibleOnAllWorkspaces(true, {
         visibleOnFullScreen: true,
         skipTransformProcessType: true,

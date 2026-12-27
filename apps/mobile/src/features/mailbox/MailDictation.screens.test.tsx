@@ -55,6 +55,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, type Atom } from "effect/reactivity";
+import { AudioModule } from "expo-audio";
 import * as Clipboard from "expo-clipboard";
 import { act, type ReactNode, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -62,10 +63,21 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { environmentCatalog } from "../../connection/catalog";
 import { connectionAtomRuntime } from "../../connection/runtime";
+import {
+  acquireAudioSession,
+  isAudioSessionOwned,
+  isAudioSessionOwner,
+  releaseAudioSession,
+} from "../../lib/audioSession";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession } from "../../state/session";
+import { FireAndForgetHost } from "../fire-and-forget/FireAndForgetHost";
+import {
+  closeFireVoiceRecorder,
+  openFireVoiceRecorder,
+} from "../fire-and-forget/fireAndForgetRuntime";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
 import { ComposerDictationButton } from "../voice-input/ComposerDictationControl";
 import { GlobalVoiceInputControl } from "../voice-input/GlobalVoiceInputControl";
@@ -1734,5 +1746,82 @@ describe("mobile mailbox dictation", () => {
     });
     await flush();
     expect(sharedInput.value).toBe("All good");
+  });
+
+  it("releases the microphone immediately when fire voice recorder cancels during start and reports busy when mail records", async () => {
+    const audioModule = AudioModule as unknown as {
+      AudioRecorder: unknown;
+      requestRecordingPermissionsAsync?: () => Promise<{ granted: boolean }>;
+    };
+    const originalRecorder = audioModule.AudioRecorder;
+    const originalRequestPerm = audioModule.requestRecordingPermissionsAsync;
+
+    let resolvePrepare: (() => void) | null = null;
+    const recordSpy = vi.fn();
+    const releaseSpy = vi.fn();
+    class PendingRecorder {
+      uri = "file:///fire-pending.m4a";
+      getStatus() {
+        return { isRecording: false, durationMillis: 0, metering: undefined, url: this.uri };
+      }
+      prepareToRecordAsync() {
+        return new Promise<void>((resolve) => {
+          resolvePrepare = resolve;
+        });
+      }
+      record() {
+        recordSpy();
+      }
+      stop() {
+        return Promise.resolve();
+      }
+      release() {
+        releaseSpy();
+      }
+    }
+
+    audioModule.AudioRecorder = PendingRecorder;
+    audioModule.requestRecordingPermissionsAsync = async () => ({ granted: true });
+
+    let mailToken: ReturnType<typeof acquireAudioSession> | null = null;
+    try {
+      const dom = await renderNode(<FireAndForgetHost onOpen={vi.fn()} />);
+      await act(async () => {
+        openFireVoiceRecorder();
+      });
+      await flush();
+
+      expect(resolvePrepare).not.toBeNull();
+      expect(isAudioSessionOwned()).toBe(true);
+
+      await click(dom.querySelector('[aria-label="Cancel"]'));
+      expect(isAudioSessionOwned()).toBe(false);
+
+      mailToken = acquireAudioSession("recording");
+      expect(isAudioSessionOwner(mailToken)).toBe(true);
+
+      await act(async () => {
+        resolvePrepare?.();
+      });
+      await flush();
+
+      expect(recordSpy).not.toHaveBeenCalled();
+      expect(releaseSpy).toHaveBeenCalled();
+      expect(isAudioSessionOwner(mailToken)).toBe(true);
+
+      await act(async () => {
+        openFireVoiceRecorder();
+      });
+      await flush();
+
+      expect(dom.textContent).toContain("Another recording is already in progress.");
+      expect(dom.textContent).not.toContain("Could not start recording.");
+      expect(isAudioSessionOwner(mailToken)).toBe(true);
+    } finally {
+      closeFireVoiceRecorder();
+      if (mailToken) await releaseAudioSession(mailToken);
+      audioModule.AudioRecorder = originalRecorder;
+      audioModule.requestRecordingPermissionsAsync = originalRequestPerm;
+    }
   });
 });

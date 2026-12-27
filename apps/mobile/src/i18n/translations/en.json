@@ -18132,5 +18132,6 @@
   "bf9d7a6c162c2b33": ["Finish or discard the recording in \"", ["label"], "\" first"],
   "c78dc0538d1b2375": "Discard recording",
   "afd46d966ae7798d": "Lost the connection to the transcription machine. Retry when it reconnects.",
-  "fea1904136795847": [["count","plural",{"one":["Preparing ",["count"]," file"],"other":["Preparing ",["count"]," files"]}]]
+  "fea1904136795847": [["count","plural",{"one":["Preparing ",["count"]," file"],"other":["Preparing ",["count"]," files"]}]],
+  "09db2d15c204678b": "Another recording is already in progress."
 }

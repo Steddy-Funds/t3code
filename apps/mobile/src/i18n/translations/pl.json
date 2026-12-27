@@ -19941,5 +19941,6 @@
   "bf9d7a6c162c2b33": ["Najpierw dokończ lub odrzuć nagranie w „", ["label"], "”"],
   "c78dc0538d1b2375": "Odrzuć nagranie",
   "afd46d966ae7798d": "Utracono połączenie z maszyną transkrybującą. Spróbuj ponownie po nawiązaniu połączenia.",
-  "fea1904136795847": [["count","plural",{"one":["Przygotowywanie ",["count"]," pliku"],"few":["Przygotowywanie ",["count"]," plików"],"many":["Przygotowywanie ",["count"]," plików"],"other":["Przygotowywanie ",["count"]," pliku"]}]]
+  "fea1904136795847": [["count","plural",{"one":["Przygotowywanie ",["count"]," pliku"],"few":["Przygotowywanie ",["count"]," plików"],"many":["Przygotowywanie ",["count"]," plików"],"other":["Przygotowywanie ",["count"]," pliku"]}]],
+  "09db2d15c204678b": "Inne nagrywanie jest już w toku."
 }

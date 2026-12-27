@@ -17,6 +17,7 @@ import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-re
 import {
   acquireAudioSession,
   activateAudioSession,
+  isAudioSessionOwner,
   releaseAudioSession,
 } from "../../lib/audioSession";
 import {
@@ -62,7 +63,7 @@ function normalizeMeterLevel(db: number | undefined): number {
   return Math.max(0.14, (clamped + 55) / 55);
 }
 
-type StartedRecorderSession =
+export type StartedRecorderSession =
   | {
       readonly ok: true;
       readonly recorder: InstanceType<typeof AudioModule.AudioRecorder>;
@@ -71,27 +72,57 @@ type StartedRecorderSession =
   | {
       readonly ok: false;
       readonly permissionDenied?: boolean;
+      readonly busy?: boolean;
+      readonly cancelled?: boolean;
       readonly error?: string;
     };
 
-async function startRecorderSession(): Promise<StartedRecorderSession> {
+export async function startFireRecorderSession(options?: {
+  readonly isCancelled?: () => boolean;
+  readonly onToken?: (token: ReturnType<typeof acquireAudioSession>) => void;
+  readonly onRecorder?: (recorder: InstanceType<typeof AudioModule.AudioRecorder>) => void;
+}): Promise<StartedRecorderSession> {
+  const isCancelled = () => options?.isCancelled?.() === true;
   try {
     const perm = await AudioModule.requestRecordingPermissionsAsync();
+    if (isCancelled()) return { ok: false, cancelled: true };
     if (!perm.granted) {
       return { ok: false, permissionDenied: true };
     }
     const token = acquireAudioSession("recording");
+    if (!isAudioSessionOwner(token)) {
+      await releaseAudioSession(token).catch(() => {});
+      return { ok: false, busy: true };
+    }
+    options?.onToken?.(token);
+    if (isCancelled()) {
+      await releaseAudioSession(token).catch(() => {});
+      return { ok: false, cancelled: true };
+    }
     const activated = await activateAudioSession(token, {
       allowBluetoothRecording: true,
       mixWithOthers: Platform.OS === "ios",
     });
+    if (isCancelled()) {
+      await releaseAudioSession(token).catch(() => {});
+      return { ok: false, cancelled: true };
+    }
     if (!activated) {
       await releaseAudioSession(token).catch(() => {});
-      return { ok: false };
+      return { ok: false, busy: true };
     }
     const recorder = new AudioModule.AudioRecorder(FIRE_RECORDING_OPTIONS);
+    options?.onRecorder?.(recorder);
+    if (isCancelled()) {
+      await stopAndReleaseRecorder(recorder, token, Date.now(), true);
+      return { ok: false, cancelled: true };
+    }
     try {
       await recorder.prepareToRecordAsync();
+      if (isCancelled()) {
+        await stopAndReleaseRecorder(recorder, token, Date.now(), true);
+        return { ok: false, cancelled: true };
+      }
       recorder.record();
       return { ok: true, recorder, token };
     } catch (error) {
@@ -99,16 +130,20 @@ async function startRecorderSession(): Promise<StartedRecorderSession> {
         recorder.release();
       } catch {}
       await releaseAudioSession(token).catch(() => {});
-      return {
-        ok: false,
-        error: error instanceof Error ? error.message : String(error),
-      };
+      return isCancelled()
+        ? { ok: false, cancelled: true }
+        : {
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          };
     }
   } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : String(error),
-    };
+    return isCancelled()
+      ? { ok: false, cancelled: true }
+      : {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        };
   }
 }
 
@@ -172,6 +207,7 @@ function FireVoiceRecorderModal() {
   const audioTokenRef = useRef<ReturnType<typeof acquireAudioSession> | null>(null);
   const startedAtRef = useRef<number>(0);
   const finalizedRef = useRef(false);
+  const startCancelledRef = useRef(false);
   const [unsaved, setUnsaved] = useState<{
     readonly recordingUri: string;
     readonly durationMs: number;
@@ -209,10 +245,11 @@ function FireVoiceRecorderModal() {
     }
   }
 
-  async function handleCancel() {
+  function handleCancel() {
     if (finalizedRef.current) return;
     finalizedRef.current = true;
-    await releaseResources(true);
+    startCancelledRef.current = true;
+    void releaseResources(true);
     if (unsaved) {
       try {
         new File(unsaved.recordingUri).delete();
@@ -226,7 +263,8 @@ function FireVoiceRecorderModal() {
     const trimmed = typedText.trim();
     if (!trimmed) return;
     finalizedRef.current = true;
-    await releaseResources(true);
+    startCancelledRef.current = true;
+    void releaseResources(true);
     try {
       await enqueueFireTextNote(trimmed);
       closeFireVoiceRecorder();
@@ -236,12 +274,15 @@ function FireVoiceRecorderModal() {
     }
   }
 
-  async function switchToTyping() {
-    await releaseResources(true);
+  function switchToTyping() {
+    startCancelledRef.current = true;
+    void releaseResources(true);
     setPhase("typing");
   }
 
-  const awaitingRecorder = useEffectEvent(() => phase === "starting" && !finalizedRef.current);
+  const awaitingRecorder = useEffectEvent(
+    () => phase === "starting" && !finalizedRef.current && !startCancelledRef.current,
+  );
   const saveOnBackground = useEffectEvent(() => {
     void handleSaveRecording();
   });
@@ -251,7 +292,9 @@ function FireVoiceRecorderModal() {
       setErrorText(
         failure.permissionDenied
           ? gt`Microphone access is off. Allow it in Settings or type a note.`
-          : (failure.error ?? gt`Could not start recording.`),
+          : failure.busy
+            ? gt`Another recording is already in progress.`
+            : (failure.error ?? gt`Could not start recording.`),
       );
       setPhase("error");
     },
@@ -261,21 +304,49 @@ function FireVoiceRecorderModal() {
   useEffect(() => {
     let cancelled = false;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
+    const isCancelled = () => cancelled || startCancelledRef.current || finalizedRef.current;
     const appStateSub = AppState.addEventListener("change", (nextState) => {
-      if (nextState === "background" && !finalizedRef.current && recorderRef.current) {
+      if (
+        nextState === "background" &&
+        !finalizedRef.current &&
+        startedAtRef.current > 0 &&
+        recorderRef.current
+      ) {
         saveOnBackground();
       }
     });
 
-    void startRecorderSession().then((started) => {
+    void startFireRecorderSession({
+      isCancelled,
+      onToken: (token) => {
+        if (isCancelled()) {
+          void releaseAudioSession(token).catch(() => {});
+          return;
+        }
+        audioTokenRef.current = token;
+      },
+      onRecorder: (recorder) => {
+        if (isCancelled()) {
+          try {
+            recorder.release();
+          } catch {}
+          return;
+        }
+        recorderRef.current = recorder;
+      },
+    }).then((started) => {
       if (cancelled || !awaitingRecorder()) {
         if (started.ok) {
+          if (recorderRef.current === started.recorder) recorderRef.current = null;
+          if (audioTokenRef.current === started.token) audioTokenRef.current = null;
           void stopAndReleaseRecorder(started.recorder, started.token, Date.now(), true);
         }
         return;
       }
       if (!started.ok) {
-        showRecorderError(started);
+        recorderRef.current = null;
+        audioTokenRef.current = null;
+        if (!started.cancelled) showRecorderError(started);
         return;
       }
       recorderRef.current = started.recorder;
@@ -300,6 +371,7 @@ function FireVoiceRecorderModal() {
 
     return () => {
       cancelled = true;
+      startCancelledRef.current = true;
       appStateSub.remove();
       if (pollTimer !== null) clearInterval(pollTimer);
       if (!finalizedRef.current) {
@@ -313,7 +385,7 @@ function FireVoiceRecorderModal() {
   }, []);
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={() => void handleCancel()}>
+    <Modal visible transparent animationType="fade" onRequestClose={handleCancel}>
       <View
         className="flex-1 justify-end bg-black/55 px-4"
         style={{ paddingBottom: Math.max(insets.bottom, 20) + 12 }}
@@ -348,7 +420,7 @@ function FireVoiceRecorderModal() {
                 textAlignVertical="top"
               />
               <View className="flex-row flex-wrap items-center justify-between gap-3">
-                <Button label={gt`Cancel`} tone="secondary" onPress={() => void handleCancel()} />
+                <Button label={gt`Cancel`} tone="secondary" onPress={handleCancel} />
                 <Button
                   label={saveLabel}
                   icon="arrow.up.circle"
@@ -365,12 +437,12 @@ function FireVoiceRecorderModal() {
                 <Button
                   label={unsaved ? gt`Discard` : gt`Close`}
                   tone="secondary"
-                  onPress={() => void handleCancel()}
+                  onPress={handleCancel}
                 />
                 <Button
                   label={unsaved ? gt`Retry` : gt`Type note`}
                   tone="primary"
-                  onPress={() => (unsaved ? void handleSaveRecording() : void switchToTyping())}
+                  onPress={() => (unsaved ? void handleSaveRecording() : switchToTyping())}
                 />
               </View>
             </View>
@@ -403,7 +475,7 @@ function FireVoiceRecorderModal() {
                   size="compact"
                   tone="secondary"
                   disabled={phase === "saving"}
-                  onPress={() => void handleCancel()}
+                  onPress={handleCancel}
                 />
                 <Button
                   label={
@@ -414,7 +486,7 @@ function FireVoiceRecorderModal() {
                   size="compact"
                   tone="text"
                   disabled={phase === "saving"}
-                  onPress={() => void switchToTyping()}
+                  onPress={switchToTyping}
                 />
                 <Button
                   label={saveLabel}

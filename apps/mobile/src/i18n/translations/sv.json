@@ -18321,5 +18321,6 @@
   "bf9d7a6c162c2b33": ["Slutför eller kasta inspelningen i \"", ["label"], "\" först"],
   "c78dc0538d1b2375": "Kasta inspelning",
   "afd46d966ae7798d": "Anslutningen till transkriberingsdatorn bröts. Försök igen när den återansluter.",
-  "fea1904136795847": [["count","plural",{"one":["Förbereder ",["count"]," fil"],"other":["Förbereder ",["count"]," filer"]}]]
+  "fea1904136795847": [["count","plural",{"one":["Förbereder ",["count"]," fil"],"other":["Förbereder ",["count"]," filer"]}]],
+  "09db2d15c204678b": "En annan inspelning pågår redan."
 }

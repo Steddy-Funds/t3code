@@ -427,7 +427,10 @@ export function OpenMailBundle(props: {
               style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
             >
               <MailboxAwayNotice />
-              <MailBundleNotice scopeKey={bundleNoticeScopeKey(environmentId, bundle.id)} />
+              <MailBundleNotice
+                scopeKey={bundleNoticeScopeKey(environmentId, bundle.id)}
+                includeGlobal={!layout.usesSplitView}
+              />
               {layout.usesSplitView ? null : (
                 <MailUndoNotice openMailKey={`${environmentId}:${bundle.leadMailId}`} />
               )}

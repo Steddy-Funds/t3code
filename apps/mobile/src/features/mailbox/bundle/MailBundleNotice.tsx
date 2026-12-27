@@ -84,10 +84,15 @@ export function useBundleNotices(): ReadonlyArray<BundleNoticeItem> {
   );
 }
 
-export function MailBundleNotice(props: { readonly scopeKey?: string }) {
-  const { scopeKey } = props;
-  const items = useBundleNotices().filter(
-    (item) => item.scopeKey === undefined || (scopeKey !== undefined && item.scopeKey === scopeKey),
+export function MailBundleNotice(props: {
+  readonly scopeKey?: string;
+  readonly includeGlobal?: boolean;
+}) {
+  const { scopeKey, includeGlobal = true } = props;
+  const items = useBundleNotices().filter((item) =>
+    item.scopeKey === undefined
+      ? includeGlobal
+      : scopeKey !== undefined && item.scopeKey === scopeKey,
   );
   if (items.length === 0) return null;
 

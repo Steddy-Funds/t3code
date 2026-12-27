@@ -512,7 +512,7 @@ function MailPage(props: {
                       style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
                     >
                       <MailboxAwayNotice />
-                      <MailBundleNotice />
+                      {layout.usesSplitView ? null : <MailBundleNotice />}
                       {layout.usesSplitView ? null : (
                         <MailUndoNotice openMailKey={`${environmentId}:${mail.id}`} />
                       )}

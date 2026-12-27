@@ -68,10 +68,12 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { environmentCatalog } from "../../../connection/catalog";
 import { connectionAtomRuntime } from "../../../connection/runtime";
+import { deriveLayout } from "../../../lib/layout";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { mobilePreferencesAtom } from "../../../state/preferences";
 import { serverEnvironment } from "../../../state/server";
 import { environmentSession } from "../../../state/session";
+import { AdaptiveWorkspaceContext } from "../../layout/adaptive-workspace-context";
 import { AppearancePreferencesProvider } from "../../settings/appearance/AppearancePreferencesProvider";
 import { MailboxScreen } from "../MailboxScreen";
 import { mailboxEnvironment } from "../mailboxState";
@@ -79,7 +81,7 @@ import { changeMailDraft, clearSentMailDraft, readMailDraft } from "../mailDraft
 import { MailRouteScreen } from "../MailRouteScreen";
 import { clearAllBundleRowActions, readBundleRowActions } from "./bundleRowActions";
 import { MailBundleDetailsPane } from "./MailBundleDetailsPane";
-import { clearBundleNotices } from "./MailBundleNotice";
+import { clearBundleNotices, pushBundleNotice } from "./MailBundleNotice";
 import { type MailBundleControl, useMailBundle } from "./useMailBundle";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -2384,5 +2386,67 @@ describe("mobile mailbox bundles", () => {
     await flush();
     expect(scrollView.dataset.scrollY).toBe("0");
     expect(announceSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("renders global bundle notices once in split view while keeping bundle-scoped notices on the bundle page", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-split-notice", title: "Split notices" };
+    const m1 = harness.add(makeMail({ title: "Row 1", agent: "Alpha", body: "1", bundle }));
+    harness.add(makeMail({ title: "Row 2", agent: "Beta", body: "2", bundle }));
+    const solo = harness.add(makeMail({ title: "Solo", agent: "Gamma", body: "Solo body" }));
+    harness.nextReplyMode = "cut_before";
+    installBundleRpc(harness);
+
+    const splitLayout = deriveLayout({ width: 1180, height: 820 });
+    expect(splitLayout.usesSplitView).toBe(true);
+    const workspaceValue = {
+      layout: splitLayout,
+      startNewTask: () => undefined,
+      registerWorkspaceInspector: () => () => undefined,
+      setPrimarySidebarSearchQuery: () => undefined,
+      showInspector: () => undefined,
+      toggleAuxiliaryPane: () => undefined,
+      togglePrimarySidebar: () => undefined,
+      revealPrimarySidebar: () => undefined,
+      setPrimarySidebarVisible: () => undefined,
+      openWorkspaceTab: () => undefined,
+      setAuxiliaryPaneWidth: () => undefined,
+      nativeInspectorWidth: 0,
+      setNativeInspectorWidth: () => undefined,
+    };
+
+    pushBundleNotice({ tone: "default", title: "Global split alert" });
+    const dom = await renderNode(
+      <AdaptiveWorkspaceContext value={workspaceValue}>
+        <div data-pane="list">
+          <NavigationContext value={makeTestNavigation()}>
+            <MailboxScreen />
+          </NavigationContext>
+        </div>
+        <div data-pane="bundle">{openRoute(m1.detail.id).element}</div>
+        <div data-pane="solo">{openRoute(solo.detail.id).element}</div>
+      </AdaptiveWorkspaceContext>,
+    );
+    await flush();
+
+    // Global notice renders only in MailboxScreen, not duplicated in OpenMailBundle or MailPage.
+    expect(dom.textContent?.match(/Global split alert/g)).toHaveLength(1);
+    expect(dom.querySelector('[data-pane="list"]')!.textContent).toContain("Global split alert");
+    expect(dom.querySelector('[data-pane="bundle"]')!.textContent).not.toContain(
+      "Global split alert",
+    );
+    expect(dom.querySelector('[data-pane="solo"]')!.textContent).not.toContain("Global split alert");
+
+    // Bundle-scoped unclear-send notice still renders on OpenMailBundle in split view.
+    const bundlePane = dom.querySelector('[data-pane="bundle"]')!;
+    await setInputValue(
+      bundlePane.querySelector<HTMLInputElement>('input[aria-label="Reply to all 2"]')!,
+      "Split send",
+    );
+    await act(async () => {
+      bundlePane.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flush();
+    expect(bundlePane.textContent).toContain("Lost the connection while sending");
   });
 });

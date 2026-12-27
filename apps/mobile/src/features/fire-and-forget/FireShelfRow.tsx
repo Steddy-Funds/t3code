@@ -7,8 +7,8 @@ import { relativeTime } from "../../lib/time";
 import type { OpenThread } from "../home/HostPressurePill";
 import { ThreadListFireShelfHeader, ThreadListShowMoreRow } from "../threads/thread-list-items";
 import { FireDeliveryRow } from "./FireDelivery";
-import { fireDestinations, fireRoutingStatus } from "./firePresentation";
-import type { FireShelfItem } from "../../state/fire-shelf";
+import { fireDestinations, fireRoutingStatus } from "@t3tools/client-runtime/fire/presentation";
+import type { FireShelfItem } from "@t3tools/client-runtime/state/fire-shelf";
 import type { useFireShelf } from "./useFireShelf";
 
 export function FireShelfRow(props: {

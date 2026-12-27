@@ -1,18 +1,66 @@
-import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { THREAD_LIST_SETTLED_PAGE_COUNT } from "@t3tools/client-runtime/state/thread-list";
-import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { presentThreadShell } from "./shell.ts";
+import { THREAD_LIST_SETTLED_PAGE_COUNT } from "./threadList.ts";
+import {
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it } from "vite-plus/test";
 
-import { makeRawThreadShell } from "../test-fixtures";
 import {
   fireHistoryRequest,
   fireShelfItems,
   nextFireCursor,
   threadListShells,
   type FireHistory,
-} from "./fire-shelf";
+} from "./fire-shelf.ts";
+
+const DEFAULT_TIMESTAMP = "2026-01-01T00:00:00.000Z";
+
+function makeRawThreadShell(
+  input: Partial<OrchestrationV2ThreadShell> = {},
+): OrchestrationV2ThreadShell {
+  const id = input.id ?? ThreadId.make("thread-test");
+  const providerInstanceId = input.providerInstanceId ?? ProviderInstanceId.make("codex");
+  const now = DateTime.makeUnsafe(DEFAULT_TIMESTAMP);
+  return {
+    id,
+    projectId: ProjectId.make("project-test"),
+    title: "Thread",
+    providerInstanceId,
+    modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    activeProviderThreadId: null,
+    lineage: { rootThreadId: id, parentThreadId: null, relationshipToParent: null },
+    forkedFrom: null,
+    createdBy: "user",
+    creationSource: "mobile",
+    latestRunId: null,
+    activeRunId: null,
+    status: "idle",
+    pendingRuntimeRequest: null,
+    latestVisibleMessage: null,
+    latestUserMessageAt: null,
+    hasActionableProposedPlan: false,
+    itemCount: 0,
+    visibleItemCount: 0,
+    createdAt: now,
+    updatedAt: now,
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    deletedAt: null,
+    ...input,
+  };
+}
 
 const environmentId = EnvironmentId.make("server");
 const other = EnvironmentId.make("other");

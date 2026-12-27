@@ -1,5 +1,5 @@
 import { FireShelfRow } from "../fire-and-forget/FireShelfRow";
-import type { FireShelfItem } from "../../state/fire-shelf";
+import type { FireShelfItem } from "@t3tools/client-runtime/state/fire-shelf";
 import { useFireShelf } from "../fire-and-forget/useFireShelf";
 import { showMoreOlderSettled } from "../../state/olderSettledShelf";
 import { createListedThreadGroupsCache } from "@t3tools/client-runtime/state/thread-groups";

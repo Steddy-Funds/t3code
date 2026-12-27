@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   EnvironmentId,
   EventId,
+  MailboxStorageError,
   MessageId,
   NodeId,
   type OrchestrationV2DomainEvent,
@@ -41,6 +42,9 @@ import {
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as Mailbox from "../mailbox/Mailbox.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import * as AgentAwarenessRelay from "./AgentAwarenessRelay.ts";
 
 const THREAD_ID = ThreadId.make("relay-thread");
@@ -185,6 +189,8 @@ const makeTestRelay = Effect.fnUntraced(function* (
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
     readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
     readonly sharedSecrets?: ServerSecretStore.ServerSecretStore["Service"];
+    readonly canMailRingPhone?: Effect.Effect<boolean>;
+    readonly mailboxDevicesCurrent?: Mailbox.Mailbox["Service"]["devices"]["current"];
   } = {},
 ) {
   const layerPlatform = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
@@ -289,7 +295,33 @@ const makeTestRelay = Effect.fnUntraced(function* (
     getById: () => Ref.get(currentProject).pipe(Effect.asSome),
   };
   const layerSecrets = Layer.succeed(ServerSecretStore.ServerSecretStore, secrets);
-  const relay = yield* AgentAwarenessRelay.makeWithSource({ threads, projects }).pipe(
+  const relayEffect =
+    options.mailboxDevicesCurrent === undefined
+      ? AgentAwarenessRelay.makeWithSource({
+          threads,
+          projects,
+          ...(options.canMailRingPhone === undefined
+            ? {}
+            : { canMailRingPhone: options.canMailRingPhone }),
+        })
+      : AgentAwarenessRelay.make.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(
+                ThreadManagement.ThreadManagementService,
+                threads as unknown as ThreadManagement.ThreadManagementService["Service"],
+              ),
+              Layer.succeed(
+                ProjectService.ProjectService,
+                projects as unknown as ProjectService.ProjectService["Service"],
+              ),
+              Layer.succeed(Mailbox.Mailbox, {
+                devices: { current: options.mailboxDevicesCurrent },
+              } as unknown as Mailbox.Mailbox["Service"]),
+            ),
+          ),
+        );
+  const relay = yield* relayEffect.pipe(
     Effect.provide(
       Layer.mergeAll(
         EnvironmentKeys.layer,
@@ -304,8 +336,18 @@ const makeTestRelay = Effect.fnUntraced(function* (
     Effect.provideService(FetchHttpClient.Fetch, fetch),
     Effect.provide(layerPlatform),
   );
+  const environmentId = yield* ServerEnvironment.ServerEnvironmentIdentity.pipe(
+    Effect.flatMap((identity) => identity.getEnvironmentId),
+    Effect.provide(
+      ServerEnvironment.layerIdentity.pipe(
+        Layer.provide(layerConfig),
+        Layer.provide(layerPlatform),
+      ),
+    ),
+  );
   return {
     relay,
+    environmentId,
     secrets,
     secretReads,
     currentShell,
@@ -564,6 +606,135 @@ describe("AgentAwarenessRelay", () => {
       yield* visit("event:opened-again", at(11));
       assert.equal(shellReads.length, reads);
     }),
+  );
+
+  it.effect(
+    "suppresses a local mailed budget alert on the relay only when this mailbox has an APNs key and an enabled iPhone",
+    () =>
+      Effect.gen(function* () {
+        const at = (minutes: number) => DateTime.add(DateTime.makeUnsafe(NOW), { minutes });
+        const phoneState = yield* Ref.make<{
+          readonly hasApnsKey: boolean;
+          readonly enabledPhones: number;
+          readonly fail?: boolean;
+        }>({ hasApnsKey: true, enabledPhones: 1 });
+        const { relay, environmentId, publications, currentShell } = yield* makeTestRelay({
+          mailboxDevicesCurrent: Ref.get(phoneState).pipe(
+            Effect.flatMap((state) =>
+              state.fail
+                ? Effect.fail(new MailboxStorageError({ operation: "device.list" }))
+                : Effect.succeed({
+                    notifications: {
+                      devices: [],
+                      desktopNotices: [],
+                      hasApnsKey: state.hasApnsKey,
+                    },
+                    reconnecting: false,
+                    badges: new Map(
+                      Array.from({ length: state.enabledPhones }, (_, index) => [
+                        `phone-${index}`,
+                        0,
+                      ]),
+                    ),
+                    phoneRevision: 0,
+                    desktops: new Map(),
+                  }),
+            ),
+          ),
+        });
+
+        const publish = (overrides: Partial<OrchestrationV2ThreadShell>) =>
+          Ref.set(currentShell, shell(overrides)).pipe(
+            Effect.andThen(relay.publishThread(THREAD_ID)),
+          );
+
+        yield* publish({
+          budget: budgetWith({
+            over: { key: "budget:over:here", at: at(1), mailbox: environmentId },
+          }),
+        });
+        assert.deepEqual(
+          publications.map(({ state }) => [state?.phase, state?.headline, state?.budgetAlert]),
+          [["running", "Agent is working", undefined]],
+        );
+
+        yield* Ref.set(phoneState, { hasApnsKey: false, enabledPhones: 1 });
+        yield* publish({
+          budget: budgetWith({
+            late: { key: "budget:late:nokey", at: at(2), mailbox: environmentId },
+          }),
+        });
+        assert.equal(publications.at(-1)?.state?.phase, "waiting_for_input");
+        assert.equal(publications.at(-1)?.state?.headline, "Past its due date");
+
+        yield* Ref.set(phoneState, { hasApnsKey: true, enabledPhones: 0 });
+        yield* publish({
+          budget: budgetWith({
+            stopped: { key: "budget:stopped:nophone", at: at(3), mailbox: environmentId },
+          }),
+        });
+        assert.equal(publications.at(-1)?.state?.phase, "waiting_for_input");
+        assert.equal(publications.at(-1)?.state?.headline, "Stopped by its budget");
+
+        yield* Ref.set(phoneState, { hasApnsKey: true, enabledPhones: 1, fail: true });
+        yield* publish({
+          budget: budgetWith({
+            over: { key: "budget:over:err", at: at(4), mailbox: environmentId },
+          }),
+        });
+        assert.equal(publications.at(-1)?.state?.phase, "waiting_for_input");
+        assert.equal(publications.at(-1)?.state?.headline, "Over its budget");
+
+        yield* Ref.set(phoneState, { hasApnsKey: true, enabledPhones: 1 });
+        yield* publish({
+          budget: budgetWith({
+            over: {
+              key: "budget:over:other",
+              at: at(5),
+              mailbox: EnvironmentId.make("env-other-mailbox"),
+            },
+          }),
+        });
+        assert.equal(publications.at(-1)?.state?.phase, "waiting_for_input");
+        assert.equal(publications.at(-1)?.state?.headline, "Over its budget");
+
+        yield* publish({
+          budget: budgetWith({
+            over: { key: "budget:over:nomailbox", at: at(6) },
+          }),
+        });
+        assert.equal(publications.at(-1)?.state?.phase, "waiting_for_input");
+        assert.equal(publications.at(-1)?.state?.headline, "Over its budget");
+
+        yield* publish({
+          budget: budgetWith({
+            over: { key: "budget:over:approval", at: at(7), mailbox: environmentId },
+          }),
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("req-approval"),
+            kind: "command",
+            createdAt: at(7),
+          },
+        });
+        assert.equal(publications.at(-1)?.state?.phase, "waiting_for_approval");
+        assert.equal(publications.at(-1)?.state?.headline, "Approval needed");
+
+        const idleStoppedIds = AgentAwarenessRelay.resolveAgentAwarenessRelayActiveThreadIds({
+          environmentId,
+          startedAt: DateTime.toEpochMillis(DateTime.makeUnsafe(NOW)),
+          projects: [{ id: PROJECT_ID, title: "Project" }],
+          threads: [
+            shell({
+              status: "idle",
+              budget: budgetWith({
+                stopped: { key: "budget:stopped:idle", at: at(8), mailbox: environmentId },
+              }),
+            }),
+          ],
+          canMailRingPhone: true,
+        });
+        assert.deepEqual(idleStoppedIds, []);
+      }),
   );
 
   it.effect("tells a budget's alert once the child's request is answered", () =>

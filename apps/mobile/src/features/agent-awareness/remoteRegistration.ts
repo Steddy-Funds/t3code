@@ -47,6 +47,13 @@ import {
 } from "./agentLiveActivity";
 import { resolveCloudPublicConfig } from "../cloud/publicConfig";
 import { supportsAgentAwarenessPush } from "./capabilities";
+import {
+  getCachedNativePushToken,
+  observeNativePushToken,
+  readNativePushToken,
+  resetDevicePushTokenForTest,
+  subscribeNativePushToken,
+} from "./devicePushToken";
 import { makeRelayDeviceRegistrationRequest, resolveApsEnvironment } from "./registrationPayload";
 
 const REMOTE_ACTIVITY_REGISTRATION_RETRY_MS = 15_000;
@@ -101,10 +108,8 @@ const registeredActivityPushTokens = new Map<string, number>();
 // repaint, so a slow older response never overwrites newer rows.
 let widgetSnapshotReads = 0;
 let androidDeviceReplayedAt: number | null = null;
-let lastNativePushToken: string | null = null;
 let registeredWithPushToken = false;
-let nativePushTokenRotations = 0;
-let pushTokenSubscription: { remove: () => void } | null = null;
+let unsubscribePushToken: (() => void) | null = null;
 let appStateSubscription: { remove: () => void } | null = null;
 
 export type AgentAwarenessRegistrationStatus = "unknown" | "pending" | "registered" | "failed";
@@ -223,8 +228,8 @@ export function setAgentAwarenessRelayTokenProvider(
   relayTokenProviderIdentity = provider ? (identity ?? null) : null;
   if (!provider) {
     clearAndroidAgentNotifications();
-    pushTokenSubscription?.remove();
-    pushTokenSubscription = null;
+    unsubscribePushToken?.();
+    unsubscribePushToken = null;
     appStateSubscription?.remove();
     appStateSubscription = null;
     if (activeLiveActivityRegistrationRetry) {
@@ -263,8 +268,8 @@ export function releaseAgentAwarenessRelayTokenProvider(): void {
   activeDeviceRegistration = null;
   pendingDeviceRegistration = null;
   androidDeviceReplayedAt = null;
-  pushTokenSubscription?.remove();
-  pushTokenSubscription = null;
+  unsubscribePushToken?.();
+  unsubscribePushToken = null;
   appStateSubscription?.remove();
   appStateSubscription = null;
   if (activeLiveActivityRegistrationRetry) {
@@ -315,17 +320,15 @@ const nativePushTokenRegistration = Effect.fn("remoteRegistration.nativePushToke
           )
         : true);
     if (observedPushToken) {
-      lastNativePushToken = observedPushToken;
-      nativePushTokenRotations++;
+      observeNativePushToken(observedPushToken);
       return {
         notificationsEnabled: alertsEnabled,
         pushToken: observedPushToken,
         notificationPermissionGranted: permissions.granted,
       };
     }
-    const rotationsBeforeLookup = nativePushTokenRotations;
-    const token = yield* Effect.tryPromise({
-      try: () => Notifications.getDevicePushTokenAsync(),
+    const pushToken = yield* Effect.tryPromise({
+      try: () => readNativePushToken(),
       catch: (cause) =>
         new AgentAwarenessOperationError({
           operation: "read-native-push-token",
@@ -337,17 +340,8 @@ const nativePushTokenRegistration = Effect.fn("remoteRegistration.nativePushToke
           logRegistrationError("native push token lookup failed", error);
         }),
       ),
-      Effect.orElseSucceed(() => null),
+      Effect.orElseSucceed(() => getCachedNativePushToken()),
     );
-    const lookedUpPushToken =
-      token?.type === Platform.OS && typeof token.data === "string" && token.data.trim().length > 0
-        ? token.data.trim()
-        : null;
-    // A rotation observed while this lookup ran is newer than what the lookup returned.
-    if (lookedUpPushToken && rotationsBeforeLookup === nativePushTokenRotations) {
-      lastNativePushToken = lookedUpPushToken;
-    }
-    const pushToken = lastNativePushToken;
     // A missing token must not disable notifications the relay accepted.
     return {
       notificationsEnabled: alertsEnabled,
@@ -793,21 +787,15 @@ const registerDevice = Effect.fn("remoteRegistration.registerDevice")(function* 
 });
 
 function ensurePushTokenListener(): void {
-  if (pushTokenSubscription || !canRegisterPushNotifications()) {
+  if (unsubscribePushToken || !canRegisterPushNotifications()) {
     return;
   }
 
-  pushTokenSubscription = Notifications.addPushTokenListener((token) => {
-    if (
-      token.type === Platform.OS &&
-      typeof token.data === "string" &&
-      token.data.trim().length > 0
-    ) {
-      enqueueDeviceRegistration(
-        { observedPushToken: token.data.trim() },
-        "native push token rotation registration failed",
-      );
-    }
+  unsubscribePushToken = subscribeNativePushToken((token) => {
+    enqueueDeviceRegistration(
+      { observedPushToken: token },
+      "native push token rotation registration failed",
+    );
   });
 }
 
@@ -901,8 +889,9 @@ export function updateAgentAwarenessRegistrationPreferences(
 }
 
 export function __resetAgentAwarenessRemoteRegistrationForTest(): void {
-  pushTokenSubscription?.remove();
-  pushTokenSubscription = null;
+  unsubscribePushToken?.();
+  unsubscribePushToken = null;
+  resetDevicePushTokenForTest();
   appStateSubscription?.remove();
   appStateSubscription = null;
   if (activeLiveActivityRegistrationRetry) {
@@ -918,8 +907,6 @@ export function __resetAgentAwarenessRemoteRegistrationForTest(): void {
   registrationStatus = "unknown";
   registeredWithPushToken = false;
   androidDeviceReplayedAt = null;
-  lastNativePushToken = null;
-  nativePushTokenRotations = 0;
   registrationStatusListeners.clear();
   registeredActivityPushTokens.clear();
   activityPushTokenLocks.clear();

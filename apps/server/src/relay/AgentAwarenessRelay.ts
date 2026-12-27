@@ -55,6 +55,7 @@ import {
 } from "../cloud/config.ts";
 import { EnvironmentSigningKey } from "../cloud/environmentKeys.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as Mailbox from "../mailbox/Mailbox.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -341,11 +342,20 @@ const waitingUser = (thread: AgentAwarenessThread | null) =>
     ? subagentUserWait(thread)
     : null;
 
+function budgetAlertMailedHere(
+  thread: AgentAwarenessThread,
+  environmentId: EnvironmentId,
+): boolean {
+  const alert = unseenBudgetAlert(thread);
+  return alert !== null && thread.budget?.alerts?.[alert.kind]?.mailbox === environmentId;
+}
+
 function resolveAgentAwarenessRelayPublishSnapshot(input: {
   readonly environmentId: EnvironmentId;
   readonly thread: Option.Option<AgentAwarenessThread>;
   readonly project: Option.Option<Project>;
   readonly pendingSubagentRequest: SubagentWait | null;
+  readonly canMailRingPhone?: boolean;
 }): {
   readonly projectId: string | null;
   readonly state: RelayAgentActivityState | null;
@@ -390,7 +400,12 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
     ...withoutBudget,
     pendingSubagentRequest: input.pendingSubagentRequest,
   });
-  const budgetDrivesWait = state?.phase !== waitOrWork?.phase;
+  const budgetAlertHandledLocally =
+    input.canMailRingPhone === true &&
+    state?.budgetAlert?.mailbox !== undefined &&
+    state.budgetAlert.mailbox === input.environmentId;
+  const effectiveState = budgetAlertHandledLocally ? waitOrWork : state;
+  const budgetDrivesWait = !budgetAlertHandledLocally && state?.phase !== waitOrWork?.phase;
   const childDrivesWait =
     input.pendingSubagentRequest !== null &&
     waitOrWork?.phase !== projectThreadAwarenessV2(withoutBudget)?.phase;
@@ -398,9 +413,9 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
   const subagentWait = childDrivesWait ? input.pendingSubagentRequest : null;
   return {
     projectId: input.thread.value.projectId,
-    state: snoozedCompletion(input.thread.value, state)
+    state: snoozedCompletion(input.thread.value, effectiveState)
       ? null
-      : sanitizeRelayAgentActivityState(state),
+      : sanitizeRelayAgentActivityState(effectiveState),
     subagentWait,
     waitRequestId:
       subagentWait?.requestId ??
@@ -438,6 +453,7 @@ export function resolveAgentAwarenessRelayActiveThreadIds(input: {
   readonly startedAt: number;
   readonly projects: ReadonlyArray<Pick<Project, "id" | "title">>;
   readonly threads: ReadonlyArray<AgentAwarenessThread>;
+  readonly canMailRingPhone?: boolean;
 }): ReadonlyArray<ThreadId> {
   const projectById = new Map(input.projects.map((project) => [project.id, project]));
   return input.threads
@@ -453,9 +469,19 @@ export function resolveAgentAwarenessRelayActiveThreadIds(input: {
         project,
         thread,
       });
+      const effectiveState =
+        input.canMailRingPhone === true &&
+        state?.budgetAlert?.mailbox !== undefined &&
+        state.budgetAlert.mailbox === input.environmentId
+          ? projectThreadAwarenessV2({
+              environmentId: input.environmentId,
+              project,
+              thread: { ...thread, budget: null },
+            })
+          : state;
       return (
-        state !== null &&
-        (state.phase !== "completed" && state.phase !== "failed"
+        effectiveState !== null &&
+        (effectiveState.phase !== "completed" && effectiveState.phase !== "failed"
           ? true
           : terminalWorkSinceStart(thread, input.startedAt))
       );
@@ -469,13 +495,18 @@ export interface AgentAwarenessSource {
     "getAgentAwarenessSnapshot" | "streamDomainEvents"
   >;
   readonly projects: Pick<ProjectService.ProjectService["Service"], "getById" | "snapshot">;
+  readonly canMailRingPhone?: Effect.Effect<boolean>;
 }
 
 /** @public */
 export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(function* ({
   threads,
   projects,
+  canMailRingPhone,
 }: AgentAwarenessSource) {
+  const readCanMailRingPhone = canMailRingPhone
+    ? canMailRingPhone.pipe(Effect.orElseSucceed(() => false))
+    : Effect.succeed(false);
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const random = yield* SecureRandom.SecureRandom;
@@ -725,11 +756,16 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     const project = Option.isSome(thread)
       ? yield* projects.getById(thread.value.projectId)
       : Option.none<Project>();
+    const mailRingsPhone =
+      Option.isSome(thread) && budgetAlertMailedHere(thread.value, environmentId)
+        ? yield* readCanMailRingPhone
+        : false;
     const snapshot = resolveAgentAwarenessRelayPublishSnapshot({
       environmentId,
       thread,
       project,
       pendingSubagentRequest: yield* currentSubagentRequestFor(threadId),
+      canMailRingPhone: mailRingsPhone,
     });
     const publishIdentity = agentAwarenessPublishIdentity(
       snapshot.state,
@@ -811,6 +847,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
               thread: Option.some({ ...thread.value, settledOverride: null }),
               project,
               pendingSubagentRequest: null,
+              canMailRingPhone: mailRingsPhone,
             })
           : null;
       if (unsettled?.state?.phase === "completed") {
@@ -1070,12 +1107,18 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     const activitySnapshot = yield* threads.getAgentAwarenessSnapshot(undefined, {
       completedAfter: DateTime.formatIso(DateTime.makeUnsafe(startedAt)),
     });
+    const mailRingsPhone = activitySnapshot.threads.some((thread) =>
+      budgetAlertMailedHere(thread, environmentId),
+    )
+      ? yield* readCanMailRingPhone
+      : false;
     const activeThreadIds = new Set([
       ...resolveAgentAwarenessRelayActiveThreadIds({
         environmentId,
         startedAt,
         projects: projectSnapshot.projects,
         threads: activitySnapshot.threads,
+        canMailRingPhone: mailRingsPhone,
       }),
       ...pendingRemovals,
     ]);
@@ -1235,7 +1278,19 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
 export const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
-  return yield* makeWithSource({ threads, projects });
+  const mailbox = Option.getOrNull(yield* Effect.serviceOption(Mailbox.Mailbox));
+  const canMailRingPhone =
+    mailbox === null
+      ? undefined
+      : mailbox.devices.current.pipe(
+          Effect.map(({ notifications, badges }) => notifications.hasApnsKey && badges.size > 0),
+          Effect.orElseSucceed(() => false),
+        );
+  return yield* makeWithSource({
+    threads,
+    projects,
+    ...(canMailRingPhone === undefined ? {} : { canMailRingPhone }),
+  });
 });
 
 export const layer = Layer.effect(AgentAwarenessRelay, make);

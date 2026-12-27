@@ -845,7 +845,14 @@ export function SymbolView(props: {
   return <span data-symbol={symbol} aria-hidden="true" />;
 }
 
-export function Button(props: { readonly label: string; readonly onPress: () => void }) {
+export function Button(props: {
+  readonly label?: string;
+  readonly onPress?: () => void;
+  readonly target?: string;
+  readonly role?: string;
+  readonly systemImage?: string;
+  readonly modifiers?: unknown;
+}) {
   return <Pressable accessibilityLabel={props.label} onPress={props.onPress} />;
 }
 
@@ -1138,6 +1145,22 @@ export const RecordingPresets = {
   },
 };
 export const requestRecordingPermissionsAsync = async () => ({ granted: true, canAskAgain: true });
+export const getPermissionsAsync = async () => ({
+  granted: false,
+  canAskAgain: true,
+  ios: { allowsSound: true },
+});
+export const requestPermissionsAsync = async () => ({
+  granted: false,
+  canAskAgain: true,
+  ios: { allowsSound: true },
+});
+export const scheduleNotificationAsync = async () => "notification-id";
+export const getPresentedNotificationsAsync = async () => [];
+export const dismissNotificationAsync = async () => undefined;
+export const setBadgeCountAsync = async () => true;
+export const getDevicePushTokenAsync = async () => ({ type: "ios", data: "" });
+export const addPushTokenListener = (_listener: unknown) => ({ remove: () => undefined });
 export const setAudioModeAsync = async () => undefined;
 export const setIsAudioActiveAsync = async () => undefined;
 let clipboardString = "";
@@ -1151,8 +1174,14 @@ export const ImpactFeedbackStyle = {
   Medium: "medium",
   Heavy: "heavy",
 } as const;
+export const NotificationFeedbackType = {
+  Success: "success",
+  Warning: "warning",
+  Error: "error",
+} as const;
 export const selectionAsync = async () => undefined;
 export const impactAsync = async () => undefined;
+export const notificationAsync = async () => undefined;
 export const Camera = {
   getCameraPermissionsAsync: async () => ({ granted: false, canAskAgain: false }),
   requestCameraPermissionsAsync: async () => ({ granted: false, canAskAgain: false }),
@@ -1266,17 +1295,170 @@ const defaults: Readonly<Record<string, unknown>> = {
 };
 export const nativeDefault = (source: string) => defaults[source] ?? Nothing;
 
+let nextLiveActivityId = 1;
+
+export type StandInDismissalPolicy = "default" | "immediate" | { readonly after: Date };
+
+export function after(date: Date): { after: Date } {
+  return { after: date };
+}
+
+class StandInLiveActivity<T extends object = object> {
+  private readonly id: string;
+  private state: "active" | "ended" | "dismissed" = "active";
+  props: T;
+  url: string | undefined;
+  staleDate: Date | undefined;
+  dismissalPolicy: StandInDismissalPolicy | undefined;
+
+  constructor(props: T, url?: string, staleDate?: Date) {
+    this.id = `live-activity-${nextLiveActivityId++}`;
+    this.props = props;
+    this.url = url;
+    this.staleDate = staleDate;
+  }
+
+  getId(): string {
+    return this.id;
+  }
+
+  isActive(): boolean {
+    return this.state === "active";
+  }
+
+  isEnded(): boolean {
+    return this.state === "ended";
+  }
+
+  dismiss(): void {
+    this.state = "dismissed";
+  }
+
+  async update(props: T, staleDate?: Date): Promise<void> {
+    this.props = props;
+    this.staleDate = staleDate;
+  }
+
+  async end(
+    dismissalPolicy?: StandInDismissalPolicy,
+    props?: T,
+    _contentDate?: Date,
+  ): Promise<void> {
+    if (props !== undefined) {
+      this.props = props;
+    }
+    this.dismissalPolicy = dismissalPolicy;
+    this.state = dismissalPolicy === "immediate" ? "dismissed" : "ended";
+  }
+
+  async getPushToken(): Promise<string | null> {
+    return null;
+  }
+
+  addPushTokenListener(_listener: unknown) {
+    return subscription;
+  }
+}
+
+class StandInLiveActivityFactory<T extends object = object> {
+  readonly name: string;
+  readonly layout: unknown;
+  private instances: Array<StandInLiveActivity<T>> = [];
+
+  constructor(name: string, layout: unknown) {
+    this.name = name;
+    this.layout = layout;
+  }
+
+  start(props: T, url?: string, staleDate?: Date): StandInLiveActivity<T> {
+    this.dismissEnded();
+    const instance = new StandInLiveActivity<T>(props, url, staleDate);
+    this.instances.push(instance);
+    return instance;
+  }
+
+  getInstances(): Array<StandInLiveActivity<T>> {
+    return this.instances.filter((instance) => instance.isActive());
+  }
+
+  dismissEnded(): void {
+    for (const instance of this.instances) {
+      if (instance.isEnded()) {
+        instance.dismiss();
+      }
+    }
+    this.instances = this.instances.filter((instance) => instance.isActive());
+  }
+}
+
+export function createLiveActivity<T extends object = object>(
+  name: string,
+  layout: unknown,
+): StandInLiveActivityFactory<T> {
+  return new StandInLiveActivityFactory<T>(name, layout);
+}
+
+type StandInWidgetInteractionEvent = {
+  readonly source: string;
+  readonly target: string;
+  readonly timestamp: number;
+  readonly type: "ExpoWidgetsUserInteraction";
+};
+
+const widgetInteractionListeners = new Set<(event: StandInWidgetInteractionEvent) => void>();
+
+export function addUserInteractionListener(
+  listener: (event: StandInWidgetInteractionEvent) => void,
+) {
+  widgetInteractionListeners.add(listener);
+  return {
+    remove: () => {
+      widgetInteractionListeners.delete(listener);
+    },
+  };
+}
+
+export function emitStandInWidgetInteraction(event: {
+  readonly source: string;
+  readonly target: string;
+  readonly timestamp?: number;
+}): void {
+  const payload: StandInWidgetInteractionEvent = {
+    source: event.source,
+    target: event.target,
+    timestamp: event.timestamp ?? Date.now(),
+    type: "ExpoWidgetsUserInteraction",
+  };
+  for (const listener of Array.from(widgetInteractionListeners)) {
+    listener(payload);
+  }
+}
+
+export const widgetURL = (url: string) => ({ type: "widgetURL" as const, url });
+
 export {
+  noop as accessibilityElement,
   noop as accessibilityHidden,
+  noop as accessibilityLabel,
+  noop as activityBackgroundTint,
+  noop as buttonStyle,
   noop as clipped,
+  noop as controlSize,
   noop as datePickerStyle,
   noop as font,
   noop as foregroundStyle,
   noop as frame,
   noop as labelsHidden,
+  noop as layoutPriority,
+  noop as lineLimit,
+  noop as minimumScaleFactor,
+  noop as monospacedDigit,
+  noop as multilineTextAlignment,
   noop as padding,
   noop as pickerStyle,
+  noop as resizable,
   noop as tag,
+  noop as tint,
   animatedStyle as useAnimatedStyle,
   auth as useAuth,
   colorScheme as useColorScheme,

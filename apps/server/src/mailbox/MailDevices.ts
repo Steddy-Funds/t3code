@@ -42,6 +42,9 @@ const decodeRegistration = Schema.decodeUnknownEffect(MailDeviceRegistration);
 interface DesktopVisit {
   readonly active: boolean;
   readonly visit: symbol;
+  readonly alertsBlocked: boolean;
+  readonly focused: boolean;
+  readonly unable: ReadonlySet<number>;
 }
 
 type Stored<A> = Effect.Effect<A, MailboxStorageError>;
@@ -70,7 +73,10 @@ export class MailDevices extends Context.Service<
       readonly phoneRevision: number;
       readonly desktops: ReadonlyMap<string, DesktopVisit>;
     }>;
-    readonly offer: (notices: ReadonlyArray<MailDesktopNotice>) => Effect.Effect<void>;
+    readonly offer: (
+      notices: ReadonlyArray<MailDesktopNotice>,
+      pending?: ReadonlySet<number>,
+    ) => Effect.Effect<void>;
     readonly expire: Stored<void>;
     readonly untilExpiry: Effect.Effect<number>;
     readonly send: (
@@ -121,7 +127,14 @@ const make = Effect.gen(function* () {
 
   const connectedDesktops = new Map<
     string,
-    { socket: symbol | null; activeUntil: number; visit: symbol }
+    {
+      socket: symbol | null;
+      activeUntil: number;
+      visit: symbol;
+      alertsBlocked: boolean;
+      focused: boolean;
+      readonly unable: Set<number>;
+    }
   >();
   let desktopNotices: ReadonlyArray<MailDesktopNotice> = [];
   let phoneRevision = 0;
@@ -139,22 +152,55 @@ const make = Effect.gen(function* () {
   const reconnectBy = (yield* monotonicMillis) + SILENCE_MS;
 
   const heartbeat = Effect.fn("MailDevices.heartbeat")(function* (
-    { id, active }: MailDesktopPresence,
+    {
+      id,
+      active,
+      alertsBlocked: reportedBlocked,
+      focused: reportedFocused,
+    }: {
+      readonly id: string;
+      readonly active: boolean;
+      readonly alertsBlocked?: boolean;
+      readonly focused?: boolean;
+    },
     socket?: symbol,
+    resetBlocked = false,
   ) {
     const now = yield* monotonicMillis;
     const previous = connectedDesktops.get(id);
     const first = awaitingHeartbeat.delete(id);
     const connection = socket ?? previous?.socket ?? Symbol();
-    const wasActive = previous && previous.activeUntil > now;
-    const visit =
-      previous?.socket === connection && (!active || wasActive) ? previous.visit : Symbol();
+    const wasActive = previous !== undefined && previous.activeUntil > now;
+    const sameVisit = previous?.socket === connection && (!active || wasActive);
+    const visit = sameVisit ? previous.visit : Symbol();
+    const unable = sameVisit ? previous.unable : new Set<number>();
+    const wasBlocked = previous?.alertsBlocked ?? false;
+    const alertsBlocked =
+      reportedBlocked !== undefined ? reportedBlocked : resetBlocked ? false : wasBlocked;
+    const wasFocused = previous?.focused ?? false;
+    const focused =
+      !active || !alertsBlocked
+        ? false
+        : reportedFocused !== undefined
+          ? reportedFocused
+          : resetBlocked
+            ? false
+            : wasFocused;
     connectedDesktops.set(id, {
       socket: connection,
       visit,
       activeUntil: active ? now + SILENCE_MS : 0,
+      alertsBlocked,
+      focused,
+      unable,
     });
-    return first || previous?.socket !== connection || wasActive !== active;
+    return (
+      first ||
+      previous?.socket !== connection ||
+      wasActive !== active ||
+      wasBlocked !== alertsBlocked ||
+      wasFocused !== focused
+    );
   });
 
   const disconnect = (socket: symbol) =>
@@ -197,6 +243,7 @@ const make = Effect.gen(function* () {
     for (const [id, presence] of connectedDesktops) {
       if (presence.activeUntil && presence.activeUntil <= elapsed) {
         presence.activeUntil = 0;
+        presence.focused = false;
         if (!presence.socket) connectedDesktops.delete(id);
         changed = true;
       }
@@ -260,7 +307,7 @@ const make = Effect.gen(function* () {
       if (replaced) forget(replaced);
       if (connect) linkedDevices.add(input.id);
       else linkedDevices.delete(input.id);
-      if (input.kind === "desktop") yield* heartbeat(input, socket ?? Symbol());
+      if (input.kind === "desktop") yield* heartbeat(input, socket ?? Symbol(), true);
       else phoneRevision++;
       yield* store.signal;
     },
@@ -275,13 +322,14 @@ const make = Effect.gen(function* () {
         return yield* new MailboxStorageError({ operation: "device.presence" });
       const shown = new Set(input.shown);
       const opened = new Set(input.opened);
+      const unable = new Set(input.unable);
       const offers =
         shown.size === 0
           ? []
           : desktopNotices.filter(
               (offer) => offer.deviceId === input.id && shown.has(offer.eventId),
             );
-      yield* Effect.gen(function* () {
+      const rejected = yield* Effect.gen(function* () {
         const rows = yield* sql`
           UPDATE mailbox_device SET last_seen_at = ${DateTime.formatIso(now)}
           WHERE id = ${input.id} AND kind = 'desktop' AND session_id = ${sessionId}
@@ -302,9 +350,26 @@ const make = Effect.gen(function* () {
             yield* store.event(mailId, "opened", at, { surface: "desktop" });
           }
         }
+        const pendingUnable: number[] = [];
+        for (const eventId of unable) {
+          if (shown.has(eventId)) continue;
+          if (yield* store.noticePending(eventId)) pendingUnable.push(eventId);
+        }
+        return pendingUnable;
       }).pipe(store.keep("device.presence"));
       const changed = yield* heartbeat(input, socket);
-      if (changed || offers.length) yield* store.signal;
+      const entry = connectedDesktops.get(input.id);
+      let markedUnable = false;
+      if (entry) {
+        for (const { eventId } of offers) entry.unable.delete(eventId);
+        for (const eventId of rejected) {
+          if (!entry.unable.has(eventId)) {
+            entry.unable.add(eventId);
+            markedUnable = true;
+          }
+        }
+      }
+      if (changed || offers.length || markedUnable) yield* store.signal;
     },
     Effect.mapError(failed("device.presence")),
   );
@@ -339,8 +404,18 @@ const make = Effect.gen(function* () {
           if (enabled && awaitingHeartbeat.has(id) && elapsed < reconnectBy) reconnecting = true;
           const presence = connectedDesktops.get(id);
           const active = !!presence && presence.activeUntil > elapsed;
-          if (presence?.socket && enabled) desktops.set(id, { active, visit: presence.visit });
-          if (enabled && active && !presence?.socket) reconnecting = true;
+          const alertsBlocked = !!presence?.alertsBlocked;
+          const focused = active && alertsBlocked && !!presence?.focused;
+          if (presence?.socket && enabled) {
+            desktops.set(id, {
+              active,
+              visit: presence.visit,
+              alertsBlocked,
+              focused,
+              unable: new Set(presence.unable),
+            });
+          }
+          if (enabled && active && !presence?.socket && !alertsBlocked) reconnecting = true;
           return {
             id,
             name,
@@ -348,6 +423,7 @@ const make = Effect.gen(function* () {
             enabled: !!enabled,
             connected: !!presence?.socket,
             active,
+            ...(alertsBlocked ? { alertsBlocked: true } : {}),
           };
         }
         if (enabled && hasToken) badges.set(id, badge);
@@ -421,7 +497,16 @@ const make = Effect.gen(function* () {
     presence,
     disconnect,
     current,
-    offer: Effect.fn("MailDevices.offer")((notices) => {
+    offer: Effect.fn("MailDevices.offer")((notices, pending) => {
+      if (pending !== undefined) {
+        for (const entry of connectedDesktops.values()) {
+          for (const eventId of entry.unable) {
+            if (!pending.has(eventId)) entry.unable.delete(eventId);
+          }
+        }
+      } else if (notices.length === 0) {
+        for (const entry of connectedDesktops.values()) entry.unable.clear();
+      }
       if (
         notices.length === desktopNotices.length &&
         notices.every(
@@ -448,6 +533,11 @@ const make = Effect.gen(function* () {
     setEnabled: Effect.fn("MailDevices.setEnabled")(function* ({ id, enabled }) {
       if (enabled) {
         phoneRevision++;
+        const desktop = connectedDesktops.get(id);
+        if (desktop) {
+          desktop.alertsBlocked = false;
+          desktop.focused = false;
+        }
         yield* sql`DELETE FROM mailbox_device_off WHERE id = ${id}`;
       } else
         yield* sql`

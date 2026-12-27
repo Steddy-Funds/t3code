@@ -8,7 +8,7 @@ import {
   type MailboxView,
   type StuckMail,
 } from "@t3tools/client-runtime/state/mailbox";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { type EnvironmentId, hasCapableMailNotificationDevice } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
 
@@ -148,9 +148,13 @@ const canScreenMailboxAtom = Atom.make((get) => {
 
 export const useCanScreenMailbox = () => useAtomValue(canScreenMailboxAtom);
 
-const canPushMailboxAtom = Atom.make((get) => {
+export const canPushMailboxAtom = Atom.make((get) => {
   const state = get(mailboxStateAtom);
-  if (state.state === "ready" && state.view.notifications?.devices.some((device) => device.enabled))
+  if (
+    state.state === "ready" &&
+    state.view.notifications &&
+    hasCapableMailNotificationDevice(state.view.notifications.devices)
+  )
     return false;
   const chosen = get(mailboxEnvironmentIdAtom);
   return (

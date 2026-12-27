@@ -126,7 +126,7 @@ export class Mailbox extends Context.Service<
     readonly changes: Stream.Stream<MailboxSnapshot, MailboxError>;
     readonly devices: Pick<
       MailDevices.MailDevices["Service"],
-      "register" | "presence" | "disconnect" | "setEnabled" | "remove" | "setApnsKey"
+      "register" | "presence" | "disconnect" | "setEnabled" | "remove" | "setApnsKey" | "current"
     >;
     readonly get: (input: MailInput) => Effect.Effect<MailDetail, MailNotFoundError | MailboxError>;
     readonly closed: (input: MailClosedInput) => Effect.Effect<MailClosedPage, MailboxError>;

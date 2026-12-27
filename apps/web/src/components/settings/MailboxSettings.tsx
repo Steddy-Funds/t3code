@@ -12,6 +12,7 @@ import { threadTitleMatchesQuery } from "@t3tools/client-runtime/state/thread-se
 import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
+  hasCapableMailNotificationDevice,
   isManagedSettingPath,
   type EnvironmentId,
   type ThreadId,
@@ -258,7 +259,8 @@ export function MailboxSettings({
         <MailPushSetting
           {...notifySetting}
           existingOnly={
-            deviceSettings?.notifications.devices.some((device) => device.enabled) ?? false
+            deviceSettings !== null &&
+            hasCapableMailNotificationDevice(deviceSettings.notifications.devices)
           }
           environmentId={chosen}
           connected={mailboxMachine?.connected === true}

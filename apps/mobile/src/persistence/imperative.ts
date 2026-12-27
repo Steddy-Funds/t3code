@@ -5,7 +5,11 @@ import * as MobilePreferences from "./mobile-preferences";
 import * as MobileStorage from "./mobile-storage";
 
 export type { Preferences } from "./mobile-preferences";
-export type { AgentAwarenessRegistrationRecord, RecentThreadShortcut } from "./mobile-storage";
+export type {
+  AgentAwarenessRegistrationRecord,
+  MailboxDeviceRegistrationRecord,
+  RecentThreadShortcut,
+} from "./mobile-storage";
 export { MobilePreferencesLoadError, MobilePreferencesSaveError } from "./mobile-preferences";
 export {
   MobileDeviceIdGenerationError,
@@ -46,3 +50,18 @@ export const loadRecentThreadShortcuts = () =>
 export const saveRecentThreadShortcuts = (
   threads: ReadonlyArray<MobileStorage.RecentThreadShortcut>,
 ) => runStorage((storage) => storage.saveRecentThreadShortcuts(threads));
+
+export const loadOrCreateMailboxDeviceId = () =>
+  runStorage((storage) => storage.loadOrCreateMailboxDeviceId);
+export const loadMailboxDeviceRegistrations = () =>
+  runStorage((storage) => storage.loadMailboxDeviceRegistrations);
+export const saveMailboxDeviceRegistration = (
+  environmentId: string,
+  record: MobileStorage.MailboxDeviceRegistrationRecord,
+) => runStorage((storage) => storage.saveMailboxDeviceRegistration(environmentId, record));
+export const clearMailboxDeviceRegistration = (environmentId: string) =>
+  runStorage((storage) => storage.clearMailboxDeviceRegistration(environmentId));
+export const loadMailboxNotificationPrompted = () =>
+  runStorage((storage) => storage.loadMailboxNotificationPrompted);
+export const markMailboxNotificationPrompted = () =>
+  runStorage((storage) => storage.markMailboxNotificationPrompted);

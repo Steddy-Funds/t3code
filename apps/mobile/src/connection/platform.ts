@@ -37,6 +37,21 @@ const mobileNetworkState = createMobileNetworkState({
 const layerConnectivity = mobileNetworkState.layerConnectivity;
 const networkPathChanges = mobileNetworkState.networkPathChanges;
 
+const backgroundWakeupListeners = new Set<() => void>();
+
+export function readMobileNetworkState(): Promise<Network.NetworkState> {
+  return mobileNetworkState.readNetworkState();
+}
+
+export function triggerBackgroundConnectionWakeup(): void {
+  mobileNetworkState.refresh();
+  for (const listener of Array.from(backgroundWakeupListeners)) {
+    if (backgroundWakeupListeners.has(listener)) {
+      listener();
+    }
+  }
+}
+
 const layerWakeups = Wakeups.layer({
   changes: Stream.mergeAll(
     [
@@ -45,7 +60,10 @@ const layerWakeups = Wakeups.layer({
           Effect.gen(function* () {
             const nowMs = yield* Clock.currentTimeMillis;
             let backgroundedAtMs = AppState.currentState === "background" ? nowMs : null;
-            return AppState.addEventListener("change", (state) => {
+            const onBackgroundWakeup = () => {
+              Queue.offerUnsafe(queue, "application-active-long");
+            };
+            const subscription = AppState.addEventListener("change", (state) => {
               if (state === "background") {
                 backgroundedAtMs = Date.now();
                 return;
@@ -56,8 +74,13 @@ const layerWakeups = Wakeups.layer({
                 backgroundedAtMs = null;
               }
             });
+            backgroundWakeupListeners.add(onBackgroundWakeup);
+            return () => {
+              backgroundWakeupListeners.delete(onBackgroundWakeup);
+              subscription.remove();
+            };
           }),
-          (subscription) => Effect.sync(() => subscription.remove()),
+          (cleanup) => Effect.sync(cleanup),
         ).pipe(Effect.asVoid),
       ),
       managedRelayAccountChanges(appAtomRegistry).pipe(

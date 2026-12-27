@@ -187,6 +187,46 @@ describe("global voice input", () => {
     expect(isAudioSessionOwner(activeDictationToken!)).toBe(false);
   });
 
+  it("enables background recording audio mode only when requested and resets it on release", async () => {
+    audio.setMode.mockClear();
+    audio.setActive.mockClear();
+
+    const backgroundToken = acquireAudioSession("recording");
+    expect(
+      await activateAudioSession(backgroundToken, {
+        allowBluetoothRecording: true,
+        backgroundRecording: true,
+        mixWithOthers: true,
+      }),
+    ).toBe(true);
+    expect(audio.setMode).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        allowsRecording: true,
+        allowsBackgroundRecording: true,
+        shouldPlayInBackground: true,
+        interruptionMode: "mixWithOthers",
+      }),
+    );
+
+    await releaseAudioSession(backgroundToken);
+    expect(audio.setMode).toHaveBeenLastCalledWith({
+      allowsRecording: false,
+      allowsBackgroundRecording: false,
+    });
+    expect(audio.setActive).toHaveBeenLastCalledWith(false);
+
+    const foregroundToken = acquireAudioSession("recording");
+    expect(await activateAudioSession(foregroundToken)).toBe(true);
+    expect(audio.setMode).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        allowsRecording: true,
+        allowsBackgroundRecording: false,
+        shouldPlayInBackground: false,
+      }),
+    );
+    await releaseAudioSession(foregroundToken);
+  });
+
   it.each([{ selection: { start: 6, end: 6 }, expected: "hello spoken text world", cursor: 18 }])(
     "keeps the starting selection $selection after navigation",
     async ({ selection, expected, cursor }) => {

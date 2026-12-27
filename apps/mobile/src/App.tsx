@@ -131,8 +131,15 @@ import { pruneNewTaskFlowStates } from "./features/threads/new-task-flow-state";
 import { pruneNewTaskBranchCheckouts } from "./features/threads/NewTaskDraftRouteScreen";
 import { installAppUpdateChecks } from "./features/updates/app-updates";
 import { installPinSounds } from "./features/pin-sounds/installPinSounds";
+import { installMailDeviceRegistration } from "./features/mailbox/mailDeviceRegistration";
 import { installMailDraftPersistence } from "./features/mailbox/mailDraft";
-import { installMailNotifications } from "./features/mailbox/mailNotifications";
+import {
+  clearDeliveredMailNotifications,
+  handleMailClearPush,
+  installMailNotifications,
+  rememberPresentedRemoteMail,
+  suppressesRemoteMailPush,
+} from "./features/mailbox/mailNotifications";
 import { MailArrivalToast } from "./features/mailbox/MailArrivalToast";
 import { markLaunchSettled } from "./lib/launchSettled";
 import { perfProbe } from "./features/development/perf-probe-hooks";
@@ -266,15 +273,24 @@ const appServiceDisposers = [
   startIncomingShareInbox(),
   installAgentNotificationNavigation(linkToAppPath, {
     budgetAlertHandledByMailbox: isForegroundBudgetAlertPushHandledByMailbox,
+    suppressesRemoteMail: suppressesRemoteMailPush,
+    onRemoteMailPresented: rememberPresentedRemoteMail,
+    onMailClearReceived: (clear) => {
+      void handleMailClearPush(clear);
+    },
+    onMailResponseOpened: (target) => {
+      void clearDeliveredMailNotifications(target.environmentId, [target.mailId]);
+    },
   }),
   installAppShortcuts(linkToAppPath),
-  installLaunchInbox(linkToAppPath),
+  installLaunchInbox(),
   installFireAndForgetRuntime(),
   installAppUpdateChecks(),
   machineIndicator.startMachineStatus(appAtomRegistry),
   installPinSounds(),
   installMailDraftPersistence(),
   installMailNotifications(),
+  installMailDeviceRegistration(),
   installShowcaseCapture(rootPathnameFromState),
 ];
 disposeOnFoundationReplace(typeof module === "undefined" ? undefined : module.hot, () => {

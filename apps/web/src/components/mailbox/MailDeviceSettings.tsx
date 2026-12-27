@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { isAtomCommandInterrupted, settlePromise } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, MailDevice, MailNotifications } from "@t3tools/contracts";
 import * as Redacted from "effect/Redacted";
@@ -11,10 +11,18 @@ import {
   UploadIcon,
   XIcon,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 
-import { ensureLocalApi } from "~/localApi";
-import { removeDevice, setApnsKey, setDeviceEnabled } from "~/mailboxDevices";
+import { isMacPlatform } from "~/lib/utils";
+import { ensureLocalApi, readLocalApi } from "~/localApi";
+import {
+  clearDesktopMailAlertsBlocked,
+  getDesktopId,
+  markOpenedNotificationSystemSettings,
+  removeDevice,
+  setApnsKey,
+  setDeviceEnabled,
+} from "~/mailboxDevices";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { SettingsRow } from "../settings/settingsLayout";
@@ -119,10 +127,15 @@ function DeviceRow({
   readonly canToggle: boolean;
 }) {
   const gt = useGT();
+  const registry = useContext(RegistryContext);
   const toggle = useAtomCommand(setDeviceEnabled, { reportFailure: false });
   const remove = useAtomCommand(removeDevice, { reportFailure: false });
   const [busy, setBusy] = useState(false);
   const { id, name } = device;
+  const isThisDesktop =
+    device.kind === "desktop" &&
+    Boolean(window.desktopBridge?.onMailPresence) &&
+    device.id === getDesktopId();
   const change = async (enabled: boolean | null) => {
     setBusy(true);
     const result =
@@ -130,7 +143,9 @@ function DeviceRow({
         ? await remove({ environmentId, input: { id } })
         : await toggle({ environmentId, input: { id, enabled } });
     setBusy(false);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+    if (result._tag === "Success" && enabled === true && isThisDesktop) {
+      clearDesktopMailAlertsBlocked(registry);
+    } else if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       toastManager.add({
         type: "error",
         title: gt`Could not change notifications for ${{ name }}`,
@@ -139,44 +154,89 @@ function DeviceRow({
   };
   const DeviceIcon = device.kind === "iphone" ? SmartphoneIcon : MonitorIcon;
   const removeLabel = gt`Remove ${{ name }}`;
+  const alertsBlocked =
+    device.kind === "desktop" && device.enabled && device.alertsBlocked === true;
+  const isThisMac =
+    isThisDesktop &&
+    (window.desktopBridge?.getClientPlatform?.() === "darwin" ||
+      (window.desktopBridge?.getClientPlatform === undefined && isMacPlatform(navigator.platform)));
+  const canOpenSettings =
+    isThisMac && typeof window.desktopBridge?.openSystemSettings === "function";
   return (
-    <li className="flex min-w-0 items-center gap-2 py-2 text-sm">
-      <DeviceIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 wrap-anywhere">{name}</span>
-      {device.enabled && device.kind === "iphone" && (!hasKey || !device.hasToken) ? (
-        <Badge variant="warning">{!hasKey ? gt`Needs a key` : gt`Reconnect iPhone`}</Badge>
-      ) : null}
-      {device.enabled && device.kind === "desktop" && !device.active ? (
-        <Badge variant="secondary">
-          <T>Away</T>
-        </Badge>
-      ) : null}
-      <div className="ms-auto flex shrink-0 items-center gap-2">
-        <Switch
-          aria-label={name}
-          checked={device.enabled}
-          disabled={busy || !canToggle}
-          onCheckedChange={(enabled) => void change(enabled)}
-        />
-        {device.kind === "desktop" && device.connected ? (
-          <span className="size-7" />
-        ) : (
-          <SharedTooltipTrigger
-            label={removeLabel}
-            render={
-              <Button
-                aria-label={removeLabel}
-                size="icon-sm"
-                variant="ghost-destructive"
-                disabled={!canRemove || busy}
-                onClick={() => void change(null)}
-              >
-                <Trash2Icon />
-              </Button>
-            }
+    <li className="py-2 text-sm">
+      <div className="flex min-w-0 items-center gap-2">
+        <DeviceIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 wrap-anywhere">{name}</span>
+        {device.enabled && device.kind === "iphone" && (!hasKey || !device.hasToken) ? (
+          <Badge variant="warning">{!hasKey ? gt`Needs a key` : gt`Reconnect iPhone`}</Badge>
+        ) : null}
+        {alertsBlocked ? (
+          <Badge variant="warning">
+            <T>Notifications off</T>
+          </Badge>
+        ) : device.enabled && device.kind === "desktop" && !device.active ? (
+          <Badge variant="secondary">
+            <T>Away</T>
+          </Badge>
+        ) : null}
+        <div className="ms-auto flex shrink-0 items-center gap-2">
+          <Switch
+            aria-label={name}
+            checked={device.enabled}
+            disabled={busy || !canToggle}
+            onCheckedChange={(enabled) => void change(enabled)}
           />
-        )}
+          {device.kind === "desktop" && device.connected ? (
+            <span className="size-7" />
+          ) : (
+            <SharedTooltipTrigger
+              label={removeLabel}
+              render={
+                <Button
+                  aria-label={removeLabel}
+                  size="icon-sm"
+                  variant="ghost-destructive"
+                  disabled={!canRemove || busy}
+                  onClick={() => void change(null)}
+                >
+                  <Trash2Icon />
+                </Button>
+              }
+            />
+          )}
+        </div>
       </div>
+      {alertsBlocked ? (
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 pl-6 text-xs text-muted-foreground">
+          <p className="min-w-0 flex-1 text-pretty">
+            {isThisMac
+              ? gt`Notifications are off for T3 on this Mac. Turn on Allow Notifications for T3 Code in System Settings → Notifications.`
+              : isThisDesktop
+                ? gt`Notifications are off for T3 on this computer. Allow notifications for T3 Code in your system settings.`
+                : gt`Notifications are off for T3 on that computer. Allow notifications for T3 Code in its system settings.`}
+          </p>
+          {canOpenSettings ? (
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                markOpenedNotificationSystemSettings();
+                void readLocalApi()
+                  ?.shell.openSystemSettings("notifications")
+                  .catch(() => {
+                    toastManager.add({
+                      type: "error",
+                      title: gt`Could not open System Settings`,
+                      description: gt`Open System Settings → Notifications manually.`,
+                    });
+                  });
+              }}
+            >
+              <T>Open System Settings</T>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </li>
   );
 }

@@ -2,9 +2,15 @@ import { EnvironmentId, IsoDateTime, MailId, type MailSummary, ThreadId } from "
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  clearDeliveredMailNotificationsCore,
   createMailArrivalTracker,
+  createMailPushDeduplicator,
   deliverMailArrival,
+  deliverMailArrivalOutcome,
+  handleMailClearPushCore,
+  isMailNotificationsMutedForDevice,
   isOpenBudgetMailForAlert,
+  mailMessageVersion,
   type MailArrivalNotice,
   type ScheduledMailNotification,
 } from "./mailNotificationsCore";
@@ -270,5 +276,194 @@ describe("deliverMailArrival", () => {
 
     tracker.record(ENV, mail, Promise.resolve(false));
     expect(await tracker.didBudgetMailRing(target, new Set([String(MAIL_ID)]))).toBe(false);
+  });
+});
+
+describe("clearDeliveredMailNotificationsCore and handleMailClearPushCore", () => {
+  it("clears both local and remote APNs delivered notifications for matching mails and updates badge on iOS", async () => {
+    const dismissed: Array<string> = [];
+    const badges: Array<number> = [];
+    const noticesDismissed: Array<ReadonlyArray<string>> = [];
+
+    const presented = [
+      {
+        request: {
+          identifier: "local-match",
+          content: { data: { environmentId: String(ENV), mailId: String(MAIL_ID) } },
+        },
+      },
+      {
+        request: {
+          identifier: "remote-match",
+          content: { data: {} },
+          trigger: {
+            type: "push",
+            payload: { environmentId: String(ENV), mailId: String(MAIL_ID) },
+          },
+        },
+      },
+      {
+        request: {
+          identifier: "other-mail",
+          content: { data: {} },
+          trigger: {
+            type: "push",
+            payload: { environmentId: String(ENV), mailId: "other-mail-id" },
+          },
+        },
+      },
+      {
+        request: {
+          identifier: "other-env",
+          content: { data: { environmentId: "env-other", mailId: String(MAIL_ID) } },
+        },
+      },
+    ];
+
+    const deps = {
+      os: "ios",
+      getPresentedNotifications: async () => presented,
+      dismissNotification: async (identifier: string) => {
+        dismissed.push(identifier);
+      },
+      setBadgeCount: async (badge: number) => {
+        badges.push(badge);
+      },
+      dismissNoticeFor: (_envId: string, mailIds: ReadonlySet<string>) => {
+        noticesDismissed.push([...mailIds]);
+      },
+    };
+
+    await handleMailClearPushCore(deps, {
+      environmentId: String(ENV),
+      clearedMailIds: [String(MAIL_ID)],
+      badge: 2,
+    });
+
+    expect(dismissed).toEqual(["local-match", "remote-match"]);
+    expect(badges).toEqual([2]);
+    expect(noticesDismissed).toEqual([[String(MAIL_ID)]]);
+
+    dismissed.length = 0;
+    badges.length = 0;
+    await clearDeliveredMailNotificationsCore({ ...deps, os: "android" }, String(ENV), [
+      String(MAIL_ID),
+    ]);
+    expect(dismissed).toEqual(["local-match", "remote-match"]);
+    expect(badges).toEqual([]);
+  });
+});
+
+describe("createMailPushDeduplicator", () => {
+  it("suppresses only remote pushes for messages locally delivered and lets second replies ring within two minutes", async () => {
+    const firstAt = "2026-12-25T20:00:00.000Z";
+    const secondAt = "2026-12-25T20:00:30.000Z";
+    let now = Date.parse(firstAt);
+    const dedup = createMailPushDeduplicator(() => now);
+
+    expect(
+      await dedup.shouldSuppressRemotePush({
+        environmentId: String(ENV),
+        mailId: String(MAIL_ID),
+        queuedAt: firstAt,
+      }),
+    ).toBe(false);
+
+    let resolveSchedule!: (ok: boolean) => void;
+    const pendingDelivery = new Promise<boolean>((resolve) => {
+      resolveSchedule = resolve;
+    });
+    dedup.recordLocalDelivery(String(ENV), String(MAIL_ID), firstAt, pendingDelivery);
+
+    const pendingCheck = dedup.shouldSuppressRemotePush({
+      environmentId: String(ENV),
+      mailId: String(MAIL_ID),
+      queuedAt: firstAt,
+    });
+    expect(pendingCheck).toBeInstanceOf(Promise);
+    resolveSchedule(true);
+    expect(await pendingCheck).toBe(true);
+    expect(
+      await dedup.shouldSuppressRemotePush({
+        environmentId: String(ENV),
+        mailId: String(MAIL_ID),
+      }),
+    ).toBe(false);
+
+    now += 30_000;
+    expect(
+      await dedup.shouldSuppressRemotePush({
+        environmentId: String(ENV),
+        mailId: String(MAIL_ID),
+        queuedAt: secondAt,
+      }),
+    ).toBe(false);
+
+    const failedOutcome = await deliverMailArrivalOutcome(
+      {
+        os: "ios",
+        getDeepLinkOnScreen: () => null,
+        getPermissions: async () => ({ granted: true, ios: { allowsSound: true } }),
+        ensureAndroidChannel: async () => undefined,
+        scheduleNotification: async () => {
+          throw new Error("schedule failed");
+        },
+        showNotice: () => undefined,
+      },
+      ENV,
+      mailSummary(MAIL_ID, "Failed local"),
+    );
+    expect(failedOutcome).toEqual({ notified: false, audible: false });
+    dedup.recordLocalDelivery(String(ENV), String(MAIL_ID), secondAt, Promise.resolve(false));
+    expect(
+      await dedup.shouldSuppressRemotePush({
+        environmentId: String(ENV),
+        mailId: String(MAIL_ID),
+        queuedAt: secondAt,
+      }),
+    ).toBe(false);
+
+    dedup.recordRemotePresented({
+      environmentId: String(ENV),
+      mailId: String(MAIL_ID),
+      queuedAt: firstAt,
+    });
+    expect(dedup.wasRemotePresented(String(ENV), String(MAIL_ID), firstAt)).toBe(true);
+    expect(dedup.wasRemotePresented(String(ENV), String(MAIL_ID), secondAt)).toBe(false);
+
+    const legacy = createMailPushDeduplicator(() => now);
+    legacy.recordRemotePresented({ environmentId: String(ENV), mailId: String(MAIL_ID) });
+    expect(legacy.wasRemotePresented(String(ENV), String(MAIL_ID), firstAt)).toBe(false);
+    expect(legacy.wasRemotePresented(String(ENV), String(MAIL_ID), secondAt)).toBe(false);
+    expect(
+      mailMessageVersion({
+        sentAt: IsoDateTime.make(firstAt),
+        queuedAt: IsoDateTime.make(secondAt),
+      }),
+    ).toBe(secondAt);
+
+    expect(
+      isMailNotificationsMutedForDevice(
+        {
+          hasApnsKey: true,
+          devices: [
+            { id: "phone-1", name: "iPhone", kind: "iphone", enabled: false, hasToken: true },
+          ],
+        },
+        "phone-1",
+      ),
+    ).toBe(true);
+    expect(
+      isMailNotificationsMutedForDevice(
+        {
+          hasApnsKey: true,
+          devices: [
+            { id: "phone-1", name: "iPhone", kind: "iphone", enabled: true, hasToken: true },
+          ],
+        },
+        "phone-1",
+      ),
+    ).toBe(false);
+    expect(isMailNotificationsMutedForDevice(undefined, "phone-1")).toBe(false);
   });
 });

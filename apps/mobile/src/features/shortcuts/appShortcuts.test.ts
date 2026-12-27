@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { RecentThreadShortcut } from "../../persistence/imperative";
 import { shortcutHref, withRecentThreadShortcut } from "./appShortcuts";
+import { FIRE_VOICE_LAUNCH_HREF, launchInboxDestination } from "./launchInboxModel";
 
 function thread(suffix: string, title = `Thread ${suffix}`): RecentThreadShortcut {
   return { environmentId: `env-${suffix}`, threadId: `thread-${suffix}`, title };
@@ -23,5 +24,14 @@ describe("shortcutHref", () => {
     expect(
       shortcutHref({ id: "x", title: "x", params: { href: "/threads/env%201/thread%2F2" } }),
     ).toBe("/threads/env%201/thread%2F2");
+  });
+});
+
+describe("launchInboxDestination", () => {
+  it("accepts only the Fire and Forget voice launch href", () => {
+    expect(launchInboxDestination(FIRE_VOICE_LAUNCH_HREF)).toEqual({ kind: "fire-voice" });
+    expect(launchInboxDestination(null)).toBeNull();
+    expect(launchInboxDestination("/new?prompt=hello")).toBeNull();
+    expect(launchInboxDestination("/threads/env-1/thread-1")).toBeNull();
   });
 });

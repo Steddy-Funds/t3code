@@ -549,4 +549,61 @@ describe("createMobileNetworkState", () => {
       expect(fake.appStateSubscriptionsRemoved).toBe(2);
     }),
   );
+
+  it.effect(
+    "refresh broadcasts fresh online and offline status while backgrounded and drops stale reads",
+    () =>
+      Effect.gen(function* () {
+        const fake = makeFakeNetworkAdapter();
+        const mobileNetwork = createMobileNetworkState(fake.adapter);
+
+        const connectivity = yield* Connectivity.Connectivity.pipe(
+          Effect.provide(mobileNetwork.layerConnectivity),
+        );
+
+        const subscriber = yield* collectStream(connectivity.changes);
+
+        fake.emitAppState("background");
+        expect(fake.readCalls).toBe(0);
+
+        mobileNetwork.refresh();
+        mobileNetwork.refresh();
+        expect(fake.readCalls).toBe(1);
+
+        fake.reads[0]!.resolve({ isConnected: true, type: WIFI });
+        expect(yield* Queue.take(subscriber.queue)).toBe("online");
+
+        mobileNetwork.refresh();
+        expect(fake.readCalls).toBe(2);
+
+        fake.reads[1]!.resolve({ isConnected: false, type: NONE });
+        expect(yield* Queue.take(subscriber.queue)).toBe("offline");
+
+        mobileNetwork.refresh();
+        expect(fake.readCalls).toBe(3);
+
+        fake.emitNetworkState({ isConnected: true, type: CELLULAR });
+        expect(yield* Queue.take(subscriber.queue)).toBe("online");
+
+        fake.reads[2]!.resolve({ isConnected: false, type: NONE });
+        yield* Effect.promise(() => fake.reads[2]!.promise.then(() => undefined));
+        expect(yield* Queue.size(subscriber.queue)).toBe(0);
+
+        mobileNetwork.refresh();
+        const orderedRead = mobileNetwork.readNetworkState();
+        expect(fake.readCalls).toBe(4);
+        fake.emitNetworkState({ isConnected: false, type: NONE });
+        expect(yield* Queue.take(subscriber.queue)).toBe("offline");
+        fake.reads[3]!.resolve({ isConnected: true, type: WIFI });
+        expect(yield* Effect.promise(() => orderedRead)).toEqual({
+          isConnected: false,
+          type: NONE,
+        });
+        expect(yield* Queue.size(subscriber.queue)).toBe(0);
+
+        yield* subscriber.close;
+        expect(fake.activeNetworkListeners).toBe(0);
+        expect(fake.activeAppStateListeners).toBe(0);
+      }),
+  );
 });

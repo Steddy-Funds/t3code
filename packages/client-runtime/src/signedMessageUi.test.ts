@@ -43,6 +43,7 @@ import {
   quoteCardStanding,
   resolveMessageStandingDisplay,
   resolveQuoteProofDisplay,
+  resolveSigningSendState,
   signatureProblemMessage,
   signedOnlyRejectionMessage,
   splitUserMessageQuotes,
@@ -122,6 +123,76 @@ const REPLACEMENT_REF: MessageRef = {
   threadId: THREAD_ID,
   messageId: REPLACEMENT_MSG_ID,
 };
+
+describe("composer signing", () => {
+  const key = {
+    is: "available",
+    fingerprint: formatFingerprint(FP_MARA.toLowerCase()),
+    signers: ["github:MaraVance"],
+  } as const;
+  const strict = { offersSignedMessages: true, signedMessagesOnly: true, key, roster: ROSTER };
+  const permissive = { ...strict, signedMessagesOnly: false };
+
+  it("requires an active person with the complete fingerprint and matching GitHub account", () => {
+    expect(resolveSigningSendState(strict)).toEqual({
+      status: "signed",
+      signingFingerprint: FP_MARA,
+    });
+    for (const roster of [
+      null,
+      EMPTY_ROSTER,
+      { keys: [REMOVED_KEY] },
+      { keys: [{ ...MARA_KEY, role: "agent" as const }] },
+      { keys: [{ ...MARA_KEY, github: ["different"] }] },
+      { keys: [{ ...MARA_KEY, fingerprint: FP_OTHER }] },
+      { keys: [{ ...MARA_KEY, fingerprint: FP_MARA.slice(-16) }] },
+    ]) {
+      expect(resolveSigningSendState({ ...strict, roster }).status).toBe("blocked");
+    }
+    const short = { ...key, fingerprint: FP_MARA.slice(-16) };
+    expect(
+      resolveSigningSendState({
+        ...strict,
+        key: short,
+        roster: { keys: [{ ...MARA_KEY, fingerprint: short.fingerprint }] },
+      }).status,
+    ).toBe("blocked");
+    expect(resolveSigningSendState({ ...strict, key: { ...key, signers: [] } }).status).toBe(
+      "blocked",
+    );
+    expect(
+      mSource(signedOnlyRejectionMessage({ reason: "unsigned" }, { isMobile: true })),
+    ).toContain("Identity");
+  });
+
+  it("distinguishes signed but untrusted from absent keys, unknown trust and unsupported hosts", () => {
+    const absent = { is: "unavailable", why: "no_key" } as const;
+    expect(resolveSigningSendState({ ...permissive, roster: EMPTY_ROSTER })).toEqual({
+      status: "untrusted",
+      signingFingerprint: FP_MARA,
+    });
+    expect(resolveSigningSendState({ ...permissive, roster: null }).status).toBe("signed");
+    expect(resolveSigningSendState({ ...permissive, key: absent }).status).toBe("unsigned");
+    expect(resolveSigningSendState({ ...strict, key: absent }).status).toBe("blocked");
+    expect(resolveSigningSendState({ ...strict, offersSignedMessages: false }).status).toBe(
+      "blocked",
+    );
+    expect(resolveSigningSendState({ ...permissive, offersSignedMessages: false }).status).toBe(
+      "unsigned",
+    );
+  });
+
+  it("never treats loading, storage errors or a stale key selection as no key", () => {
+    for (const unavailable of [
+      "loading",
+      "error",
+      { is: "failed", message: "Key lost" },
+    ] as const) {
+      expect(resolveSigningSendState({ ...permissive, key: unavailable }).status).toBe("blocked");
+      expect(resolveSigningSendState({ ...strict, key: unavailable }).status).toBe("blocked");
+    }
+  });
+});
 
 describe("resolveMessageStandingDisplay", () => {
   it("hides marks when the roster is unknown (null) or empty", () => {

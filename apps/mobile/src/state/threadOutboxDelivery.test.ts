@@ -3,6 +3,15 @@ import {
   pruneCaughtUpAcknowledgedThreadMessages,
 } from "./acknowledged-thread-messages";
 import * as Effect from "effect/Effect";
+import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
+import { canonicalAnswerSha256 } from "@t3tools/shared/signedText";
+import {
+  mobileSigningKeys,
+  mobileSigningProjectKey,
+  type MobileSigningKeysState,
+} from "../identity/signingKeys";
+import { isComposerAttachmentFileRetained } from "../lib/composerAttachmentFiles";
+import { environmentComposerContext } from "../lib/composerContext";
 import {
   CommandId,
   EnvironmentId,
@@ -16,6 +25,24 @@ import { afterEach, beforeEach, vi } from "vite-plus/test";
 
 const harness = vi.hoisted(() => ({
   canOperate: true,
+  appState: "active",
+  foreground: new Set<(state: string) => void>(),
+  config: {
+    environment: {
+      capabilities: { signedMessages: true, fileAttachments: { maxUploadBytes: 1024 * 1024 } },
+    },
+    settings: { signedMessagesOnly: false },
+    providers: [{ instanceId: "codex", driver: "codex", models: [] }],
+  },
+  roster: { keys: [] as Array<{ role: string; fingerprint: string; github: string[] }> },
+  start:
+    vi.fn<
+      (target: {
+        environmentId: EnvironmentId;
+        input: StartThreadTurnInput;
+      }) => Effect.Effect<unknown, { readonly _tag: string; readonly message?: string }>
+    >(),
+  delivery: null as ReturnType<typeof createThreadOutboxDelivery> | null,
   threadLinkMetadata: {} as Record<string, { readonly title: string; readonly projectId: null }>,
   threadState: null as unknown as import("effect/reactivity").Atom.Writable<{
     readonly data: import("effect/Option").Option<{
@@ -65,7 +92,18 @@ const harness = vi.hoisted(() => ({
   })(),
 }));
 
-vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
+vi.mock("react-native", () => ({
+  Alert: { alert: vi.fn() },
+  AppState: {
+    get currentState() {
+      return harness.appState;
+    },
+    addEventListener(_event: string, listener: (state: string) => void) {
+      harness.foreground.add(listener);
+      return { remove: () => harness.foreground.delete(listener) };
+    },
+  },
+}));
 
 vi.mock("expo-file-system", () => ({
   Directory: harness.draftFile.Directory,
@@ -75,6 +113,8 @@ vi.mock("expo-file-system", () => ({
 
 vi.mock("../lib/composerImages", () => ({
   removePersistedComposerAttachmentFile: harness.removePersistedFile,
+  isFileBackedComposerAttachment: (attachment: { fileUri?: string }) =>
+    attachment.fileUri !== undefined,
 }));
 
 vi.mock("../lib/uuid", () => ({
@@ -86,13 +126,30 @@ vi.mock("../lib/attachmentUpload", () => ({
 }));
 vi.mock("./composer-attachment-uploads", () => ({ uploadComposerAttachmentShared: vi.fn() }));
 
-vi.mock("./projects", () => ({ environmentProjects: {} }));
+vi.mock("../lib/modelOptions", () => ({ isModelSelectionUnavailable: () => false }));
+vi.mock("./projects", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return { environmentProjects: { projectsAtom: Atom.make([]) } };
+});
 
-vi.mock("./workspace", () => ({ workspaceConnections: {} }));
+vi.mock("./workspace", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    workspaceConnections: {
+      environmentsAtom: Atom.make([
+        { environmentId: "environment-1", connectionState: "connected" },
+      ]),
+    },
+  };
+});
 
 vi.mock("./server", async () => {
-  const { Atom } = await import("effect/reactivity");
-  return { serverEnvironment: { configValueAtom: Atom.family(() => Atom.make(null)) } };
+  const { Atom, AsyncResult } = await import("effect/reactivity");
+  return {
+    identityEnvironment: { roster: () => Atom.make(AsyncResult.success(harness.roster)) },
+    serverEnvironment: { configValueAtom: Atom.family(() => Atom.make(harness.config)) },
+    environmentServerConfigsAtom: Atom.make(new Map([["environment-1", harness.config]])),
+  };
 });
 
 vi.mock("./git", () => ({ gitEnvironment: {} }));
@@ -114,16 +171,38 @@ vi.mock("./threads", async () => {
     sequence: 0,
   }).pipe(Atom.keepAlive);
   return {
-    threadEnvironment: {},
+    threadEnvironment: {
+      startTurn: {
+        label: "startTurn",
+        run: (_registry: unknown, target: Parameters<typeof harness.start>[0]) =>
+          harness.start(target),
+      },
+    },
+    environmentThreadShells: {
+      threadShellsAtom: Atom.make([
+        {
+          environmentId: "environment-1",
+          id: "thread-1",
+          projectId: "project-1",
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+          latestRun: null,
+        },
+      ]),
+    },
     environmentThreadDetails: { stateAtom: () => harness.threadState },
   };
 });
 
-vi.mock("./session", () => ({
-  environmentSession: {},
-  readEnvironmentScope: () => harness.canOperate,
-  sessionHasScope: () => harness.canOperate,
-}));
+vi.mock("./session", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    environmentSession: { sessionStateAtom: () => Atom.make(true) },
+    readEnvironmentScope: () => harness.canOperate,
+    sessionHasScope: () => harness.canOperate,
+  };
+});
 
 vi.mock("./use-thread-outbox", async () => {
   const { Atom } = await import("effect/reactivity");
@@ -131,7 +210,7 @@ vi.mock("./use-thread-outbox", async () => {
     editingQueuedMessageIdsAtom: Atom.make<Record<string, boolean>>({}).pipe(Atom.keepAlive),
     dispatchingQueuedMessageIdsAtom: Atom.make({}).pipe(Atom.keepAlive),
     retryingQueuedMessageIdsAtom: Atom.make({}).pipe(Atom.keepAlive),
-    threadOutboxShellStatusesAtom: Atom.make(new Map()),
+    threadOutboxShellStatusesAtom: Atom.make(new Map([["environment-1", "live"]])),
   };
 });
 
@@ -162,12 +241,19 @@ import { scopedThreadKey } from "../lib/scopedEntities";
 import { appAtomRegistry } from "./atom-registry";
 import { pendingThreadCreationOutcomesAtom } from "./pending-thread-creation";
 import { threadComposerErrorsAtom } from "./thread-composer-error";
-import type { QueuedThreadMessage } from "./thread-outbox-model";
+import {
+  type QueuedThreadMessage,
+  captureSubmissionSigning,
+  encodeQueuedThreadMessage,
+  decodeQueuedThreadMessage,
+  threadOutboxRetryDelayMs,
+} from "./thread-outbox-model";
 import * as composerDrafts from "./use-composer-drafts";
 import { recoverFailedThreadDraft } from "./recover-failed-thread-draft";
-import { editingQueuedMessageIdsAtom } from "./use-thread-outbox";
+import { editingQueuedMessageIdsAtom, dispatchingQueuedMessageIdsAtom } from "./use-thread-outbox";
 import {
   completeQueuedMessageDelivery,
+  createThreadOutboxDelivery,
   prepareQueuedMessageAttachments,
   restoreRejectedQueuedMessage,
 } from "./threadOutboxDelivery";
@@ -211,6 +297,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  harness.delivery?.dispose();
+  harness.delivery = null;
+  vi.restoreAllMocks();
   appAtomRegistry.set(harness.manager.queuedMessagesByThreadKeyAtom, {});
   appAtomRegistry.set(composerDrafts.composerDraftsAtom, {});
   appAtomRegistry.set(composerDrafts.composerCloudDraftsAtom, { accountId: null, signedOut: {} });
@@ -248,6 +337,7 @@ describe("thread outbox attachment preparation", () => {
             attachments: [],
             draftAttachments: uploadedAttachments,
             pendingAttachmentIds: ["pending-new-upload"],
+            attachmentHashes: async () => ({}),
           } as const;
         }),
       );
@@ -451,4 +541,385 @@ describe("thread outbox recovery rollback", () => {
       expect(appAtomRegistry.get(threadComposerErrorsAtom)[draftKey]?.message).toBe("too large");
     }),
   );
+});
+
+const projectId = ProjectId.make("project-1");
+const fingerprint = "A".repeat(40);
+const replacement = "B".repeat(40);
+const signingKeys = (...fingerprints: string[]): MobileSigningKeysState => ({
+  supported: true,
+  biometricAvailable: false,
+  keys: fingerprints.map((fingerprint) => ({
+    fingerprint,
+    keyId: fingerprint.slice(-16),
+    person: "Ada",
+    github: "ada",
+    publicKey: "public",
+    createdAt: "2026-08-24T12:00:00.000Z",
+    requireAuthentication: false,
+  })),
+  defaultFingerprint: fingerprints[0] ?? null,
+  projectKeyOverrides: {},
+  pendingProofs: [],
+});
+
+const signedMessage = (id: string): QueuedThreadMessage => {
+  const message = queuedMessage({ messageId: id, text: "Send this" });
+  return {
+    ...message,
+    ...captureSubmissionSigning(
+      { status: "signed", signingFingerprint: fingerprint },
+      projectId,
+      message,
+      [{ id: "earlier", role: "assistant", text: "The original answer" }],
+    ),
+  };
+};
+
+function drainSigningDelivery(trigger?: () => void, afterStart = false) {
+  const settled = Promise.withResolvers<void>();
+  const release = appAtomRegistry.subscribe(dispatchingQueuedMessageIdsAtom, (ids) => {
+    if (Object.keys(ids).length === 0 && (!afterStart || harness.start.mock.calls.length > 0)) {
+      settled.resolve();
+    }
+  });
+  if (trigger) trigger();
+  else harness.delivery = createThreadOutboxDelivery();
+  return settled.promise.finally(release);
+}
+
+function foreground() {
+  harness.appState = "active";
+  for (const listener of harness.foreground) listener("active");
+}
+
+describe("durable mobile signing", () => {
+  beforeEach(() => {
+    harness.appState = "active";
+    harness.config.environment.capabilities.signedMessages = true;
+    harness.config.settings.signedMessagesOnly = false;
+    harness.roster.keys = [{ role: "person", github: ["Ada"], fingerprint }];
+    vi.spyOn(mobileSigningKeys, "getKeysState").mockResolvedValue(signingKeys(fingerprint));
+    harness.start.mockReset().mockReturnValue(Effect.succeed({}));
+    harness.prepareTurnAttachments.mockImplementation(({ attachments }) =>
+      Effect.succeed({
+        status: "ready" as const,
+        attachments: [],
+        draftAttachments: attachments,
+        pendingAttachmentIds: [],
+        attachmentHashes: async () => ({}),
+      }),
+    );
+  });
+
+  it("keeps the enqueue-time answer, project, signer and destination through compaction, transport loss and relaunch", async () => {
+    const original = signedMessage("retry");
+    const context = {
+      version: 1 as const,
+      records: [environmentComposerContext(original.environmentId, "Host")],
+    };
+    const message = {
+      ...original,
+      context,
+      dispatchMode: "steer" as const,
+      compactBeforeSend: true,
+    };
+    harness.start
+      .mockReturnValueOnce(Effect.succeed({}))
+      .mockReturnValueOnce(Effect.fail({ _tag: "ConnectionTransientError" }));
+    await harness.manager.enqueue(message);
+    await drainSigningDelivery();
+    expect(remainingMessages()).toEqual([message]);
+    harness.delivery?.dispose();
+    const restored = decodeQueuedThreadMessage(
+      JSON.parse(JSON.stringify(encodeQueuedThreadMessage(message))),
+    );
+    await harness.manager.enqueue(restored);
+    await drainSigningDelivery();
+    expect(remainingMessages()).toEqual([]);
+    const attempts = harness.start.mock.calls.map(([call]) => call);
+    expect(attempts).toHaveLength(4);
+    for (const attempt of attempts) {
+      expect(attempt).toMatchObject({
+        environmentId: message.environmentId,
+        input: {
+          projectId,
+          signingFingerprint: fingerprint,
+          threadId: message.threadId,
+          createdAt: message.createdAt,
+          answers: [{ id: "earlier", sha256: canonicalAnswerSha256("The original answer") }],
+        },
+      });
+      expect(attempt.input.sendUnsigned).toBeUndefined();
+    }
+    expect(attempts[0]?.input).toMatchObject({
+      message: { messageId: "retry:compact", text: "/compact" },
+      dispatchMode: "queue",
+    });
+    for (const attempt of [attempts[1], attempts[3]]) {
+      expect(attempt?.input).toMatchObject({
+        message: { messageId: message.messageId, text: message.text, context },
+        commandId: message.commandId,
+        dispatchMode: "steer",
+      });
+      expect(await attempt?.input.attachmentHashes?.()).toEqual({});
+    }
+  });
+
+  it.each(["Signing was canceled.", "Could not compute file hash for signing."])(
+    "restores the draft on %s without an unsigned attempt",
+    async (reason) => {
+      const message = signedMessage("failed");
+      const key = scopedThreadKey(message.environmentId, message.threadId);
+      harness.start.mockReturnValueOnce(
+        Effect.fail({ _tag: "MessageSigningFailedError", message: reason }),
+      );
+      await harness.manager.enqueue(message);
+      await drainSigningDelivery();
+      expect(harness.start).toHaveBeenCalledOnce();
+      expect(harness.start.mock.calls[0]?.[0].input.signingFingerprint).toBe(fingerprint);
+      expect(remainingMessages()).toEqual([]);
+      expect(composerDrafts.getComposerDraftSnapshot(key).text).toBe(message.text);
+      expect(appAtomRegistry.get(threadComposerErrorsAtom)[key]?.message).toBe(reason);
+    },
+  );
+
+  it("retries only recovery if persisting the canceled draft fails", async () => {
+    const message = signedMessage("cancel-recovery");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      harness.start.mockReturnValueOnce(
+        Effect.fail({
+          _tag: "MessageSigningFailedError",
+          message: "Signing was canceled.",
+        }),
+      );
+      await harness.manager.enqueue(message);
+      harness.draftFile.setWriteError(new Error("disk full"));
+      await drainSigningDelivery();
+      expect(remainingMessages()).toEqual([message]);
+      harness.draftFile.setWriteError(null);
+      await drainSigningDelivery(() => vi.advanceTimersByTime(threadOutboxRetryDelayMs(1)));
+      expect(harness.start).toHaveBeenCalledOnce();
+      expect(remainingMessages()).toEqual([]);
+      const draftKey = scopedThreadKey(message.environmentId, message.threadId);
+      expect(composerDrafts.getComposerDraftSnapshot(draftKey).text).toBe(message.text);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("releases the extra signing hold between failed transport attempts", async () => {
+    const fileUri = "file:///documents/t3-composer-attachments/retry.pdf";
+    const message = {
+      ...signedMessage("held"),
+      attachments: queuedMessage({ messageId: "held", text: "", fileUri }).attachments,
+    };
+    harness.start.mockReturnValueOnce(Effect.fail({ _tag: "ConnectionTransientError" }));
+    await harness.manager.enqueue(message);
+    await drainSigningDelivery();
+    expect(remainingMessages()).toEqual([message]);
+    expect(harness.start).toHaveBeenCalledOnce();
+    expect(isComposerAttachmentFileRetained(fileUri)).toBe(false);
+  });
+
+  it("holds a background send and then a locked Keychain failure until foreground events", async () => {
+    harness.appState = "background";
+    const message = signedMessage("locked");
+    harness.start.mockReturnValueOnce(
+      Effect.fail({
+        _tag: "MessageSigningFailedError",
+        message: "Unlock the device to sign this message.",
+      }),
+    );
+    await harness.manager.enqueue(message);
+    await drainSigningDelivery();
+    expect(harness.start).not.toHaveBeenCalled();
+    expect(remainingMessages()).toEqual([message]);
+    await drainSigningDelivery(foreground);
+    expect(harness.start).toHaveBeenCalledOnce();
+    expect(remainingMessages()).toEqual([message]);
+    expect(harness.foreground.size).toBe(1);
+    await drainSigningDelivery(foreground);
+    expect(harness.start.mock.calls.map(([{ input }]) => input.signingFingerprint)).toEqual([
+      fingerprint,
+      fingerprint,
+    ]);
+    expect(remainingMessages()).toEqual([]);
+    expect(harness.foreground.size).toBe(0);
+  });
+
+  it("pins a legacy entry to its project override before sending and never switches to a replacement on retry", async () => {
+    const message = queuedMessage({ messageId: "override", text: "Use the project key" });
+    const keys = signingKeys(replacement, fingerprint);
+    vi.mocked(mobileSigningKeys.getKeysState).mockResolvedValue({
+      ...keys,
+      projectKeyOverrides: {
+        [mobileSigningProjectKey(message.environmentId, projectId)]: fingerprint,
+      },
+    });
+    harness.start.mockReturnValueOnce(Effect.fail({ _tag: "ConnectionTransientError" }));
+    await harness.manager.enqueue(message);
+    await drainSigningDelivery(undefined, true);
+    expect(remainingMessages()).toEqual([
+      { ...message, projectId, signingFingerprint: fingerprint },
+    ]);
+    harness.delivery?.dispose();
+    harness.config.settings.signedMessagesOnly = true;
+    vi.mocked(mobileSigningKeys.getKeysState).mockResolvedValue(signingKeys(replacement));
+    await drainSigningDelivery();
+    expect(harness.start).toHaveBeenCalledOnce();
+    expect(harness.start.mock.calls[0]?.[0].input.signingFingerprint).toBe(fingerprint);
+    expect(remainingMessages()).toEqual([]);
+    expect(
+      composerDrafts.getComposerDraftSnapshot(
+        scopedThreadKey(message.environmentId, message.threadId),
+      ).text,
+    ).toBe(message.text);
+  });
+
+  it("does not treat an unreadable key index as an unsigned account", async () => {
+    const message = queuedMessage({ messageId: "storage", text: "Don't send unsigned" });
+    vi.mocked(mobileSigningKeys.getKeysState).mockRejectedValue(new Error("storage unavailable"));
+    await harness.manager.enqueue(message);
+    await drainSigningDelivery();
+    expect(harness.start).not.toHaveBeenCalled();
+    expect(remainingMessages()).toEqual([]);
+    const draftKey = scopedThreadKey(message.environmentId, message.threadId);
+    expect(composerDrafts.getComposerDraftSnapshot(draftKey).text).toBe(message.text);
+  });
+
+  it("queues edited dictation with the trusted project key and the answer visible at submission", async () => {
+    harness.config.settings.signedMessagesOnly = true;
+    const message = queuedMessage({
+      messageId: "dictation",
+      text: "Edited after dictation — send this version.",
+    });
+    const projection = [{ id: "answer", role: "assistant", text: "The answer I saw" }];
+    const signing = captureSubmissionSigning(
+      { status: "signed", signingFingerprint: fingerprint },
+      projectId,
+      message,
+      projection,
+    );
+    projection[0]!.text = "Edited on another client";
+    await harness.manager.enqueue({ ...message, ...signing, dispatchMode: "queue" });
+    await drainSigningDelivery();
+    expect(harness.start.mock.calls[0]?.[0].input).toMatchObject({
+      projectId,
+      signingFingerprint: fingerprint,
+      dispatchMode: "queue",
+      message: { text: message.text, messageId: message.messageId },
+      answers: [{ id: "answer", sha256: canonicalAnswerSha256("The answer I saw") }],
+    });
+    expect(remainingMessages()).toEqual([]);
+  });
+
+  it("stops a keyless send when the host enables strict mode during upload", async () => {
+    vi.mocked(mobileSigningKeys.getKeysState).mockResolvedValue(signingKeys());
+    harness.prepareTurnAttachments.mockImplementationOnce(({ attachments }) => {
+      harness.config.settings.signedMessagesOnly = true;
+      return Effect.succeed({
+        status: "ready" as const,
+        attachments: [],
+        draftAttachments: attachments,
+        pendingAttachmentIds: [],
+        attachmentHashes: async () => ({}),
+      });
+    });
+    await harness.manager.enqueue(queuedMessage({ messageId: "new-policy", text: "No key here" }));
+    await drainSigningDelivery();
+    expect(harness.start).not.toHaveBeenCalled();
+    expect(remainingMessages()).toEqual([]);
+  });
+
+  it("rechecks the host roster before sending a queued strict-mode message", async () => {
+    harness.config.settings.signedMessagesOnly = true;
+    harness.roster.keys = [{ role: "person", github: ["someone-else"], fingerprint }];
+    await harness.manager.enqueue(signedMessage("untrusted"));
+    await drainSigningDelivery();
+    expect(harness.start).not.toHaveBeenCalled();
+    expect(remainingMessages()).toEqual([]);
+  });
+
+  it("keeps an audio-only bootstrap file until the signing callback finishes", async () => {
+    const fileUri = "file:///documents/t3-composer-attachments/recording.wav";
+    const audio = {
+      id: "uploaded-wav",
+      type: "file" as const,
+      name: "recording.wav",
+      mimeType: "audio/wav",
+      sizeBytes: 48,
+    };
+    const draft = { ...audio, id: "draft", fileUri };
+    const message = {
+      ...signedMessage("audio"),
+      threadId: ThreadId.make("new-thread"),
+      text: "",
+      attachments: [draft],
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      creation: {
+        projectId,
+        projectCwd: "/repo",
+        workspaceMode: "local" as const,
+        branch: null,
+        worktreePath: null,
+      },
+    };
+    const hash = "a".repeat(64);
+    const attachmentHashes = vi.fn(async () => {
+      expect(isComposerAttachmentFileRetained(fileUri)).toBe(true);
+      return { [audio.id]: hash };
+    });
+    harness.prepareTurnAttachments.mockReturnValueOnce(
+      Effect.succeed({
+        status: "ready",
+        attachments: [audio],
+        draftAttachments: [draft],
+        pendingAttachmentIds: [audio.id],
+        attachmentHashes,
+      }),
+    );
+    harness.start.mockImplementationOnce(({ input }) =>
+      Effect.promise(async () => {
+        expect(await input.attachmentHashes?.()).toEqual({ [audio.id]: hash });
+        return {};
+      }),
+    );
+    await harness.manager.enqueue(message);
+    await drainSigningDelivery();
+    expect(harness.start.mock.calls[0]?.[0].input).toMatchObject({
+      projectId,
+      signingFingerprint: fingerprint,
+      createdAt: message.createdAt,
+      answers: message.answers,
+      message: { messageId: message.messageId, text: "", attachments: [audio] },
+      bootstrap: { createThread: { projectId } },
+    });
+    expect(attachmentHashes).toHaveBeenCalledOnce();
+    expect(isComposerAttachmentFileRetained(fileUri)).toBe(false);
+    expect(remainingMessages()).toEqual([]);
+  });
+
+  it.each([false, true])(
+    "permits legacy unsigned delivery without a local key when signing support is %s",
+    async (supported) => {
+      harness.config.environment.capabilities.signedMessages = supported;
+      vi.mocked(mobileSigningKeys.getKeysState).mockResolvedValue(signingKeys());
+      await harness.manager.enqueue(queuedMessage({ messageId: "keyless", text: "Plain message" }));
+      await drainSigningDelivery();
+      expect(harness.start).toHaveBeenCalledOnce();
+      expect(harness.start.mock.calls[0]?.[0].input.signingFingerprint).toBeUndefined();
+      expect(mobileSigningKeys.getKeysState).toHaveBeenCalledTimes(supported ? 1 : 0);
+      expect(remainingMessages()).toEqual([]);
+    },
+  );
+
+  it("cannot downgrade a signed submission if the host stops advertising signing", async () => {
+    harness.config.environment.capabilities.signedMessages = false;
+    await harness.manager.enqueue(signedMessage("unsupported"));
+    await drainSigningDelivery();
+    expect(harness.start).not.toHaveBeenCalled();
+    expect(remainingMessages()).toEqual([]);
+  });
 });

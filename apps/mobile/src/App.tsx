@@ -283,7 +283,7 @@ const appServiceDisposers = [
     },
   }),
   installAppShortcuts(linkToAppPath),
-  installLaunchInbox(linkToAppPath),
+  installLaunchInbox(),
   installFireAndForgetRuntime(),
   installAppUpdateChecks(),
   machineIndicator.startMachineStatus(appAtomRegistry),

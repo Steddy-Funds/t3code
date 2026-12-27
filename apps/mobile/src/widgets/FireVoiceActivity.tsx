@@ -1,16 +1,21 @@
-import { HStack, Image, Spacer, Text, VStack } from "@expo/ui/swift-ui";
+import { Button, HStack, Image, Spacer, Text, VStack } from "@expo/ui/swift-ui";
 import {
   accessibilityElement,
   accessibilityLabel,
   activityBackgroundTint,
+  buttonStyle,
+  controlSize,
   font,
   foregroundStyle,
   frame,
   layoutPriority,
   lineLimit,
   minimumScaleFactor,
+  monospacedDigit,
+  multilineTextAlignment,
   padding,
   resizable,
+  tint,
   widgetURL,
 } from "@expo/ui/swift-ui/modifiers";
 import {
@@ -35,6 +40,7 @@ export interface FireVoiceActivityProps {
   readonly title: string;
   readonly subtitle?: string;
   readonly durationLabel?: string;
+  readonly startedAtMs?: number;
   readonly transcriptPreview?: string;
   readonly deepLink?: string;
 }
@@ -47,6 +53,7 @@ function FireVoiceActivity(
 
   type Foreground = Parameters<typeof foregroundStyle>[0];
   type SFName = NonNullable<ComponentProps<typeof Image>["systemName"]>;
+  type TextModifiers = NonNullable<ComponentProps<typeof Text>["modifiers"]>;
 
   const primaryForeground = { type: "hierarchical", style: "primary" } as const;
   const secondaryForeground = { type: "hierarchical", style: "secondary" } as const;
@@ -93,9 +100,17 @@ function FireVoiceActivity(
     }
   };
 
+  const isRecording = props.phase === "recording";
   const durationLabel = props.durationLabel?.trim() || undefined;
   const transcriptPreview = props.transcriptPreview?.trim() || undefined;
   const subtitle = props.subtitle?.trim() || undefined;
+  const startedAtDate =
+    isRecording &&
+    typeof props.startedAtMs === "number" &&
+    Number.isFinite(props.startedAtMs) &&
+    props.startedAtMs > 0
+      ? new Date(props.startedAtMs)
+      : undefined;
 
   const compactStatus = (): string => {
     switch (props.phase) {
@@ -130,12 +145,20 @@ function FireVoiceActivity(
     : null;
   const linkModifiers = deepLink ? [widgetURL(deepLink)] : [];
 
-  const tint = phaseTint(props.phase);
+  const accentColor = phaseTint(props.phase);
+  const sendButtonTint: Foreground = environment.isLuminanceReduced
+    ? secondaryForeground
+    : monochrome
+      ? primaryForeground
+      : isLightScheme
+        ? "#0284c7"
+        : "#38bdf8";
   const symbol = phaseSymbol(props.phase);
   const statusLabel = compactStatus();
   const trailingLabel = durationLabel ?? statusLabel;
-  const showSeparateDuration = durationLabel !== undefined && durationLabel !== statusLabel;
-  const hasBottomContent = transcriptPreview !== undefined || subtitle !== undefined;
+  const showSeparateDuration =
+    startedAtDate === undefined && durationLabel !== undefined && durationLabel !== statusLabel;
+  const hasBottomContent = isRecording || transcriptPreview !== undefined || subtitle !== undefined;
   const brandLabel = "Akiva Bot";
 
   const renderGlyph = (
@@ -151,6 +174,42 @@ function FireVoiceActivity(
     </HStack>
   );
 
+  const renderStatusOrTimer = (
+    fallbackLabel: string,
+    staticModifiers: TextModifiers,
+    timerModifiers: TextModifiers,
+  ) =>
+    startedAtDate ? (
+      <Text
+        date={startedAtDate}
+        dateStyle="timer"
+        modifiers={[...timerModifiers, monospacedDigit()]}
+      />
+    ) : (
+      <Text modifiers={staticModifiers}>{fallbackLabel}</Text>
+    );
+
+  const renderRecordingActions = () => (
+    <HStack spacing={8} alignment="center">
+      <Button
+        target="cancel"
+        role="destructive"
+        // oxlint-disable-next-line t3code/no-untranslated-copy -- Live Activity extension runs without app i18n catalogs
+        label="Cancel"
+        systemImage="xmark"
+        modifiers={[buttonStyle("bordered"), controlSize("small")]}
+      />
+      <Spacer minLength={6} />
+      <Button
+        target="send"
+        // oxlint-disable-next-line t3code/no-untranslated-copy -- Live Activity extension runs without app i18n catalogs
+        label="Send"
+        systemImage="arrow.up.circle.fill"
+        modifiers={[buttonStyle("borderedProminent"), controlSize("small"), tint(sendButtonTint)]}
+      />
+    </HStack>
+  );
+
   return {
     banner: (
       <VStack
@@ -163,12 +222,13 @@ function FireVoiceActivity(
         ]}
       >
         <HStack spacing={6} alignment="center">
-          {renderGlyph(symbol, 14, tint)}
+          {renderGlyph(symbol, 14, accentColor)}
           <Text
             modifiers={[
               font({ weight: "semibold", size: 12 }),
               foregroundStyle(secondaryForeground),
               lineLimit(1),
+              ...(startedAtDate ? [layoutPriority(1)] : []),
             ]}
           >
             {brandLabel}
@@ -185,16 +245,22 @@ function FireVoiceActivity(
               {durationLabel}
             </Text>
           ) : null}
-          <Text
-            modifiers={[
+          {renderStatusOrTimer(
+            statusLabel,
+            [
               font({ weight: "semibold", size: 12 }),
-              foregroundStyle(tint),
+              foregroundStyle(accentColor),
               lineLimit(1),
               layoutPriority(1),
-            ]}
-          >
-            {statusLabel}
-          </Text>
+            ],
+            [
+              font({ weight: "semibold", size: 12 }),
+              foregroundStyle(accentColor),
+              lineLimit(1),
+              multilineTextAlignment("trailing"),
+              frame({ maxWidth: 64, alignment: "trailing" }),
+            ],
+          )}
         </HStack>
         <Text
           modifiers={[
@@ -221,32 +287,40 @@ function FireVoiceActivity(
             {subtitle}
           </Text>
         ) : null}
+        {isRecording ? renderRecordingActions() : null}
       </VStack>
     ),
     bannerSmall: (
       <VStack alignment="leading" spacing={4} modifiers={[padding({ all: 10 }), ...linkModifiers]}>
         <HStack spacing={6} alignment="center">
-          {renderGlyph(symbol, 13, tint)}
+          {renderGlyph(symbol, 13, accentColor)}
           <Text
             modifiers={[
               font({ weight: "semibold", size: 13 }),
               foregroundStyle(primaryForeground),
               lineLimit(1),
+              ...(startedAtDate ? [layoutPriority(1)] : []),
             ]}
           >
             {props.title}
           </Text>
           <Spacer minLength={6} />
-          <Text
-            modifiers={[
+          {renderStatusOrTimer(
+            statusLabel,
+            [
               font({ weight: "semibold", size: 11 }),
-              foregroundStyle(tint),
+              foregroundStyle(accentColor),
               lineLimit(1),
               layoutPriority(1),
-            ]}
-          >
-            {statusLabel}
-          </Text>
+            ],
+            [
+              font({ weight: "semibold", size: 11 }),
+              foregroundStyle(accentColor),
+              lineLimit(1),
+              multilineTextAlignment("trailing"),
+              frame({ maxWidth: 52, alignment: "trailing" }),
+            ],
+          )}
         </HStack>
         {transcriptPreview || subtitle ? (
           <Text
@@ -265,21 +339,27 @@ function FireVoiceActivity(
           ...linkModifiers,
         ]}
       >
-        {renderGlyph(symbol, 14, tint)}
+        {renderGlyph(symbol, 14, accentColor)}
       </HStack>
     ),
-    compactTrailing: (
-      <Text
-        modifiers={[
-          font({ weight: "semibold", size: 11 }),
-          foregroundStyle(tint),
-          lineLimit(1),
-          minimumScaleFactor(0.6),
-          ...linkModifiers,
-        ]}
-      >
-        {statusLabel}
-      </Text>
+    compactTrailing: renderStatusOrTimer(
+      statusLabel,
+      [
+        font({ weight: "semibold", size: 11 }),
+        foregroundStyle(accentColor),
+        lineLimit(1),
+        minimumScaleFactor(0.6),
+        ...linkModifiers,
+      ],
+      [
+        font({ weight: "semibold", size: 11 }),
+        foregroundStyle(accentColor),
+        lineLimit(1),
+        minimumScaleFactor(0.6),
+        multilineTextAlignment("trailing"),
+        frame({ maxWidth: 44, alignment: "trailing" }),
+        ...linkModifiers,
+      ],
     ),
     minimal: (
       <HStack
@@ -289,12 +369,12 @@ function FireVoiceActivity(
           ...linkModifiers,
         ]}
       >
-        {renderGlyph(symbol, 13, tint)}
+        {renderGlyph(symbol, 13, accentColor)}
       </HStack>
     ),
     expandedLeading: (
       <HStack spacing={5} alignment="center" modifiers={[padding({ leading: 4, vertical: 4 })]}>
-        {renderGlyph(symbol, 14, tint)}
+        {renderGlyph(symbol, 14, accentColor)}
         <Text
           modifiers={[
             font({ weight: "semibold", size: 12 }),
@@ -309,16 +389,23 @@ function FireVoiceActivity(
     ),
     expandedTrailing: (
       <HStack spacing={4} alignment="center" modifiers={[padding({ trailing: 4, vertical: 4 })]}>
-        <Text
-          modifiers={[
+        {renderStatusOrTimer(
+          trailingLabel,
+          [
             font({ weight: "semibold", size: 12 }),
-            foregroundStyle(tint),
+            foregroundStyle(accentColor),
             lineLimit(1),
             minimumScaleFactor(0.75),
-          ]}
-        >
-          {trailingLabel}
-        </Text>
+          ],
+          [
+            font({ weight: "semibold", size: 12 }),
+            foregroundStyle(accentColor),
+            lineLimit(1),
+            minimumScaleFactor(0.75),
+            multilineTextAlignment("trailing"),
+            frame({ maxWidth: 56, alignment: "trailing" }),
+          ],
+        )}
       </HStack>
     ),
     expandedCenter: (
@@ -336,7 +423,7 @@ function FireVoiceActivity(
     expandedBottom: hasBottomContent ? (
       <VStack
         alignment="leading"
-        spacing={3}
+        spacing={isRecording ? 6 : 3}
         modifiers={[padding({ vertical: 2, horizontal: 8 }), ...linkModifiers]}
       >
         {transcriptPreview ? (
@@ -355,6 +442,7 @@ function FireVoiceActivity(
             {subtitle}
           </Text>
         ) : null}
+        {isRecording ? renderRecordingActions() : null}
       </VStack>
     ) : null,
   };

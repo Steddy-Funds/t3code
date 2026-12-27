@@ -5,9 +5,6 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-// Compiled into the app target by plugins/withIosAppShortcuts.cjs: iOS reads App Shortcuts only
-// from the app's own metadata, which a CocoaPods static library never contributes.
-
 enum T3LaunchInbox {
   static let key = "T3PendingLaunchHref"
   static let notification = Notification.Name("T3PendingLaunchHref")
@@ -116,30 +113,6 @@ enum T3FireQueueStore {
       return nil
     }
     return Int((seconds * 1000).rounded())
-  }
-
-  static func enqueueText(_ text: String, source: String) throws -> String {
-    let fm = FileManager.default
-    let queueDir = try fireRootDirectory().appendingPathComponent("queue", isDirectory: true)
-    try fm.createDirectory(at: queueDir, withIntermediateDirectories: true)
-
-    let id = UUID().uuidString.lowercased()
-    let entry = QueuedEntry(
-      id: id,
-      commandId: "fire:\(id)",
-      threadId: UUID().uuidString.lowercased(),
-      messageId: UUID().uuidString.lowercased(),
-      firedAt: ISO8601DateFormatter().string(from: Date()),
-      source: source,
-      status: "pending",
-      text: text,
-      audioFileName: nil,
-      durationMs: nil
-    )
-    let data = try JSONEncoder().encode(entry)
-    let target = queueDir.appendingPathComponent("\(id).json")
-    try data.write(to: target, options: .atomic)
-    return id
   }
 
   static func enqueueAudio(_ file: IntentFile, source: String) async throws -> (id: String, durationMs: Int?)? {
@@ -629,31 +602,6 @@ private struct T3FireIntentFeedback {
 }
 
 @available(iOS 16.0, *)
-struct T3FireAndForgetIntent: AppIntent {
-  static let title: LocalizedStringResource = "Fire and Forget"
-  static let description = IntentDescription(
-    "Saves a message on device and sends it to your agent now or when back online."
-  )
-  static let openAppWhenRun = false
-
-  @Parameter(title: "Message", requestValueDialog: "What's on your mind?")
-  var message: String
-
-  @MainActor
-  func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
-    let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else {
-      let feedback = T3FireIntentFeedback.empty()
-      return .result(dialog: feedback.dialog, view: feedback.view)
-    }
-    let itemId = try T3FireQueueStore.enqueueText(trimmed, source: "siri")
-    let outcome = await T3FireBackgroundBridge.notifyAndWaitForDelivery(itemId: itemId)
-    let feedback = T3FireIntentFeedback.forOutcome(outcome)
-    return .result(dialog: feedback.dialog, view: feedback.view)
-  }
-}
-
-@available(iOS 16.0, *)
 struct T3SendVoiceNoteIntent: AppIntent {
   static let title: LocalizedStringResource = "Send Voice Note"
   static let description = IntentDescription(
@@ -678,7 +626,7 @@ struct T3SendVoiceNoteIntent: AppIntent {
 
 @available(iOS 16.0, *)
 struct T3VoiceNoteIntent: AppIntent {
-  static let title: LocalizedStringResource = "Voice Note"
+  static let title: LocalizedStringResource = "Fire and Forget"
   static let description = IntentDescription(
     "Records a high-quality voice note and sends it with the best model, or saves it offline."
   )
@@ -692,61 +640,19 @@ struct T3VoiceNoteIntent: AppIntent {
 }
 
 @available(iOS 16.0, *)
-struct T3AskIntent: AppIntent {
-  static let title: LocalizedStringResource = "Ask Agent"
-  static let description = IntentDescription("Opens a new task with your request filled in.")
-  static let openAppWhenRun = true
-
-  @Parameter(title: "Request", requestValueDialog: "What should the agent do?")
-  var request: String
-
-  @MainActor
-  func perform() async throws -> some IntentResult {
-    var components = URLComponents()
-    components.path = "/new"
-    components.queryItems = [URLQueryItem(name: "prompt", value: request)]
-    // URLComponents leaves "+" alone, but the app reads queries as form data, where "+" is a space.
-    components.percentEncodedQuery = components.percentEncodedQuery?
-      .replacingOccurrences(of: "+", with: "%2B")
-    T3LaunchInbox.post(components.string ?? "/new")
-    return .result()
-  }
-}
-
-@available(iOS 16.0, *)
 struct T3AppShortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
     AppShortcut(
-      intent: T3FireAndForgetIntent(),
+      intent: T3VoiceNoteIntent(),
       phrases: [
         "Fire and forget with \(.applicationName)",
         "Fire and forget in \(.applicationName)",
-        "Tell \(.applicationName)",
-        "Note to \(.applicationName)",
-        "Send a note to \(.applicationName)"
-      ],
-      shortTitle: "Fire and Forget",
-      systemImageName: "paperplane.fill"
-    )
-    AppShortcut(
-      intent: T3VoiceNoteIntent(),
-      phrases: [
         "Voice note in \(.applicationName)",
-        "Record a voice note in \(.applicationName)",
         "Record in \(.applicationName)",
         "Talk to \(.applicationName)"
       ],
-      shortTitle: "Voice Note",
+      shortTitle: "Fire and Forget",
       systemImageName: "waveform"
-    )
-    AppShortcut(
-      intent: T3AskIntent(),
-      phrases: [
-        "Ask \(.applicationName)",
-        "New task in \(.applicationName)"
-      ],
-      shortTitle: "Ask",
-      systemImageName: "text.bubble"
     )
   }
 }

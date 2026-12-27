@@ -1,6 +1,14 @@
-import { after, type LiveActivity, type LiveActivityDismissalPolicy } from "expo-widgets";
+import {
+  addUserInteractionListener,
+  after,
+  type LiveActivity,
+  type LiveActivityDismissalPolicy,
+} from "expo-widgets";
 
 import FireVoiceActivity, { type FireVoiceActivityProps } from "../../widgets/FireVoiceActivity";
+import type { FireLiveActivityAction } from "./fireLiveActivity";
+
+export type { FireLiveActivityAction };
 
 const DEFAULT_DISMISS_AFTER_SECONDS = 4;
 const MAX_DISMISS_AFTER_SECONDS = 4 * 60 * 60;
@@ -111,4 +119,24 @@ export function dismissFireLiveActivity(): void {
     }
     FireVoiceActivity.dismissEnded();
   } catch {}
+}
+
+export function addFireLiveActivityInteractionListener(
+  listener: (action: FireLiveActivityAction) => void,
+): () => void {
+  try {
+    const subscription = addUserInteractionListener((event) => {
+      if (event.source !== "FireVoiceActivity") return;
+      if (event.target === "send" || event.target === "cancel") {
+        listener(event.target);
+      }
+    });
+    return () => {
+      try {
+        subscription.remove();
+      } catch {}
+    };
+  } catch {
+    return () => {};
+  }
 }

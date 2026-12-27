@@ -7,17 +7,13 @@ import { launchInboxDestination } from "./launchInboxModel";
 /**
  * App-lifetime: opens what an App Shortcut (Action Button, Siri, Spotlight) asked for. It checks at
  * install for a cold launch, on the native event while running, and on foreground as a backstop.
- * `navigate` must queue until navigation is ready.
  */
-export function installLaunchInbox(navigate: (href: string) => void): () => void {
+export function installLaunchInbox(): () => void {
   const drain = () => {
     const destination = launchInboxDestination(consumeLaunchHref());
-    if (destination === null) return;
-    if (destination.kind === "fire-voice") {
+    if (destination?.kind === "fire-voice") {
       openFireVoiceRecorder();
-      return;
     }
-    navigate(destination.href);
   };
   drain();
   const removeListener = addLaunchHrefListener(drain);

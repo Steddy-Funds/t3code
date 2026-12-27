@@ -527,7 +527,8 @@ const make = Effect.gen(function* () {
     }
     const isBack = standing.state === "open" && backSince(record.stored, record.standing) !== null;
     const isQueued =
-      next.queuedAt !== null &&
+      change.queuedAt !== undefined &&
+      change.queuedAt !== null &&
       (next.queuedAt !== record.queuedAt ||
         (standing.state === "open" &&
           (record.standing.state === "closed" || record.standing.state === "held")));

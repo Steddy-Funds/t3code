@@ -227,6 +227,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | A microphone in every question of a mail or bundle that takes a typed answer; leaving while recording keeps the words in that question's draft (builds on #453)                                  | #456                                                             | 1b34238 |
 | Fire and forget, first part: contracts and the shared presentation of a fired message; not switched on until the server part lands                                                               | #457                                                             | ab7e168 |
 | Mobile Settings menu includes a permanent Usage row (opening to Limits by default) in both React Native and Nitro clients, with search keywords and overflow deduplication                       | #458                                                             | 0647000 |
+| Quick action chips above the chat, mail and mail-bundle composers scroll freely at full size and opacity without snapping or edge fade, keeping native scroll arrows (builds on #454, #326)      | #461                                                             | 63f79ad |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

@@ -413,8 +413,11 @@ export const make = Effect.gen(function* () {
     const completedRunId = threadId === undefined ? undefined : completedRunIds.get(threadId);
     if (threadId !== undefined) completedRunIds.delete(threadId);
     const settlesWithoutTimer = (thread: ProjectionStore.ProjectionSettlementCandidate) =>
-      settlesAsChild(thread) ||
-      (thread.latestRunQuiet === true && thread.latestRunId === completedRunId);
+      thread.fired
+        ? thread.status === "completed" &&
+          thread.fired.deliveries.some((delivery) => delivery.state === "sent")
+        : settlesAsChild(thread) ||
+          (thread.latestRunQuiet === true && thread.latestRunId === completedRunId);
     // A thread that is not a candidate now (still running) must not keep a merged PR's quiet entry.
     if (mergedPullRequest !== null) yield* pauseQuietReads();
     const settings = yield* settingsService.getSettings;
@@ -429,7 +432,7 @@ export const make = Effect.gen(function* () {
     // Merge events resweep all candidates because unlinked threads settle through branch lookup.
     const candidates = threads.filter(
       (thread) =>
-        (automaticSettlementEnabled || settlesWithoutTimer(thread)) &&
+        ((automaticSettlementEnabled && !thread.fired) || settlesWithoutTimer(thread)) &&
         isAutoSettlementCandidate(thread, nowMs),
     );
 
@@ -1061,7 +1064,9 @@ export const make = Effect.gen(function* () {
       case "thread.deleted":
         return retryHeldSettleScripts.pipe(Effect.andThen(enqueueFullSweep()));
       case "thread.metadata-updated":
-        return retryHeldSettleScripts;
+        return event.payload.fired
+          ? retryHeldSettleScripts.pipe(Effect.andThen(enqueueThread(event.threadId)))
+          : retryHeldSettleScripts;
       case "thread.demoted":
       case "thread.pull-request-link-updated":
       case "thread.pull-request-synced":

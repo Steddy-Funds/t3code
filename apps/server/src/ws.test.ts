@@ -1405,8 +1405,9 @@ it.live.each(["events", "changes", "live", "live-compact-deltas"] as const)(
             })),
           listActiveShellIndex: () =>
             Effect.sync(() =>
-              rows().map((row) => ({
+              rows().map(({ fired, ...row }) => ({
                 ...row,
+                ...(fired && { fired: true as const }),
                 mayBeLive: row.activityRunStatus !== null,
                 hasRemoteTasks: false,
               })),

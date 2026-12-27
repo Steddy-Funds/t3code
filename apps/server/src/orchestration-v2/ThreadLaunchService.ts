@@ -28,6 +28,7 @@ import {
   type ProviderDriverKind,
   type ProviderInteractionMode,
   type ThreadBudget,
+  type ThreadFired,
   type ThreadGroup,
   type ThreadToolOverrides,
   ProjectId,
@@ -183,6 +184,7 @@ export interface ThreadLaunchInput {
   readonly delegatedFrom?: OrchestrationV2DelegatedFrom;
   /** The workflow run this thread is an agent step of. */
   readonly workflowRun?: OrchestrationV2WorkflowOrigin;
+  readonly fired?: ThreadFired;
   readonly budget?: ThreadBudget;
   readonly gatewayKey?: ThreadGatewayKey | undefined;
 }
@@ -1929,6 +1931,7 @@ const make = Effect.gen(function* () {
               ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
               ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
               ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
+              ...(input.fired && { fired: input.fired }),
               ...(input.budget === undefined ? {} : { budget: input.budget }),
               ...(input.gatewayKey && { gatewayKey: input.gatewayKey }),
               createdBy: input.createdBy,

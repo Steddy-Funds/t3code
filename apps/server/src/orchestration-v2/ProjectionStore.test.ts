@@ -667,37 +667,89 @@ it.effect("routes full projection reads to readers and retains uncommitted write
   ),
 );
 
-it.effect("upgrades the old shell index and search triggers once when the store opens", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const openStore = Effect.provide(
-      ProjectionStore.ProjectionStoreV2,
-      ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
-    );
-    const definitions = sql<{ readonly name: string; readonly sql: string }>`
+it.effect(
+  "upgrades the shell indexes and search triggers once on a database with existing threads",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const openStore = Effect.provide(
+        ProjectionStore.ProjectionStoreV2,
+        ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+      );
+      const definitions = sql<{ readonly name: string; readonly sql: string }>`
       SELECT name, sql FROM sqlite_master WHERE name IN (
         'orchestration_v2_projection_threads_active_shell_idx',
+        'orchestration_v2_projection_threads_project_settled_idx',
         'orchestration_v2_message_search_thread_include',
         'orchestration_v2_message_search_thread_exclude'
       ) ORDER BY name
     `;
-    const before = yield* definitions;
-    assert.isFalse(
-      before.find((row) => row.name.endsWith("active_shell_idx"))!.sql.includes("$.promotedAt"),
-    );
-    if (before.some((row) => row.name.endsWith("thread_include"))) {
-      yield* sql`DROP TRIGGER orchestration_v2_message_search_thread_include`;
-      yield* sql`CREATE TRIGGER orchestration_v2_message_search_thread_include
+      const before = yield* definitions;
+      assert.isFalse(
+        before.find((row) => row.name.endsWith("active_shell_idx"))!.sql.includes("$.promotedAt"),
+      );
+      if (before.some((row) => row.name.endsWith("thread_include"))) {
+        yield* sql`DROP TRIGGER orchestration_v2_message_search_thread_include`;
+        yield* sql`CREATE TRIGGER orchestration_v2_message_search_thread_include
         AFTER UPDATE ON orchestration_v2_projection_threads WHEN 0 BEGIN SELECT 1; END`;
-    }
-    yield* openStore;
-    const upgraded = yield* definitions;
-    assert.equal(upgraded.length, before.length);
-    for (const row of upgraded) assert.include(row.sql, "$.promotedAt");
-    const version = yield* sql`PRAGMA schema_version`;
-    yield* openStore;
-    assert.deepEqual(yield* sql`PRAGMA schema_version`, version);
-  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+      }
+      const id = ThreadId.make("older-thread");
+      const at = "2026-01-01T00:00:00.000Z";
+      const existing = {
+        id,
+        title: "Earlier work",
+        projectId: "project:old",
+        createdBy: "user",
+        creationSource: "web",
+        providerInstanceId,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        activeProviderThreadId: null,
+        lineage: { rootThreadId: id, parentThreadId: null, relationshipToParent: null },
+        forkedFrom: null,
+        createdAt: at,
+        updatedAt: at,
+        archivedAt: null,
+        settledOverride: "settled",
+        settledAt: at,
+        lastVisitedAt: null,
+        deletedAt: null,
+      };
+      yield* sql`
+      INSERT INTO orchestration_v2_projection_threads (
+        thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+        created_at, updated_at, archived_at, deleted_at, payload_json
+      ) VALUES (
+        ${id}, ${existing.projectId}, ${existing.title}, 'codex', 'full-access', 'default',
+        ${at}, ${at}, NULL, NULL, ${JSON.stringify(existing)}
+      )
+    `;
+      const opened = yield* openStore;
+      const row = yield* opened.getThread(id);
+      assert.equal(row.title, existing.title);
+      assert.isUndefined(row.fired);
+      const beforeCut = { settledAt: "2026-01-02T00:00:00.000Z" };
+      assert.deepEqual(
+        (yield* opened.listOlderSettledThreads({ before: beforeCut, limit: 10 })).threadIds,
+        [id],
+      );
+      assert.isEmpty(
+        (yield* opened.listOlderSettledThreads({ before: beforeCut, limit: 10, fired: true }))
+          .threadIds,
+      );
+      const upgraded = yield* definitions;
+      assert.equal(upgraded.length, before.length);
+      for (const index of upgraded) {
+        assert.include(index.sql, "$.promotedAt");
+        if (index.name.endsWith("_idx")) assert.include(index.sql, "$.fired.messageId");
+      }
+      const version = yield* sql`PRAGMA schema_version`;
+      yield* openStore;
+      assert.deepEqual(yield* sql`PRAGMA schema_version`, version);
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 it.effect("a turn without token counts says whether its agent did anything", () =>
@@ -3860,6 +3912,7 @@ it.effect("SQL list older settled threads below a cursor", () =>
       readonly settledDay: number | null;
       readonly project?: string;
       readonly subagent?: boolean;
+      readonly fired?: boolean;
       readonly promoted?: boolean;
       readonly delegatedFrom?: OrchestrationV2DelegatedFrom;
       readonly archived?: boolean;
@@ -3888,6 +3941,13 @@ it.effect("SQL list older settled threads below a cursor", () =>
             relationshipToParent: input.subagent === true ? "subagent" : null,
             rootThreadId: input.subagent === true ? id("b") : id(input.name),
           },
+          ...(input.fired && {
+            fired: {
+              messageId: MessageId.make("fired-message"),
+              firedAt: DateTime.formatIso(now),
+              deliveries: [],
+            },
+          }),
           delegatedFrom: input.delegatedFrom,
           forkedFrom: null,
           createdAt: now,
@@ -3917,6 +3977,8 @@ it.effect("SQL list older settled threads below a cursor", () =>
       delegatedFrom: { environmentId: EnvironmentId.make("remote"), threadId: id("b"), title: "b" },
     });
     yield* createThread({ name: "archived", settledDay: 1, archived: true });
+    yield* createThread({ name: "fire", settledDay: 6, fired: true });
+    yield* createThread({ name: "older-fire", settledDay: 2, project: "project:b", fired: true });
 
     const list = (
       before: { readonly settledAt: string; readonly threadId?: ThreadId },
@@ -3924,6 +3986,21 @@ it.effect("SQL list older settled threads below a cursor", () =>
       projectIds?: ReadonlyArray<ProjectId>,
     ) => store.listOlderSettledThreads({ before, projectIds, limit });
     const before = { settledAt: DateTime.formatIso(at(10)) };
+    const firedPage = yield* store.listOlderSettledThreads({ before, fired: true, limit: 1 });
+    assert.deepEqual(firedPage.threadIds, [id("fire")]);
+    const nextFired = yield* store.listOlderSettledThreads({
+      before: { settledAt: DateTime.formatIso(at(6)), threadId: id("fire") },
+      fired: true,
+      limit: 10,
+    });
+    assert.deepEqual(nextFired.threadIds, [id("older-fire")]);
+    const firedCount = yield* store.listOlderSettledThreads({
+      before,
+      fired: true,
+      limit: 0,
+      projectIds: [ProjectId.make("project:b")],
+    });
+    assert.deepEqual(firedCount.counts, [{ projectId: ProjectId.make("project:b"), count: 1 }]);
     const traced = traceSqlStatements();
     const first = yield* list(before, 2).pipe(Effect.withTracer(traced.tracer));
     assert.deepEqual(first, { threadIds: [id("a"), id("b")], counts: [] });

@@ -124,6 +124,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
           threadAutoSettlementScope: true,
           linkIdentitySync: true,
           signedMessages: true,
+          fire: true,
         });
       }
     }),

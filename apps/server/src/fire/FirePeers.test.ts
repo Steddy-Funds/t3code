@@ -1,0 +1,337 @@
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { expect, it } from "@effect/vitest";
+import { FireDeliveryId, FireReceiveResult, ThreadId } from "@t3tools/contracts";
+import { sha256Hex, signedBlock } from "@t3tools/shared/signedText";
+import * as Context from "effect/Context";
+import * as Fiber from "effect/Fiber";
+import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
+import * as TestClock from "effect/testing/TestClock";
+import * as Schema from "effect/Schema";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
+import { IdentityRoster } from "../identity/IdentityRoster.ts";
+import * as Signing from "../identity/signing.testkit.ts";
+import { SignatureCheck } from "../identity/SignatureCheck.ts";
+import * as McpHttpServer from "../mcp/McpHttpServer.ts";
+import * as FireHandlers from "../mcp/toolkits/fire/handlers.ts";
+import { FireToolkit } from "../mcp/toolkits/fire/tools.ts";
+import { renderMessageBlock } from "../identity/QuoteResolver.ts";
+import { PeerMcpClient } from "../peer/PeerMcpClient.ts";
+import { ServerActivation } from "../serverActivation.ts";
+import * as DeliveryOutbox from "./DeliveryOutbox.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
+import { descriptorOf, linkTo, servePeer } from "../peer/PeerLinks.testkit.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
+import * as Fire from "./Fire.ts";
+import {
+  here,
+  model,
+  baseLayer,
+  testLayer,
+  fireInput,
+  startTarget,
+  readDelivery,
+  decodeQuoteRecord,
+  awaitDelivery,
+} from "./Fire.testkit.ts";
+
+const office = descriptorOf("env-remote", "Other machine", { signedMessages: true, fire: true });
+
+const otherMachine = Effect.fn("test.otherMachine")(function* (descriptor = office) {
+  const runtime = yield* Layer.build(Layer.fresh(testLayer(false, descriptor)));
+  const services = Layer.succeedContext(runtime);
+  const tools = descriptor.capabilities.fire
+    ? McpHttpServer.toolkitRegistration(FireToolkit, FireHandlers.layer).pipe(
+        Layer.provide(services),
+      )
+    : Layer.merge(
+        McpHttpServer.layerOrchestratorToolkit,
+        McpHttpServer.layerProjectRegistration,
+      ).pipe(Layer.provide(services));
+  const peer = yield* servePeer(descriptor, tools).pipe(Effect.provide(runtime));
+  yield* peer.settings.updateSettings({ defaultModelSelection: model });
+  const links = yield* PeerLinks.PeerLinks;
+  yield* linkTo(links, peer, "full-access");
+  return {
+    peer,
+    runtime,
+    threads: Context.get(runtime, ThreadManagementService),
+    roster: Context.get(runtime, IdentityRoster),
+    verify: Context.get(runtime, SignatureCheck),
+  };
+});
+
+it.effect.each([true, false])(
+  "a linked server delivers once and retires its own launch, signed = %s",
+  (signed) =>
+    Signing.clock(13).pipe(
+      Effect.andThen(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const remote = yield* otherMachine();
+            const person = yield* Signing.key("sender");
+            yield* (yield* IdentityRoster).pinFirst(person);
+            yield* remote.roster.pinFirst(person);
+            const fire = yield* Fire.Fire;
+            const input = fireInput("linked", Signing.text);
+            const signature = yield* Signing.signed(person, {
+              to: { environmentId: here, threadId: input.threadId },
+              id: input.messageId,
+            });
+            yield* fire.send({ ...input, ...(signed && { signature }) });
+            const request = {
+              to: { environmentId: office.environmentId, title: "Export change" },
+              focus: "this change",
+            };
+            const first = yield* fire.deliver(input.threadId, request);
+            expect(first.state).toBe("sent");
+            expect(yield* fire.deliver(input.threadId, request)).toEqual(first);
+            const delivery = yield* readDelivery(input.threadId);
+            const original = yield* remote.threads.getThreadProjection(delivery.to.threadId);
+            expect(original.messages).toHaveLength(1);
+            expect(original.messages[0]?.createdBy).toBe("agent");
+            const record = decodeQuoteRecord(original.messages[0]!.context!.records[0]);
+            expect(record.quote).toMatchObject({
+              text: input.text,
+              focus: request.focus,
+              sentAt: input.firedAt,
+            });
+            if (signed) {
+              expect(record.fired?.deliveryId).toBe(delivery.id);
+              const { quote } = record;
+              if (!quote || quote.found === "not_found" || !quote.signature)
+                return yield* Effect.die("missing signature");
+              expect(
+                (yield* remote.verify.check(quote.signature, quote.text, {
+                  expectedTo: signature.statement.to,
+                  expectedMessageId: input.messageId,
+                })).verdict.is,
+              ).toBe("valid");
+            } else {
+              expect(record.fired).toBeUndefined();
+            }
+            const sender = { environmentId: here, threadId: input.threadId, title: "Sender" };
+            const client = yield* PeerMcpClient;
+            const call = (args: Record<string, unknown>) =>
+              client.call({
+                tool: "t3_fire_receive",
+                environmentId: office.environmentId,
+                sender,
+                limits: { runtimeMode: "full-access", interactionMode: "default" },
+                arguments: args,
+                success: FireReceiveResult,
+              });
+            const originalMessage = (yield* (yield* ThreadManagementService).getThreadProjection(
+              input.threadId,
+            )).messages[0]!;
+            const payload = signed
+              ? { carried: (yield* renderMessageBlock(originalMessage, "sig")).block }
+              : {
+                  unsigned: {
+                    source: { ...sender, messageId: input.messageId },
+                    text: input.text,
+                    sentAt: input.firedAt,
+                    author: { createdBy: "user" },
+                    focus: request.focus,
+                  },
+                };
+            const repeated = {
+              ...payload,
+              deliveryId: delivery.id,
+              fired: { by: sender, deliveryId: delivery.id },
+              to: { title: request.to.title },
+              focus: request.focus,
+              chips: [],
+              pictures: [],
+            };
+            if (signed) {
+              expect(yield* call(repeated)).toMatchObject({
+                threadId: delivery.to.threadId,
+                messageId: delivery.to.messageId,
+              });
+              const id = FireDeliveryId.make("alternate");
+              yield* Effect.flip(call({ ...repeated, deliveryId: id }));
+              const altered = {
+                ...repeated,
+                deliveryId: id,
+                fired: { by: sender, deliveryId: id },
+              };
+              yield* Effect.flip(call({ ...altered, focus: "invented" }));
+              yield* Effect.flip(
+                call({
+                  ...altered,
+                  fired: { ...altered.fired, by: { ...sender, threadId: ThreadId.make("other") } },
+                }),
+              );
+              const alteredDelivery = yield* call({
+                ...altered,
+                carried: payload.carried!.replace("Please", "please"),
+              });
+              const alteredMessage = (yield* remote.threads.getThreadProjection(
+                alteredDelivery.threadId,
+              )).messages[0]!;
+              const alteredRecord = decodeQuoteRecord(alteredMessage.context!.records[0]);
+              expect(alteredRecord.quote).toMatchObject({
+                found: "not_found",
+                text: input.text.replace("Please", "please"),
+              });
+              expect(alteredRecord.fired).toBeUndefined();
+              const withFile = yield* Signing.signed(person, {
+                ...signature.statement,
+                files: [{ name: "image.png", sha256: sha256Hex("image") }],
+              });
+              const textOnlyId = FireDeliveryId.make("no-pictures");
+              const textOnly = yield* call({
+                ...repeated,
+                deliveryId: textOnlyId,
+                fired: { by: sender, deliveryId: textOnlyId },
+                carried: signedBlock.render({ ...withFile, text: input.text }, "sig"),
+              });
+              const delivered = yield* remote.threads.getThreadProjection(textOnly.threadId);
+              expect(delivered.messages[0]?.context?.records[0]).toMatchObject({
+                fired: { deliveryId: textOnlyId },
+                quote: { text: input.text, signature: { verdict: { is: "valid" } } },
+              });
+            }
+            expect(
+              (yield* remote.threads.getThreadProjection(delivery.to.threadId)).messages,
+            ).toHaveLength(1);
+            const chosen = yield* startTarget(input.threadId);
+            yield* Effect.flip(
+              client.call({
+                tool: "t3_fire_retire",
+                environmentId: office.environmentId,
+                sender,
+                limits: { runtimeMode: "full-access", interactionMode: "default" },
+                arguments: {
+                  threadId: delivery.to.threadId,
+                  deliveryId: FireDeliveryId.make("different"),
+                  movedTo: sender,
+                },
+                success: Schema.Struct({ leftRunning: Schema.Boolean }),
+              }),
+            );
+            expect(
+              (yield* remote.threads.getThreadProjection(delivery.to.threadId)).thread.settledAt,
+            ).toBeNull();
+            yield* fire.move({
+              firedThreadId: input.threadId,
+              deliveryId: delivery.id,
+              to: { environmentId: here, threadId: chosen },
+            });
+            const after = yield* remote.threads.getThreadProjection(delivery.to.threadId);
+            expect(after.thread.settledAt).not.toBeNull();
+            expect((yield* readDelivery(input.threadId)).leftRunning).not.toBe(true);
+          }),
+        ).pipe(Effect.provide(Layer.merge(testLayer(), NodeHttpServer.layerTest))),
+      ),
+    ),
+);
+
+it.effect.each([true, false])(
+  "restarts with a sleeping destination and delivers only to the same link, unlinked = %s",
+  (unlink) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const remote = yield* otherMachine();
+        const seed = fireInput("seed");
+        const threadId = yield* Effect.gen(function* () {
+          yield* (yield* Fire.Fire).send(seed);
+          return yield* startTarget(seed.threadId);
+        }).pipe(Effect.provide(remote.runtime));
+        const input = fireInput();
+        const request = { to: { environmentId: office.environmentId, threadId } };
+        const outbox = yield* DeliveryOutbox.make;
+        yield* Effect.gen(function* () {
+          const fire = yield* Fire.Fire;
+          yield* fire.send(input);
+          yield* Ref.set(remote.peer.asleep, true);
+          const sleeping = yield* fire.deliver(input.threadId, request).pipe(Effect.forkScoped);
+          yield* Queue.take(remote.peer.unanswered);
+          yield* TestClock.adjust("3 seconds");
+          expect((yield* Fiber.join(sleeping)).state).toBe("held");
+          const held = yield* readDelivery(input.threadId);
+          expect(held.state).toBe("held");
+          expect(yield* outbox.waiting).toEqual([held.id]);
+          expect(JSON.stringify(yield* outbox.get(held.id))).not.toContain("check the export");
+        }).pipe(
+          Effect.provide(
+            Fire.layer.pipe(
+              Layer.provide(Layer.succeed(ServerActivation, Effect.never)),
+              Layer.fresh,
+            ),
+          ),
+        );
+        yield* Ref.set(remote.peer.asleep, false);
+        if (unlink) yield* (yield* PeerLinks.PeerLinks).unlink(office.environmentId);
+        yield* Effect.gen(function* () {
+          const service = yield* Fire.Fire;
+          yield* awaitDelivery(input.threadId, unlink ? "failed" : "sent");
+          if (unlink) yield* Effect.flip(service.deliver(input.threadId, request));
+          else expect((yield* service.deliver(input.threadId, request)).state).toBe("sent");
+          expect(yield* outbox.waiting).toEqual([]);
+          const target = yield* remote.threads.getThreadProjection(threadId);
+          expect(target.messages).toHaveLength(unlink ? 0 : 1);
+          if (!unlink) {
+            const received = decodeQuoteRecord(target.messages[0]!.context!.records[0]);
+            expect(received.quote?.text).toBe(input.text);
+            expect(received.fired).toBeUndefined();
+          }
+        }).pipe(Effect.provide(Layer.fresh(Fire.layer)));
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.merge(
+          NodeHttpServer.layerTest,
+          DocumentText.layer.pipe(
+            Layer.provideMerge(baseLayer()),
+            Layer.provide(Layer.succeed(PeerLinks.LoopbackHost, (host) => host === "localhost")),
+          ),
+        ),
+      ),
+    ),
+);
+
+it.effect.each([true, false])(
+  "delivers to a pre-fire machine without claiming the user's bubble, supports quotes = %s",
+  (signedMessages) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const remote = yield* otherMachine(
+          descriptorOf("env-remote", "Legacy", { signedMessages }),
+        );
+        const fire = yield* Fire.Fire;
+        const input = fireInput("legacy", "Review this import.");
+        yield* fire.send(input);
+        const request = { to: { environmentId: office.environmentId, title: "Import review" } };
+        const sent = yield* fire.deliver(input.threadId, request);
+        expect(sent.state).toBe("sent");
+        const first = yield* readDelivery(input.threadId);
+        const to = { environmentId: office.environmentId, threadId: first.to.threadId };
+        const extra = fireInput("follow-up", "Also check these rows.");
+        yield* fire.send(extra);
+        expect((yield* fire.deliver(extra.threadId, { to })).state).toBe("sent");
+        const original = yield* remote.threads.getThreadProjection(first.to.threadId);
+        expect(original.messages).toHaveLength(2);
+        for (const [index, message] of original.messages.entries()) {
+          const wanted = index ? extra.text : input.text;
+          expect(message.createdBy).toBe("agent");
+          if (signedMessages) {
+            const record = decodeQuoteRecord(message.context!.records[0]);
+            expect(record.quote?.text).toBe(wanted);
+            expect(record.fired).toBeUndefined();
+          } else expect(message.text).toContain(wanted);
+        }
+        const chosen = yield* startTarget(input.threadId);
+        yield* fire.move({
+          firedThreadId: input.threadId,
+          deliveryId: first.id,
+          to: { environmentId: here, threadId: chosen },
+        });
+        expect((yield* readDelivery(input.threadId)).leftRunning).toBe(true);
+        expect((yield* remote.threads.getThreadShell(first.to.threadId))?.settledAt).toBeNull();
+      }),
+    ).pipe(Effect.provide(Layer.merge(testLayer(), NodeHttpServer.layerTest))),
+);

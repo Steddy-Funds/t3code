@@ -598,6 +598,7 @@ export const OrchestratorMcpThreadListItem = Schema.Struct({
   snoozedUntil: Schema.NullOr(IsoDateTime),
   /** Present only on backgrounded threads. */
   backgrounded: Schema.optional(Schema.Literal(true)),
+  fired: Schema.optional(Schema.Literal(true)),
   /** Present only while load management has the thread paused. */
   loadPaused: Schema.optional(Schema.Literal(true)),
   budgetStop: OrchestratorMcpBudgetStop,
@@ -708,6 +709,7 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   snoozedUntil: Schema.NullOr(IsoDateTime),
   /** Present only on backgrounded threads. */
   backgrounded: Schema.optional(Schema.Literal(true)),
+  fired: Schema.optional(Schema.Literal(true)),
   /** Present only while load management has the thread paused. */
   loadPaused: Schema.optional(Schema.Literal(true)),
   budgetStop: OrchestratorMcpBudgetStop,

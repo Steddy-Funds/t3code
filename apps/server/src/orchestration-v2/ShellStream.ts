@@ -210,7 +210,10 @@ function buildActiveShellSnapshot(input: {
 type ShellTrimRow = Pick<
   OrchestrationV2ThreadShell,
   "id" | "projectId" | "lineage" | "delegatedFrom" | "promotedAt" | "settledOverride" | "settledAt"
-> & { readonly hasRemoteTasks?: boolean };
+> & {
+  readonly hasRemoteTasks?: boolean;
+  readonly fired?: true | OrchestrationV2ThreadShell["fired"];
+};
 
 /**
  * What a subscriber's trims read across every active row. Computed from full shells or from the
@@ -254,6 +257,7 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
   const nestedSubagentAncestorIds = new Set<string>();
   for (const row of rows) {
     if (
+      !row.fired &&
       olderSettledBeforeMs !== undefined &&
       isOlderSettledThreadShell(row, olderSettledBeforeMs)
     ) {

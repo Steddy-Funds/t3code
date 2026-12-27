@@ -7,6 +7,7 @@ import type {
 } from "@t3tools/contracts";
 import {
   OrchestrationV2ShellStreamItem as ShellStreamItemSchema,
+  MessageId,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
@@ -388,6 +389,13 @@ describe("omitOlderSettledShells", () => {
       ...newest,
       sideChat,
       row("old", 30),
+      row("older-fire", 31, {
+        fired: {
+          messageId: MessageId.make("fired-message"),
+          firedAt: DateTime.formatIso(now),
+          deliveries: [],
+        },
+      }),
       row("b-old", 40),
       row("unsettled", null),
     ]);
@@ -502,8 +510,9 @@ describe("omitOlderSettledShells", () => {
         const { snapshot } = yield* loadSubscriberShellSnapshot({
           sql,
           listShellIndex: Effect.succeed(
-            all.map((thread) => ({
+            all.map(({ fired, ...thread }) => ({
               ...thread,
+              ...(fired && { fired: true as const }),
               pinnedAt: null,
               snoozedUntil: null,
               mayBeLive: false,

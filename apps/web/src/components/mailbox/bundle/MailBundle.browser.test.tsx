@@ -6635,4 +6635,44 @@ describe("mailbox bundles", () => {
       expect(env.voiceTranscribeAudio()).toEqual([[Math.fround(0.1), Math.fround(0.2)]]);
     }
   });
+
+  it("keeps a failed recording for Retry with Copy when an option is picked by number key", async () => {
+    const started = startWithTwoQuestions(73);
+    using env = started.env;
+    using _microphone = stubMicrophone();
+    const copied: Array<string> = [];
+    using _clipboard = vi.spyOn(navigator.clipboard, "writeText").mockImplementation(async (t) => {
+      copied.push(t);
+    });
+    await using opened = await openBundleScreen(started.path);
+    const { screen } = opened;
+    const { first, recordFirst, failFirst } = twoSpokenQuestions(env, opened);
+    const yesOption = screen
+      .getByRole("group", { name: "When do we ship?" })
+      .getByRole("button", { name: "Yes", exact: true });
+
+    await recordFirst();
+    await failFirst();
+
+    (yesOption.element() as HTMLButtonElement).focus();
+    await userEvent.keyboard("1");
+
+    await expect.element(yesOption).toHaveAttribute("aria-pressed", "true");
+    await expect
+      .element(screen.getByText("Option kept. Retry to get your words, or dismiss to discard."))
+      .toBeVisible();
+
+    const retryWords = speak(env);
+    await screen.getByRole("button", { name: "Retry transcription" }).click();
+    retryWords("Spoken before pressing 1");
+
+    await expect
+      .element(page.getByText("You picked an option, so these words weren't used"))
+      .toBeVisible();
+    await expect.element(page.getByText("Spoken before pressing 1")).toBeVisible();
+    await expect.element(yesOption).toHaveAttribute("aria-pressed", "true");
+    await expect.element(first).toHaveValue("");
+    await page.getByRole("button", { name: "Copy", exact: true }).click();
+    await vi.waitFor(() => expect(copied).toEqual(["Spoken before pressing 1"]));
+  });
 });

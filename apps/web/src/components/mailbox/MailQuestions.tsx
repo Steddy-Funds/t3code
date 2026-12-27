@@ -522,13 +522,17 @@ function OpenQuestion({
   const sendPending = useMailVoice()?.sendPending === true;
   const choiceDisabled = disabled || sendPending;
   const choices = choicesOf(question, answer, gt`None of these`);
+  const choose = (choice: Choice) => {
+    setSpokenWordsAside(asked);
+    setAnswer(choice.toggled());
+  };
   const pickByDigit = (event: globalThis.KeyboardEvent) => {
     const digit = digitPressed(event);
     const choice = digit === null ? undefined : choices[digit - 1];
     const isDictating = hasActiveVoiceInput(mailAnswerVoiceOwnerKey(asked));
     if (choiceDisabled || choice === undefined || isDictating || isPopupOpen()) return;
     event.preventDefault();
-    setAnswer(choice.toggled());
+    choose(choice);
   };
   const picksFromComposer = useIsMailComposerFocused() && isOnlyOne;
   const pickAnywhere = useStableCallback((event: globalThis.KeyboardEvent) => {
@@ -550,65 +554,65 @@ function OpenQuestion({
           className="-mx-2 mt-1.5"
           onKeyDown={({ nativeEvent }) => pickByDigit(nativeEvent)}
         >
-          {choices.map(({ key, label, description, preview, isChosen, toggled }, index) => (
-            <div key={key}>
-              <button
-                type="button"
-                aria-pressed={isChosen}
-                disabled={choiceDisabled}
-                onClick={() => {
-                  setSpokenWordsAside(asked);
-                  setAnswer(toggled());
-                }}
-                className={cn(
-                  "flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-start outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25 enabled:cursor-pointer enabled:hover:bg-muted/30 disabled:opacity-50",
-                  isChosen ? "text-foreground" : "text-foreground/70",
-                )}
-              >
-                <span className="flex h-5 shrink-0 items-center">
-                  {question.multiSelect === true ? (
-                    <CheckboxMark checked={isChosen} variant="contrast" />
-                  ) : (
-                    <OptionRadio checked={isChosen} />
+          {choices.map((choice, index) => {
+            const { key, label, description, preview, isChosen } = choice;
+            return (
+              <div key={key}>
+                <button
+                  type="button"
+                  aria-pressed={isChosen}
+                  disabled={choiceDisabled}
+                  onClick={() => choose(choice)}
+                  className={cn(
+                    "flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-start outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25 enabled:cursor-pointer enabled:hover:bg-muted/30 disabled:opacity-50",
+                    isChosen ? "text-foreground" : "text-foreground/70",
                   )}
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-sm font-medium wrap-anywhere" dir={textDirection(label)}>
-                    {label}
-                  </span>
-                  {description === undefined ? null : (
-                    <span
-                      className="text-2xs text-secondary-label wrap-anywhere"
-                      dir={textDirection(description)}
-                    >
-                      {description}
-                    </span>
-                  )}
-                </span>
-                {index < 9 && !choiceDisabled ? (
-                  <span
-                    className={cn(
-                      "flex h-5 min-w-6 shrink-0 items-center justify-end pointer-coarse:hidden",
-                      !isOnlyOne && "invisible group-focus-within/mail-question:visible",
+                >
+                  <span className="flex h-5 shrink-0 items-center">
+                    {question.multiSelect === true ? (
+                      <CheckboxMark checked={isChosen} variant="contrast" />
+                    ) : (
+                      <OptionRadio checked={isChosen} />
                     )}
-                  >
-                    <Kbd aria-hidden>
-                      {`${picksFromComposer ? answerBoxShortcutPrefix() : ""}${index + 1}`}
-                    </Kbd>
                   </span>
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="text-sm font-medium wrap-anywhere" dir={textDirection(label)}>
+                      {label}
+                    </span>
+                    {description === undefined ? null : (
+                      <span
+                        className="text-2xs text-secondary-label wrap-anywhere"
+                        dir={textDirection(description)}
+                      >
+                        {description}
+                      </span>
+                    )}
+                  </span>
+                  {index < 9 && !choiceDisabled ? (
+                    <span
+                      className={cn(
+                        "flex h-5 min-w-6 shrink-0 items-center justify-end pointer-coarse:hidden",
+                        !isOnlyOne && "invisible group-focus-within/mail-question:visible",
+                      )}
+                    >
+                      <Kbd aria-hidden>
+                        {`${picksFromComposer ? answerBoxShortcutPrefix() : ""}${index + 1}`}
+                      </Kbd>
+                    </span>
+                  ) : null}
+                </button>
+                {preview ? (
+                  <ChatMarkdown
+                    text={preview}
+                    cwd={undefined}
+                    environmentId={environmentId}
+                    lineBreaks
+                    className="ps-8.5 pe-2 pb-1.5 text-xs text-foreground/70"
+                  />
                 ) : null}
-              </button>
-              {preview ? (
-                <ChatMarkdown
-                  text={preview}
-                  cwd={undefined}
-                  environmentId={environmentId}
-                  lineBreaks
-                  className="ps-8.5 pe-2 pb-1.5 text-xs text-foreground/70"
-                />
-              ) : null}
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </div>
       ) : null}
       {picksTooFew(question, answer) ? (

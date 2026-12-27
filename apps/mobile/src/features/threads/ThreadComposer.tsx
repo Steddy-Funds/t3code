@@ -726,6 +726,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   );
   const signing = useComposerSigning(props.environmentId, props.selectedThread.projectId);
   const signingBlock = signing.status === "blocked" ? messages(signing.reason) : null;
+  const signingAlert =
+    signing.status === "blocked" && signing.showAlert !== false ? signingBlock : null;
   const openIdentity = () => {
     Keyboard.dismiss();
     const show = () => navigation.dispatch(StackActions.push("SettingsIdentity"));
@@ -1244,10 +1246,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               </Text>
             </View>
           ) : null}
-          {signingBlock !== null || signing.status === "untrusted" ? (
+          {signingAlert !== null || signing.status === "untrusted" ? (
             <View
               className={
-                signingBlock !== null
+                signingAlert !== null
                   ? "mx-3 flex-row items-center gap-1.5 rounded-xl border border-warning-border bg-warning px-3 py-1.5"
                   : "flex-row items-center gap-1.5 px-4 py-1.5"
               }
@@ -1259,12 +1261,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 type="monochrome"
               />
               <Text
-                accessibilityRole={signingBlock !== null ? "alert" : undefined}
+                accessibilityRole={signingAlert !== null ? "alert" : undefined}
                 className="min-w-0 flex-1 text-xs text-warning-foreground"
               >
-                {signingBlock ?? gt`Signing with an untrusted key`}
+                {signingAlert ?? gt`Signing with an untrusted key`}
               </Text>
-              {signingBlock !== null ? (
+              {signingAlert !== null ? (
                 <Button label={gt`Identity`} size="compact" tone="text" onPress={openIdentity} />
               ) : null}
             </View>

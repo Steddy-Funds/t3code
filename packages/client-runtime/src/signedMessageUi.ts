@@ -121,7 +121,7 @@ export function isActivePersonSigningKey(
 
 export type SigningSendState =
   | { readonly status: "unsigned" }
-  | { readonly status: "blocked"; readonly reason: string | Msg }
+  | { readonly status: "blocked"; readonly reason: string | Msg; readonly showAlert?: boolean }
   | { readonly status: "signed" | "untrusted"; readonly signingFingerprint: string };
 
 export function resolveSigningSendState(input: {
@@ -137,7 +137,11 @@ export function resolveSigningSendState(input: {
       : { status: "unsigned" };
   }
   if (key === "loading") {
-    return { status: "blocked", reason: msg("Loading signing keys…") };
+    return {
+      status: "blocked",
+      reason: msg("Loading signing keys…"),
+      showAlert: signedMessagesOnly,
+    };
   }
   if (key === "error" || key.is === "failed") {
     return { status: "blocked", reason: msg("Could not access the selected signing key.") };

@@ -762,12 +762,18 @@ const deliveryCommand = <W, A, E>(
 const MOBILE_SIGNING_LOCKED_MESSAGE = "Unlock the device to sign this message.";
 const MOBILE_SIGNING_CANCELLED_MESSAGE = "Signing was canceled.";
 
-function submissionSigning(message: QueuedThreadMessage, projectId: ProjectId) {
+function signingIdentity(message: QueuedThreadMessage, projectId: ProjectId) {
   return {
     projectId: message.projectId ?? projectId,
     ...(message.signingFingerprint !== undefined
       ? { signingFingerprint: message.signingFingerprint }
       : {}),
+  };
+}
+
+function submissionSigning(message: QueuedThreadMessage, projectId: ProjectId) {
+  return {
+    ...signingIdentity(message, projectId),
     ...(message.answers !== undefined ? { answers: message.answers } : {}),
   };
 }
@@ -931,7 +937,7 @@ export function createThreadOutboxDelivery(): {
   ) {
     if (
       reason === MOBILE_SIGNING_LOCKED_MESSAGE ||
-      (reason !== MOBILE_SIGNING_CANCELLED_MESSAGE && AppState.currentState !== "active")
+      (reason !== MOBILE_SIGNING_CANCELLED_MESSAGE && AppState.currentState === "background")
     ) {
       waitForForeground(message.messageId);
       return;
@@ -1168,7 +1174,7 @@ export function createThreadOutboxDelivery(): {
       const compactionResult = yield* startQueuedTurn(
         persistedMessage,
         {
-          ...submissionSigning(queuedMessage, thread.projectId),
+          ...signingIdentity(queuedMessage, thread.projectId),
           commandId: settingsCommandId(queuedMessage, "compact"),
           creationSource: "mobile",
           threadId: queuedMessage.threadId,

@@ -48,7 +48,6 @@ function checkSize(actual: number | null, expected: number) {
 
 export function createMobileAttachmentHasher(sources: AttachmentSources) {
   async function hashMobileAttachmentBytes(bytes: Uint8Array): Promise<Sha256Hex> {
-    if (bytes.byteLength >= STREAM_THRESHOLD) return Hex.encode(sha256(bytes));
     const view =
       bytes.buffer instanceof ArrayBuffer &&
       bytes.byteOffset === 0 &&
@@ -125,8 +124,10 @@ export function createMobileAttachmentHasher(sources: AttachmentSources) {
       const files = await sources.files();
       const uri = resolveOwnedComposerAttachmentFileUri(draft.fileUri, files.documentUri);
       const file = uri === null ? null : files.local(uri);
-      if (file) return hashFile(file, attachment.sizeBytes);
-    } else if (draft.type === "image" && draft.dataUrl !== undefined) {
+      if (file === null) throw new Error("The attachment is missing or has changed.");
+      return hashFile(file, attachment.sizeBytes);
+    }
+    if (draft.type === "image" && draft.dataUrl !== undefined) {
       return hashDataUrl(draft.dataUrl, attachment.sizeBytes);
     }
     return hashRemote(environmentId, attachment);

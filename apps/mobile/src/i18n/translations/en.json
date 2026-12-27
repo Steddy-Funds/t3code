@@ -13403,7 +13403,6 @@
   "c40468943cb6abbc": "Could not add shortcut",
   "d785ce83e6382379": "Make sure you’re connected to your server and try again.",
   "16f6088332c923dd": "If this machine is unavailable, new notes go to another connected machine.",
-  "b49a55b1f3372b39": "Opens Voice Note when you’re in the app and records in the background everywhere else. Bind it to your Action Button or Lock Screen.",
   "0aa362d019123892": "Fire and forget tries the best speech model on a connected computer or in the cloud before using this device.",
   "e24e7413a7f190ff": "Voice input uses the first connected microphone in this list. A wired or Bluetooth microphone is added by name the first time you dictate with it connected; until then it falls under Other. Swipe left on a named microphone to forget it. Android may still use a different microphone if the preferred one can’t be routed.",
   "a8d3f1c412a28aa6": "Voice input uses the first connected microphone in this list. A wired or Bluetooth microphone is added by name the first time you dictate with it connected; until then it falls under Other. Swipe left on a named microphone to forget it.",

@@ -935,6 +935,8 @@ export const PixelRatio = {
   roundToNearestPixel: identity,
 };
 export const Share = { share: async () => ({ action: "sharedAction" }) };
+export const isAvailableAsync = async () => true;
+export const shareAsync = async (_url: string, _options?: unknown) => undefined;
 
 function NativeSourceRun(props: { readonly text?: string; readonly children?: ReactNode }) {
   return <span>{props.text ?? props.children}</span>;
@@ -1271,6 +1273,10 @@ export class File {
   }
   writeSync(content: string) {
     standInFiles.set(this.uri, { size: content.length, type: "text/plain", text: content });
+  }
+  static async downloadFileAsync(_url: string, destination: File): Promise<File> {
+    destination.create();
+    return destination;
   }
   async copy(destination: File) {
     const entry = standInFiles.get(this.uri) ?? { size: 128, type: "application/octet-stream" };

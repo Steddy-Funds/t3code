@@ -3,6 +3,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
 import Constants from "expo-constants";
+import { File } from "expo-file-system";
+import * as Sharing from "expo-sharing";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Platform } from "react-native";
@@ -19,8 +21,6 @@ import { AppearancePreferencesProvider } from "./appearance/AppearancePreference
 import { SettingsVoiceRouteScreen } from "./SettingsVoiceRouteScreen";
 
 const SHORTCUT_BUTTON_LABEL = "Add Fire & Forget Shortcut";
-const SHORTCUT_FOOTER =
-  "Opens Voice Note when you’re in the app and records in the background everywhere else. Bind it to your Action Button or Lock Screen.";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -129,7 +129,6 @@ describe("SettingsVoiceRouteScreen Fire & Forget shortcut", () => {
     });
 
     expect(screen.findButton(SHORTCUT_BUTTON_LABEL)).toBeDefined();
-    expect(screen.text()).toContain(SHORTCUT_FOOTER);
 
     await screen.press(SHORTCUT_BUTTON_LABEL);
     expect(installSpy).toHaveBeenCalledExactlyOnceWith(
@@ -147,6 +146,48 @@ describe("SettingsVoiceRouteScreen Fire & Forget shortcut", () => {
       await deferred.promise;
     });
     expect(screen.findButton(SHORTCUT_BUTTON_LABEL)?.getAttribute("aria-disabled")).not.toBe(
+      "true",
+    );
+  });
+
+  it("coalesces an in-flight download across screen unmount and remount", async () => {
+    const deferredDownload = Promise.withResolvers<InstanceType<typeof File>>();
+    const downloadSpy = vi
+      .spyOn(File, "downloadFileAsync")
+      .mockImplementation(async (_url, destination) => {
+        const file = destination as InstanceType<typeof File>;
+        const result = await deferredDownload.promise;
+        file.create();
+        return result;
+      });
+    const shareSpy = vi.spyOn(Sharing, "shareAsync").mockResolvedValue(undefined);
+    const expoConfig = {
+      updates: { url: "https://steddy-compute.tail43a582.ts.net:8444/ota/manifest" },
+    };
+
+    {
+      await using firstMount = await openVoiceSettings({ platform: "ios", expoConfig });
+      await firstMount.press(SHORTCUT_BUTTON_LABEL);
+      expect(downloadSpy).toHaveBeenCalledTimes(1);
+    }
+
+    await using secondMount = await openVoiceSettings({ platform: "ios", expoConfig });
+    expect(secondMount.findButton(SHORTCUT_BUTTON_LABEL)?.getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+    expect(secondMount.findButton(SHORTCUT_BUTTON_LABEL)?.getAttribute("aria-busy")).toBe("true");
+
+    await secondMount.press(SHORTCUT_BUTTON_LABEL);
+    expect(downloadSpy).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      deferredDownload.resolve(new File("file:///sandbox/Cache/akivabot-fire-and-forget.shortcut"));
+      await deferredDownload.promise;
+    });
+
+    expect(downloadSpy).toHaveBeenCalledTimes(1);
+    expect(shareSpy).toHaveBeenCalledTimes(1);
+    expect(secondMount.findButton(SHORTCUT_BUTTON_LABEL)?.getAttribute("aria-disabled")).not.toBe(
       "true",
     );
   });
@@ -185,7 +226,6 @@ describe("SettingsVoiceRouteScreen Fire & Forget shortcut", () => {
         },
       });
       expect(screen.findButton(SHORTCUT_BUTTON_LABEL)).toBeUndefined();
-      expect(screen.text()).not.toContain(SHORTCUT_FOOTER);
     }
 
     {
@@ -196,7 +236,6 @@ describe("SettingsVoiceRouteScreen Fire & Forget shortcut", () => {
         },
       });
       expect(screen.findButton(SHORTCUT_BUTTON_LABEL)).toBeUndefined();
-      expect(screen.text()).not.toContain(SHORTCUT_FOOTER);
     }
   });
 });

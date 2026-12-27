@@ -14,6 +14,18 @@ describe("resolveFireShortcutUrl", () => {
         updates: { url: "https://steddy-compute.tail43a582.ts.net:8444/ota/manifest" },
       }),
     ).toBe("https://www.icloud.com/shortcuts/abc123");
+    expect(
+      resolveFireShortcutUrl({
+        extra: { fireShortcutUrl: "https://icloud.com/shortcuts/abc123/" },
+      }),
+    ).toBe("https://icloud.com/shortcuts/abc123/");
+    expect(
+      resolveFireShortcutUrl({
+        extra: {
+          fireShortcutUrl: "https://cdn.example.com/custom/akivabot-fire-and-forget.shortcut",
+        },
+      }),
+    ).toBe("https://cdn.example.com/custom/akivabot-fire-and-forget.shortcut");
   });
 
   it("derives the hosted shortcut URL from a self-hosted /ota/manifest updates URL", () => {
@@ -72,13 +84,38 @@ describe("resolveFireShortcutUrl", () => {
       }),
     ).toBe(`https://ota.example.com/shortcuts/${DEFAULT_FIRE_SHORTCUT_FILENAME}`);
   });
+  it.each([
+    "https://www.icloud.com/shortcuts/",
+    "https://icloud.com/shortcuts/",
+    "https://www.icloud.com/shortcuts",
+    "https://www.icloud.com/shortcuts/%20",
+    "https://www.icloud.com/shortcuts/a/b",
+    "https://www.icloud.com/photos/abc123",
+    "https://drive.icloud.com/shortcuts/abc123",
+    "https://drive.icloud.com/files/abc123",
+    "https://mail.icloud.com/shortcuts/",
+  ])("rejects invalid iCloud shortcut URL %j", (badIcloudUrl) => {
+    expect(resolveFireShortcutUrl({ extra: { fireShortcutUrl: badIcloudUrl } })).toBeNull();
+    expect(isDirectShortcutLink(badIcloudUrl)).toBe(false);
+    expect(
+      resolveFireShortcutUrl({
+        extra: { fireShortcutUrl: badIcloudUrl },
+        updates: { url: "https://ota.example.com/ota/manifest" },
+      }),
+    ).toBe(`https://ota.example.com/shortcuts/${DEFAULT_FIRE_SHORTCUT_FILENAME}`);
+  });
 });
 
 describe("isDirectShortcutLink", () => {
   it.each([
     ["https://www.icloud.com/shortcuts/abc123", true],
+    ["https://www.icloud.com/shortcuts/abc123/", true],
     ["https://icloud.com/shortcuts/abc123", true],
     ["https://WWW.ICLOUD.COM/shortcuts/abc123", true],
+    ["https://www.icloud.com/shortcuts/", false],
+    ["https://icloud.com/shortcuts/", false],
+    ["https://www.icloud.com/shortcuts/a/b", false],
+    ["https://drive.icloud.com/shortcuts/abc123", false],
     ["http://www.icloud.com/shortcuts/abc123", false],
     ["https://www.icloud.com/photos/abc123", false],
     ["https://evil-icloud.com/shortcuts/abc123", false],

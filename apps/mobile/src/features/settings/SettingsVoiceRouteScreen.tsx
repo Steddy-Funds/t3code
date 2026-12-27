@@ -7,7 +7,7 @@ import { AsyncResult } from "effect/reactivity";
 import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync } from "expo-audio";
 import Constants from "expo-constants";
 import { useNavigation } from "@react-navigation/native";
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { Linking, Platform, Pressable, useWindowDimensions, View } from "react-native";
 import Reanimated, { ReduceMotion, useAnimatedStyle, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -52,7 +52,11 @@ import {
   localVoiceTranscriberAtom,
 } from "../voice-input/VoiceInputProvider";
 import { resolveFireShortcutUrl } from "../fire-and-forget/fireShortcutUrl";
-import { installFireShortcut } from "../fire-and-forget/installFireShortcut";
+import {
+  installFireShortcut,
+  isFireShortcutInstalling,
+  subscribeFireShortcutInstall,
+} from "../fire-and-forget/installFireShortcut";
 
 type MicrophonePermission = "checking" | "granted" | "ask" | "denied";
 
@@ -263,12 +267,18 @@ export function SettingsVoiceRouteScreen() {
   const fireShortcutUrl =
     Platform.OS === "ios" ? resolveFireShortcutUrl(Constants.expoConfig) : null;
   const addFireShortcutLabel = gt`Add Fire & Forget Shortcut`;
-  const [installingShortcut, setInstallingShortcut] = useState(false);
+  const sharedInstallingShortcut = useSyncExternalStore(
+    subscribeFireShortcutInstall,
+    isFireShortcutInstalling,
+    isFireShortcutInstalling,
+  );
+  const [localInstallingShortcut, setLocalInstallingShortcut] = useState(false);
   const installingShortcutRef = useRef(false);
+  const installingShortcut = sharedInstallingShortcut || localInstallingShortcut;
   const handleAddFireShortcut = () => {
-    if (!fireShortcutUrl || installingShortcutRef.current) return;
+    if (!fireShortcutUrl || installingShortcutRef.current || isFireShortcutInstalling()) return;
     installingShortcutRef.current = true;
-    setInstallingShortcut(true);
+    setLocalInstallingShortcut(true);
     void installFireShortcut(fireShortcutUrl, { dialogTitle: addFireShortcutLabel })
       .catch((error: unknown) => {
         Dialog.alert(
@@ -279,7 +289,7 @@ export function SettingsVoiceRouteScreen() {
       })
       .finally(() => {
         installingShortcutRef.current = false;
-        setInstallingShortcut(false);
+        setLocalInstallingShortcut(false);
       });
   };
   // An environment whose cloud sheet is open; it may not hold the grant yet.
@@ -372,9 +382,7 @@ export function SettingsVoiceRouteScreen() {
           </SettingsSection>
         ) : null}
         {fireShortcutUrl !== null ? (
-          <SettingsSection
-            footer={gt`Opens Voice Note when you’re in the app and records in the background everywhere else. Bind it to your Action Button or Lock Screen.`}
-          >
+          <SettingsSection>
             <SettingsActionRow
               icon="square.stack.3d.up"
               label={addFireShortcutLabel}

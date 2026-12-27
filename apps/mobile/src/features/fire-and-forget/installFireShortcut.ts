@@ -54,7 +54,27 @@ export interface InstallFireShortcutOptions {
   readonly deps?: Partial<InstallFireShortcutDeps>;
 }
 
-export async function installFireShortcut(
+let inFlightInstall: Promise<void> | null = null;
+const installListeners = new Set<() => void>();
+
+function notifyInstallListeners(): void {
+  for (const listener of installListeners) {
+    listener();
+  }
+}
+
+export function subscribeFireShortcutInstall(listener: () => void): () => void {
+  installListeners.add(listener);
+  return () => {
+    installListeners.delete(listener);
+  };
+}
+
+export function isFireShortcutInstalling(): boolean {
+  return inFlightInstall !== null;
+}
+
+async function runInstallFireShortcut(
   url: string,
   options?: InstallFireShortcutOptions,
 ): Promise<void> {
@@ -96,4 +116,23 @@ export async function installFireShortcut(
     UTI: APPLE_SHORTCUT_UTI,
     dialogTitle,
   });
+}
+
+export function installFireShortcut(
+  url: string,
+  options?: InstallFireShortcutOptions,
+): Promise<void> {
+  if (inFlightInstall !== null) {
+    return inFlightInstall;
+  }
+
+  const run = runInstallFireShortcut(url, options).finally(() => {
+    if (inFlightInstall === run) {
+      inFlightInstall = null;
+      notifyInstallListeners();
+    }
+  });
+  inFlightInstall = run;
+  notifyInstallListeners();
+  return run;
 }

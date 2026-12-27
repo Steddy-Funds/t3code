@@ -165,7 +165,28 @@ function resolveFireShortcutUrl(value: string | undefined): string | undefined {
     return undefined;
   }
 
-  return parseRequiredHttpsUrl(trimmed, "T3CODE_MOBILE_FIRE_SHORTCUT_URL");
+  const validated = parseRequiredHttpsUrl(trimmed, "T3CODE_MOBILE_FIRE_SHORTCUT_URL");
+  const parsed = new URL(validated);
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
+  if (host === "icloud.com" || host.endsWith(".icloud.com")) {
+    const match = /^\/shortcuts\/([^/]+)\/?$/.exec(parsed.pathname);
+    let id = "";
+    if (match) {
+      try {
+        id = decodeURIComponent(match[1]!).trim();
+      } catch {
+        id = "";
+      }
+    }
+    const validHost = host === "icloud.com" || host === "www.icloud.com";
+    if (!validHost || !id || id === "." || id === "..") {
+      throw new Error(
+        "T3CODE_MOBILE_FIRE_SHORTCUT_URL must be a valid https:// URL (for iCloud, use https://www.icloud.com/shortcuts/<id>).",
+      );
+    }
+  }
+
+  return validated;
 }
 
 function resolveAppVariant(value: string | undefined): AppVariant {

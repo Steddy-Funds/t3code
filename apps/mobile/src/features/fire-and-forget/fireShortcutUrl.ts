@@ -1,6 +1,36 @@
 export const DEFAULT_FIRE_SHORTCUT_FILENAME = "akivabot-fire-and-forget.shortcut";
 
 const OTA_MANIFEST_SUFFIX = "/ota/manifest";
+const ICLOUD_SHORTCUT_PATH_PATTERN = /^\/shortcuts\/([^/]+)\/?$/;
+
+function normalizeHostname(hostname: string): string {
+  return hostname.toLowerCase().replace(/\.+$/, "");
+}
+
+function isIcloudHost(hostname: string): boolean {
+  const host = normalizeHostname(hostname);
+  return host === "icloud.com" || host.endsWith(".icloud.com");
+}
+
+function hasValidIcloudShortcutPath(pathname: string): boolean {
+  const match = ICLOUD_SHORTCUT_PATH_PATTERN.exec(pathname);
+  if (!match) return false;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(match[1]!);
+  } catch {
+    return false;
+  }
+  const trimmed = decoded.trim();
+  return trimmed.length > 0 && trimmed !== "." && trimmed !== "..";
+}
+
+function isValidDirectIcloudShortcutUrl(url: URL): boolean {
+  const host = normalizeHostname(url.hostname);
+  return (
+    (host === "www.icloud.com" || host === "icloud.com") && hasValidIcloudShortcutPath(url.pathname)
+  );
+}
 
 function parseHttpsUrl(value: unknown): { readonly href: string; readonly url: URL } | null {
   if (typeof value !== "string") return null;
@@ -28,7 +58,10 @@ export function resolveFireShortcutUrl(
     | undefined,
 ): string | null {
   const configured = parseHttpsUrl(expoConfig?.extra?.fireShortcutUrl);
-  if (configured) {
+  if (
+    configured &&
+    (!isIcloudHost(configured.url.hostname) || isValidDirectIcloudShortcutUrl(configured.url))
+  ) {
     return configured.href;
   }
 
@@ -48,8 +81,5 @@ export function resolveFireShortcutUrl(
 export function isDirectShortcutLink(url: string): boolean {
   const parsed = parseHttpsUrl(url);
   if (!parsed) return false;
-  return (
-    (parsed.url.hostname === "www.icloud.com" || parsed.url.hostname === "icloud.com") &&
-    parsed.url.pathname.startsWith("/shortcuts/")
-  );
+  return isValidDirectIcloudShortcutUrl(parsed.url);
 }

@@ -121,10 +121,17 @@ it.each([undefined, "", "   "])(
 );
 
 it("sets extra.fireShortcutUrl when T3CODE_MOBILE_FIRE_SHORTCUT_URL is set", async () => {
-  const config = await loadConfig("production", {
+  const icloudConfig = await loadConfig("production", {
     fireShortcutUrl: "  https://www.icloud.com/shortcuts/abc123  ",
   });
-  expect(config.extra?.fireShortcutUrl).toBe("https://www.icloud.com/shortcuts/abc123");
+  expect(icloudConfig.extra?.fireShortcutUrl).toBe("https://www.icloud.com/shortcuts/abc123");
+
+  const hostedConfig = await loadConfig("production", {
+    fireShortcutUrl: "https://ota.example.ts.net/shortcuts/akivabot-fire-and-forget.shortcut",
+  });
+  expect(hostedConfig.extra?.fireShortcutUrl).toBe(
+    "https://ota.example.ts.net/shortcuts/akivabot-fire-and-forget.shortcut",
+  );
 });
 
 it.each([
@@ -134,9 +141,16 @@ it.each([
   "https:icloud.com/shortcuts/abc123",
   "https:///shortcuts/abc123",
   "https://www.icloud.com/shortcuts/has space",
+  "https://www.icloud.com/shortcuts/",
+  "https://icloud.com/shortcuts/",
+  "https://www.icloud.com/shortcuts/%20",
+  "https://www.icloud.com/shortcuts/a/b",
+  "https://www.icloud.com/photos/abc123",
+  "https://drive.icloud.com/shortcuts/abc123",
+  "https://drive.icloud.com/files/abc123",
 ])("rejects invalid T3CODE_MOBILE_FIRE_SHORTCUT_URL=%j", async (fireShortcutUrl) => {
   await expect(loadConfig("production", { fireShortcutUrl })).rejects.toThrow(
-    "T3CODE_MOBILE_FIRE_SHORTCUT_URL must be a valid https:// URL.",
+    "T3CODE_MOBILE_FIRE_SHORTCUT_URL must be a valid https:// URL",
   );
 });
 

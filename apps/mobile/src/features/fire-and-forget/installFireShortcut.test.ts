@@ -145,4 +145,56 @@ describe("installFireShortcut", () => {
     expect(cache.events).toEqual([`download:${HOSTED_SHORTCUT_URL}`, "delete"]);
     expect(loadSharing).not.toHaveBeenCalled();
   });
+
+  it("coalesces concurrent installs into a single download and share sheet, then allows a subsequent run", async () => {
+    const firstDownload = Promise.withResolvers<{ readonly uri: string }>();
+    let downloadCount = 0;
+    const cache = createFakeCacheFile({
+      onDownload: async (_url, state) => {
+        downloadCount += 1;
+        if (downloadCount === 1) {
+          const result = await firstDownload.promise;
+          state.exists = true;
+          return result;
+        }
+        state.exists = true;
+        return { uri: cache.uri };
+      },
+    });
+    const createCacheFile = vi.fn(async () => cache.file);
+    const shareAsync = vi.fn(async () => undefined);
+    const deps = {
+      openUrl: vi.fn(async () => undefined),
+      createCacheFile,
+      loadSharing: async () => ({
+        isAvailableAsync: async () => true,
+        shareAsync,
+      }),
+    };
+
+    const first = installFireShortcut(HOSTED_SHORTCUT_URL, {
+      dialogTitle: "Add Fire & Forget Shortcut",
+      deps,
+    });
+    const second = installFireShortcut(HOSTED_SHORTCUT_URL, {
+      dialogTitle: "Add Fire & Forget Shortcut",
+      deps,
+    });
+
+    expect(second).toBe(first);
+    firstDownload.resolve({ uri: cache.uri });
+    await Promise.all([first, second]);
+
+    expect(createCacheFile).toHaveBeenCalledTimes(1);
+    expect(downloadCount).toBe(1);
+    expect(shareAsync).toHaveBeenCalledTimes(1);
+
+    await installFireShortcut(HOSTED_SHORTCUT_URL, {
+      dialogTitle: "Add Fire & Forget Shortcut",
+      deps,
+    });
+    expect(createCacheFile).toHaveBeenCalledTimes(2);
+    expect(downloadCount).toBe(2);
+    expect(shareAsync).toHaveBeenCalledTimes(2);
+  });
 });

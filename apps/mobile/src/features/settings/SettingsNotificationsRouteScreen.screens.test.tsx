@@ -20,6 +20,7 @@ import {
   type ServerConfig,
   WS_METHODS,
 } from "@t3tools/contracts";
+import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -41,6 +42,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession } from "../../state/session";
+import { resetDevicePushTokenForTest } from "../agent-awareness/devicePushToken";
 import * as iosApsEnvironment from "../mailbox/iosApsEnvironment";
 import { installMailDeviceRegistration } from "../mailbox/mailDeviceRegistration";
 import { mailboxEnvironment } from "../mailbox/mailboxState";
@@ -51,51 +53,39 @@ import { SettingsNotificationsRouteScreen } from "./SettingsNotificationsRouteSc
 
 const ENV = EnvironmentId.make("env-settings-mail");
 const DEVICE_ID = "00000000-0000-4000-8000-000000000909";
+const NOW = IsoDateTime.make("2026-12-25T20:00:00.000Z");
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
+const activeRpc: {
+  onRegister: () => void;
+  onSetEnabled: (input: MailSetDeviceEnabledInput) => void;
+} = {
+  onRegister: () => undefined,
+  onSetEnabled: () => undefined,
+};
+let rpcInstalled = false;
+let sharedMailboxNode: ReturnType<
+  typeof appAtomRegistry.ensureNode<
+    ReturnType<typeof mailboxEnvironment.mailbox> extends Atom.Atom<infer V> ? V : never
+  >
+> | null = null;
 
-async function flush() {
-  for (let i = 0; i < 10; i += 1) {
-    await act(async () => {
-      await Promise.resolve();
-    });
-  }
-}
-
-describe("SettingsNotificationsRouteScreen mail notifications switch", () => {
-  it("reflects and toggles the server device switch without asking to disable all OS notifications", async () => {
-    const setEnabledCalls: Array<MailSetDeviceEnabledInput> = [];
-    vi.spyOn(Notifications, "getPermissionsAsync").mockResolvedValue({
-      granted: true,
-      canAskAgain: true,
-    } as never);
-    vi.spyOn(Notifications, "getDevicePushTokenAsync").mockResolvedValue({
-      type: "ios",
-      data: "aabbccdd",
-    } as never);
-    vi.spyOn(Notifications, "addPushTokenListener").mockReturnValue({
-      remove: vi.fn(),
-    } as never);
-    const dialogAlert = vi.spyOn(Dialog, "alert").mockImplementation(() => undefined);
-    const openSettings = vi.spyOn(Linking, "openSettings").mockResolvedValue();
-    vi.spyOn(iosApsEnvironment, "resolveIosMailApsEnvironment").mockReturnValue("sandbox");
-    vi.spyOn(imperativePersistence, "loadOrCreateMailboxDeviceId").mockResolvedValue(DEVICE_ID);
-    vi.spyOn(imperativePersistence, "loadMailboxDeviceRegistrations").mockResolvedValue({});
-    vi.spyOn(imperativePersistence, "loadMailboxNotificationPrompted").mockResolvedValue(true);
-    vi.spyOn(imperativePersistence, "saveMailboxDeviceRegistration").mockResolvedValue();
-    vi.spyOn(Switch, "ThemedSwitch").mockImplementation((props) => (
-      <button
-        type="button"
-        role="switch"
-        aria-label={props.accessibilityLabel}
-        aria-checked={props.value}
-        disabled={props.disabled}
-        onClick={() => props.onValueChange?.(!props.value)}
-      />
-    ));
-
+function installMailboxRpc(
+  devices: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    readonly kind: "iphone";
+    readonly enabled: boolean;
+    readonly hasToken: boolean;
+  }>,
+) {
+  const holdOnce = <Value,>(atom: Atom.Atom<Value>, value: Value) => {
+    const node = appAtomRegistry.ensureNode(atom);
+    node.setInitialValue(value);
+    appAtomRegistry.mount(atom);
+    return node;
+  };
+  if (!rpcInstalled) {
+    rpcInstalled = true;
     const envRegistryLayer = Layer.effect(
       EnvironmentRegistry.EnvironmentRegistry,
       Effect.gen(function* () {
@@ -116,10 +106,13 @@ describe("SettingsNotificationsRouteScreen mail notifications switch", () => {
         const session = yield* SubscriptionRef.make(
           Option.some({
             client: {
-              [WS_METHODS.mailboxRegisterDevice]: () => Effect.void,
+              [WS_METHODS.mailboxRegisterDevice]: () =>
+                Effect.sync(() => {
+                  activeRpc.onRegister();
+                }),
               [WS_METHODS.mailboxSetDeviceEnabled]: (input: MailSetDeviceEnabledInput) =>
                 Effect.sync(() => {
-                  setEnabledCalls.push(input);
+                  activeRpc.onSetEnabled(input);
                 }),
             },
             ready: Effect.void,
@@ -155,13 +148,6 @@ describe("SettingsNotificationsRouteScreen mail notifications switch", () => {
       }),
     );
 
-    const unmounts: Array<() => void> = [];
-    const hold = <Value,>(atom: Atom.Atom<Value>, value: Value) => {
-      const node = appAtomRegistry.ensureNode(atom);
-      node.setInitialValue(value);
-      unmounts.push(appAtomRegistry.mount(atom));
-      return node;
-    };
     const entries = new Map<EnvironmentId, ConnectionCatalogEntry>([
       [
         ENV,
@@ -176,7 +162,7 @@ describe("SettingsNotificationsRouteScreen mail notifications switch", () => {
       ],
     ]);
 
-    hold(
+    holdOnce(
       connectionAtomRuntime.layer,
       Layer.mergeAll(
         envRegistryLayer,
@@ -197,10 +183,10 @@ describe("SettingsNotificationsRouteScreen mail notifications switch", () => {
         ),
       ) as never,
     );
-    hold(mobilePreferencesAtom, AsyncResult.success({}));
-    hold(environmentCatalog.catalogValueAtom, { isReady: true, entries });
-    hold(environmentCatalog.stateAtom(ENV), AsyncResult.success(AVAILABLE_CONNECTION_STATE));
-    hold(serverEnvironment.configValueAtom(ENV), {
+    holdOnce(mobilePreferencesAtom, AsyncResult.success({}));
+    holdOnce(environmentCatalog.catalogValueAtom, { isReady: true, entries });
+    holdOnce(environmentCatalog.stateAtom(ENV), AsyncResult.success(AVAILABLE_CONNECTION_STATE));
+    holdOnce(serverEnvironment.configValueAtom(ENV), {
       environment: {
         environmentId: ENV,
         label: "desk",
@@ -211,7 +197,7 @@ describe("SettingsNotificationsRouteScreen mail notifications switch", () => {
       settings: DEFAULT_SERVER_SETTINGS,
       providers: [],
     } as unknown as ServerConfig);
-    hold(
+    holdOnce(
       environmentSession.sessionStateAtom(ENV),
       AsyncResult.success({
         authenticated: true,
@@ -225,30 +211,100 @@ describe("SettingsNotificationsRouteScreen mail notifications switch", () => {
         scopes: [AuthOrchestrationOperateScope, AuthSettingsWriteScope],
       } as never),
     );
-    const now = IsoDateTime.make("2026-12-25T20:00:00.000Z");
-    const mailboxNode = hold(
+    sharedMailboxNode = holdOnce(
       mailboxEnvironment.mailbox(ENV),
       AsyncResult.success({
         mails: [],
         icons: {},
-        now,
+        now: NOW,
         counts: { open: 0, incoming: 0 },
         stuck: [],
         closedRevision: 0,
         notifications: {
           hasApnsKey: true,
-          devices: [
-            {
-              id: DEVICE_ID,
-              name: "iPhone",
-              kind: "iphone" as const,
-              enabled: false,
-              hasToken: true,
-            },
-          ],
+          devices,
         },
       }),
     );
+  } else {
+    sharedMailboxNode!.setInitialValue(
+      AsyncResult.success({
+        mails: [],
+        icons: {},
+        now: NOW,
+        counts: { open: 0, incoming: 0 },
+        stuck: [],
+        closedRevision: 0,
+        notifications: {
+          hasApnsKey: true,
+          devices,
+        },
+      }),
+    );
+  }
+  return {
+    mailboxNode: sharedMailboxNode!,
+    cleanup: () => undefined,
+  };
+}
+
+afterEach(() => {
+  activeRpc.onRegister = () => undefined;
+  activeRpc.onSetEnabled = () => undefined;
+  resetDevicePushTokenForTest();
+  vi.restoreAllMocks();
+});
+
+async function flush() {
+  for (let i = 0; i < 12; i += 1) {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+}
+
+describe("SettingsNotificationsRouteScreen mail notifications switch", () => {
+  it("reflects and toggles the server device switch without asking to disable all OS notifications", async () => {
+    const setEnabledCalls: Array<MailSetDeviceEnabledInput> = [];
+    activeRpc.onSetEnabled = (input) => setEnabledCalls.push(input);
+    vi.spyOn(Notifications, "getPermissionsAsync").mockResolvedValue({
+      granted: true,
+      canAskAgain: true,
+    } as never);
+    vi.spyOn(Notifications, "getDevicePushTokenAsync").mockResolvedValue({
+      type: "ios",
+      data: "aabbccdd",
+    } as never);
+    vi.spyOn(Notifications, "addPushTokenListener").mockReturnValue({
+      remove: vi.fn(),
+    } as never);
+    const dialogAlert = vi.spyOn(Dialog, "alert").mockImplementation(() => undefined);
+    const openSettings = vi.spyOn(Linking, "openSettings").mockResolvedValue();
+    vi.spyOn(iosApsEnvironment, "resolveIosMailApsEnvironment").mockReturnValue("sandbox");
+    vi.spyOn(imperativePersistence, "loadOrCreateMailboxDeviceId").mockResolvedValue(DEVICE_ID);
+    vi.spyOn(imperativePersistence, "loadMailboxDeviceRegistrations").mockResolvedValue({});
+    vi.spyOn(imperativePersistence, "loadMailboxNotificationPrompted").mockResolvedValue(true);
+    vi.spyOn(imperativePersistence, "saveMailboxDeviceRegistration").mockResolvedValue();
+    vi.spyOn(Switch, "ThemedSwitch").mockImplementation((props) => (
+      <button
+        type="button"
+        role="switch"
+        aria-label={props.accessibilityLabel}
+        aria-checked={props.value}
+        disabled={props.disabled}
+        onClick={() => props.onValueChange?.(!props.value)}
+      />
+    ));
+
+    const { mailboxNode, cleanup } = installMailboxRpc([
+      {
+        id: DEVICE_ID,
+        name: "iPhone",
+        kind: "iphone",
+        enabled: false,
+        hasToken: true,
+      },
+    ]);
 
     const disposeRegistration = installMailDeviceRegistration();
     const container = document.createElement("div");
@@ -285,10 +341,10 @@ describe("SettingsNotificationsRouteScreen mail notifications switch", () => {
           AsyncResult.success({
             mails: [],
             icons: {},
-            now,
+            now: NOW,
             counts: { open: 0, incoming: 0 },
             stuck: [],
-            closedRevision: 0,
+            closedRevision: 1,
             notifications: {
               hasApnsKey: true,
               devices: [
@@ -323,7 +379,132 @@ describe("SettingsNotificationsRouteScreen mail notifications switch", () => {
       });
       container.remove();
       disposeRegistration();
-      for (const unmount of unmounts.reverse()) unmount();
+      cleanup();
+    }
+  });
+
+  it("does not loop registrations on server updates, unchanged tokens, refused tokens, or failed storage writes", async () => {
+    let registerCalls = 0;
+    activeRpc.onRegister = () => {
+      registerCalls += 1;
+    };
+    const pushTokenListeners: Array<(token: { type: string; data: string }) => void> = [];
+    const emitPushToken = (data: string) => {
+      for (const listener of pushTokenListeners) listener({ type: "ios", data });
+    };
+    vi.spyOn(Notifications, "getPermissionsAsync").mockResolvedValue({
+      granted: true,
+      canAskAgain: true,
+    } as never);
+    const getPushToken = vi
+      .spyOn(Notifications, "getDevicePushTokenAsync")
+      .mockResolvedValue({ type: "ios", data: "aabbccdd" } as never);
+    vi.spyOn(Notifications, "addPushTokenListener").mockImplementation((listener) => {
+      pushTokenListeners.push(
+        listener as unknown as (token: { type: string; data: string }) => void,
+      );
+      return { remove: vi.fn() };
+    });
+    vi.spyOn(iosApsEnvironment, "resolveIosMailApsEnvironment").mockReturnValue("sandbox");
+    vi.spyOn(imperativePersistence, "loadOrCreateMailboxDeviceId").mockResolvedValue(DEVICE_ID);
+    vi.spyOn(imperativePersistence, "loadMailboxDeviceRegistrations").mockResolvedValue({});
+    vi.spyOn(imperativePersistence, "loadMailboxNotificationPrompted").mockResolvedValue(true);
+    vi.spyOn(imperativePersistence, "saveMailboxDeviceRegistration").mockRejectedValue(
+      new Error("storage write failed"),
+    );
+
+    const expoConfig = Constants.expoConfig as { ios?: { bundleIdentifier?: string } };
+    const previousIos = expoConfig.ios;
+    expoConfig.ios = { bundleIdentifier: "com.example.app" };
+
+    const { mailboxNode, cleanup } = installMailboxRpc([]);
+    const disposeRegistration = installMailDeviceRegistration();
+
+    try {
+      await flush();
+      expect(registerCalls).toBe(1);
+      expect(getPushToken).toHaveBeenCalledTimes(1);
+
+      mailboxNode.setInitialValue(
+        AsyncResult.success({
+          mails: [],
+          icons: {},
+          now: NOW,
+          counts: { open: 0, incoming: 0 },
+          stuck: [],
+          closedRevision: 1,
+          notifications: {
+            hasApnsKey: true,
+            devices: [
+              {
+                id: DEVICE_ID,
+                name: "iPhone",
+                kind: "iphone" as const,
+                enabled: true,
+                hasToken: true,
+              },
+            ],
+          },
+        }),
+      );
+      await flush();
+      expect(registerCalls).toBe(1);
+      expect(getPushToken).toHaveBeenCalledTimes(1);
+
+      mailboxNode.setInitialValue(
+        AsyncResult.success({
+          mails: [],
+          icons: {},
+          now: NOW,
+          counts: { open: 0, incoming: 0 },
+          stuck: [],
+          closedRevision: 2,
+          notifications: {
+            hasApnsKey: true,
+            devices: [
+              {
+                id: DEVICE_ID,
+                name: "iPhone",
+                kind: "iphone" as const,
+                enabled: true,
+                hasToken: false,
+              },
+            ],
+          },
+        }),
+      );
+      await flush();
+      emitPushToken("aabbccdd");
+      await flush();
+      expect(registerCalls).toBe(1);
+      expect(getPushToken).toHaveBeenCalledTimes(1);
+
+      emitPushToken("11223344");
+      await flush();
+      expect(registerCalls).toBe(2);
+      expect(getPushToken).toHaveBeenCalledTimes(1);
+
+      mailboxNode.setInitialValue(
+        AsyncResult.success({
+          mails: [],
+          icons: {},
+          now: NOW,
+          counts: { open: 0, incoming: 0 },
+          stuck: [],
+          closedRevision: 3,
+          notifications: {
+            hasApnsKey: true,
+            devices: [],
+          },
+        }),
+      );
+      await flush();
+      expect(registerCalls).toBe(2);
+      expect(getPushToken).toHaveBeenCalledTimes(1);
+    } finally {
+      expoConfig.ios = previousIos;
+      disposeRegistration();
+      cleanup();
     }
   });
 });

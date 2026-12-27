@@ -5,6 +5,13 @@ import type { IosApsEnvironment } from "./iosApsEnvironment";
 import type { ConnectedMailboxMachine } from "./mailboxState";
 
 export const MAIL_DEVICE_REFRESH_INTERVAL_MS = 15 * 24 * 60 * 60 * 1000;
+export const MISSING_ROW_BACKOFF_INITIAL_MS = 60 * 1_000;
+export const MISSING_ROW_BACKOFF_MAX_MS = 60 * 60 * 1_000;
+
+export function missingRowBackoffMs(attempts: number): number {
+  if (attempts <= 0) return 0;
+  return Math.min(MISSING_ROW_BACKOFF_MAX_MS, MISSING_ROW_BACKOFF_INITIAL_MS * 2 ** (attempts - 1));
+}
 
 const APNS_TOKEN_PATTERN = /^(?:[a-fA-F0-9]{2})+$/;
 const BUNDLE_ID_PATTERN = /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/;
@@ -73,6 +80,7 @@ interface DesiredMailDeviceRegistration {
 
 type MailDeviceSyncDecision =
   | { readonly kind: "noop" }
+  | { readonly kind: "wait"; readonly retryAt: number }
   | {
       readonly kind: "register";
       readonly reason: "initial" | "updated" | "missing-token" | "missing" | "forced";
@@ -83,9 +91,9 @@ export function decideMailDeviceSyncAction(input: {
   readonly sessionId: string;
   readonly notifications: MailNotifications;
   readonly saved: MailboxDeviceRegistrationRecord | null;
-  readonly awaitingServerListing: boolean;
   readonly desired: DesiredMailDeviceRegistration;
   readonly lastSentForMissingToken: string | null;
+  readonly missingSameTokenRetryAt?: number;
   readonly now: number;
   readonly force: boolean;
 }): MailDeviceSyncDecision {
@@ -94,9 +102,9 @@ export function decideMailDeviceSyncAction(input: {
     sessionId,
     notifications,
     saved,
-    awaitingServerListing,
     desired,
     lastSentForMissingToken,
+    missingSameTokenRetryAt,
     now,
     force,
   } = input;
@@ -112,7 +120,7 @@ export function decideMailDeviceSyncAction(input: {
 
   if (listed !== null) {
     if (!listed.hasToken) {
-      return lastSentForMissingToken === desired.token
+      return lastSentForMissingToken === desired.token || saved?.token === desired.token
         ? { kind: "noop" }
         : { kind: "register", reason: "missing-token" };
     }
@@ -132,8 +140,13 @@ export function decideMailDeviceSyncAction(input: {
     return { kind: "noop" };
   }
 
-  if (awaitingServerListing) {
-    return { kind: "noop" };
+  if (
+    saved !== null &&
+    saved.token === desired.token &&
+    missingSameTokenRetryAt !== undefined &&
+    now < missingSameTokenRetryAt
+  ) {
+    return { kind: "wait", retryAt: missingSameTokenRetryAt };
   }
   return { kind: "register", reason: saved === null ? "initial" : "missing" };
 }

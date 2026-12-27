@@ -8,6 +8,7 @@ import {
   deliverMailArrival,
   deliverMailArrivalOutcome,
   handleMailClearPushCore,
+  isMailNotificationsMutedForDevice,
   isOpenBudgetMailForAlert,
   mailMessageVersion,
   type MailArrivalNotice,
@@ -382,6 +383,12 @@ describe("createMailPushDeduplicator", () => {
     expect(pendingCheck).toBeInstanceOf(Promise);
     resolveSchedule(true);
     expect(await pendingCheck).toBe(true);
+    expect(
+      await dedup.shouldSuppressRemotePush({
+        environmentId: String(ENV),
+        mailId: String(MAIL_ID),
+      }),
+    ).toBe(false);
 
     now += 30_000;
     expect(
@@ -426,9 +433,7 @@ describe("createMailPushDeduplicator", () => {
 
     const legacy = createMailPushDeduplicator(() => now);
     legacy.recordRemotePresented({ environmentId: String(ENV), mailId: String(MAIL_ID) });
-    legacy.observeInitialSnapshot(String(ENV), [
-      { id: MAIL_ID, sentAt: IsoDateTime.make(firstAt), queuedAt: IsoDateTime.make(firstAt) },
-    ]);
+    expect(legacy.wasRemotePresented(String(ENV), String(MAIL_ID), firstAt)).toBe(false);
     expect(legacy.wasRemotePresented(String(ENV), String(MAIL_ID), secondAt)).toBe(false);
     expect(
       mailMessageVersion({
@@ -436,5 +441,29 @@ describe("createMailPushDeduplicator", () => {
         queuedAt: IsoDateTime.make(secondAt),
       }),
     ).toBe(secondAt);
+
+    expect(
+      isMailNotificationsMutedForDevice(
+        {
+          hasApnsKey: true,
+          devices: [
+            { id: "phone-1", name: "iPhone", kind: "iphone", enabled: false, hasToken: true },
+          ],
+        },
+        "phone-1",
+      ),
+    ).toBe(true);
+    expect(
+      isMailNotificationsMutedForDevice(
+        {
+          hasApnsKey: true,
+          devices: [
+            { id: "phone-1", name: "iPhone", kind: "iphone", enabled: true, hasToken: true },
+          ],
+        },
+        "phone-1",
+      ),
+    ).toBe(false);
+    expect(isMailNotificationsMutedForDevice(undefined, "phone-1")).toBe(false);
   });
 });

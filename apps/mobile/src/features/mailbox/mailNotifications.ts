@@ -2,7 +2,7 @@ import {
   type MailNotificationSnapshot,
   newWaitingMails,
 } from "@t3tools/client-runtime/state/mailNotifications";
-import { mailNeedsAttention } from "@t3tools/contracts";
+import { type EnvironmentId, mailNeedsAttention, type MailSummary } from "@t3tools/contracts";
 import * as Notifications from "expo-notifications";
 import { useSyncExternalStore } from "react";
 import { AppState, Platform } from "react-native";
@@ -14,6 +14,7 @@ import type {
   MailNotificationTarget,
 } from "../agent-awareness/notificationPayload";
 import { ensureAgentAlertsChannel } from "../agent-awareness/notificationPermissions";
+import { ensureMailboxDeviceIdLoaded, getCachedMailboxDeviceId } from "./mailDeviceRegistration";
 import { mailboxStateAtom, type MailboxState } from "./mailboxState";
 import {
   clearDeliveredMailNotificationsCore,
@@ -21,6 +22,7 @@ import {
   createMailPushDeduplicator,
   deliverMailArrivalOutcome,
   handleMailClearPushCore,
+  isMailNotificationsMutedForDevice,
   mailMessageVersion,
   type MailArrivalNotice,
 } from "./mailNotificationsCore";
@@ -112,13 +114,7 @@ export function rememberPresentedRemoteMail(target: MailNotificationTarget): voi
 export function suppressesRemoteMailPush(
   target: MailNotificationTarget,
 ): boolean | Promise<boolean> {
-  const mailbox = appAtomRegistry.get(mailboxStateAtom);
-  let currentMessageVersion: string | null = null;
-  if (mailbox.state === "ready" && String(mailbox.environmentId) === target.environmentId) {
-    const mail = mailbox.view.mails.find((entry) => String(entry.id) === target.mailId);
-    if (mail) currentMessageVersion = mailMessageVersion(mail);
-  }
-  return mailPushDeduplicator.shouldSuppressRemotePush(target, currentMessageVersion);
+  return mailPushDeduplicator.shouldSuppressRemotePush(target);
 }
 
 export function clearDeliveredMailNotifications(
@@ -135,6 +131,42 @@ export function handleMailClearPush(clear: MailNotificationClear): Promise<void>
 export function installMailNotifications(): () => void {
   let snapshot: MailNotificationSnapshot | null = null;
   let waitingUnopened = new Set<string>();
+  let disposed = false;
+
+  void ensureMailboxDeviceIdLoaded();
+
+  const announceArrivals = (
+    mailboxEnvironmentId: EnvironmentId,
+    arrived: ReadonlyArray<MailSummary>,
+  ) => {
+    const environmentId = String(mailboxEnvironmentId);
+    for (const mail of arrived) {
+      const version = mailMessageVersion(mail);
+      if (mailPushDeduplicator.wasRemotePresented(environmentId, String(mail.id), version)) {
+        mailArrivalTracker.record(mailboxEnvironmentId, mail, Promise.resolve(true));
+        continue;
+      }
+      const outcome = deliverMailArrivalOutcome(deliveryDeps, mailboxEnvironmentId, mail);
+      mailPushDeduplicator.recordLocalDelivery(
+        environmentId,
+        String(mail.id),
+        version,
+        outcome.then(
+          (result) => result.notified,
+          () => false,
+        ),
+      );
+      mailArrivalTracker.record(
+        mailboxEnvironmentId,
+        mail,
+        outcome.then(
+          (result) => result.audible,
+          () => false,
+        ),
+      );
+    }
+  };
+
   const onMailboxChange = (mailbox: MailboxState) => {
     if (mailbox.state !== "ready") return;
     const previousEnv = snapshot?.environmentId ?? null;
@@ -156,44 +188,42 @@ export function installMailNotifications(): () => void {
       if (cleared.length > 0) {
         void clearDeliveredMailNotifications(String(mailbox.environmentId), cleared);
       }
-    } else {
-      mailPushDeduplicator.observeInitialSnapshot(
-        String(mailbox.environmentId),
-        mailbox.view.mails,
-      );
     }
     waitingUnopened = currentWaitingUnopened;
-    if (arrived.length === 0 || AppState.currentState === "background") return;
-    const environmentId = String(mailbox.environmentId);
-    for (const mail of arrived) {
-      const version = mailMessageVersion(mail);
-      if (mailPushDeduplicator.wasRemotePresented(environmentId, String(mail.id), version)) {
-        mailArrivalTracker.record(mailbox.environmentId, mail, Promise.resolve(true));
-        continue;
-      }
-      const outcome = deliverMailArrivalOutcome(deliveryDeps, mailbox.environmentId, mail);
-      mailPushDeduplicator.recordLocalDelivery(
-        environmentId,
-        String(mail.id),
-        version,
-        outcome.then(
-          (result) => result.notified,
-          () => false,
-        ),
-      );
-      mailArrivalTracker.record(
-        mailbox.environmentId,
-        mail,
-        outcome.then(
-          (result) => result.audible,
-          () => false,
-        ),
-      );
+    const cachedDeviceId = getCachedMailboxDeviceId();
+    if (isMailNotificationsMutedForDevice(mailbox.view.notifications, cachedDeviceId)) {
+      dismissMailArrivalNotice();
+      return;
     }
+    if (arrived.length === 0 || AppState.currentState === "background") return;
+    if (
+      cachedDeviceId === null &&
+      mailbox.view.notifications?.devices.some(
+        (device) => device.kind === "iphone" && !device.enabled,
+      )
+    ) {
+      const environmentId = mailbox.environmentId;
+      void ensureMailboxDeviceIdLoaded().then((deviceId) => {
+        if (disposed || AppState.currentState === "background") return;
+        const latest = appAtomRegistry.get(mailboxStateAtom);
+        const notifications =
+          latest.state === "ready" && latest.environmentId === environmentId
+            ? latest.view.notifications
+            : mailbox.view.notifications;
+        if (isMailNotificationsMutedForDevice(notifications, deviceId)) {
+          dismissMailArrivalNotice();
+          return;
+        }
+        announceArrivals(environmentId, arrived);
+      });
+      return;
+    }
+    announceArrivals(mailbox.environmentId, arrived);
   };
   onMailboxChange(appAtomRegistry.get(mailboxStateAtom));
   const unsubscribe = appAtomRegistry.subscribe(mailboxStateAtom, onMailboxChange);
   return () => {
+    disposed = true;
     unsubscribe();
     mailArrivalTracker.clear();
     mailPushDeduplicator.clear();

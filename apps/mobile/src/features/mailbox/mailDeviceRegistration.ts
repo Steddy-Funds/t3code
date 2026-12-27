@@ -41,6 +41,8 @@ import {
   isValidApnsDeviceToken,
   isValidMailBundleId,
   mailDeviceRegistrationSupport,
+  MISSING_ROW_BACKOFF_MAX_MS,
+  missingRowBackoffMs,
   normalizeMailDeviceName,
   type MailDeviceServerTarget,
 } from "./mailDeviceRegistrationCore";
@@ -105,17 +107,23 @@ const DEFAULT_REGISTRATION_STATE: MailDeviceRegistrationState = {
 };
 
 interface EnvironmentRuntimeState {
-  awaitingListing: boolean;
   lastSentForMissingToken: string | null;
+  missingBackoffToken: string | null;
+  missingSameTokenAttempts: number;
+  missingSameTokenRetryAt: number;
   failures: number;
   retryTimer: ReturnType<typeof setTimeout> | null;
+  retryTimerAt: number | null;
 }
 
 let registrationState: MailDeviceRegistrationState = DEFAULT_REGISTRATION_STATE;
 const stateListeners = new Set<() => void>();
 let cachedDeviceId: string | null = null;
 let deviceIdLoadInFlight: Promise<string | null> | null = null;
+let deviceIdLoadGeneration = 0;
 let cachedRegistrations: Readonly<Record<string, MailboxDeviceRegistrationRecord>> = {};
+let registrationsLoaded = false;
+let lastObservedPushToken: string | null = null;
 let promptedInMemory = false;
 let promptInFlight: Promise<void> | null = null;
 let installed = false;
@@ -184,13 +192,25 @@ function publishCurrentState(targets?: ReadonlyArray<ConnectedMailboxTarget>): v
   });
 }
 
-function ensureDeviceIdLoaded(): Promise<string | null> {
+export function getCachedMailboxDeviceId(): string | null {
+  return cachedDeviceId;
+}
+
+export function resetMailboxDeviceIdForTest(): void {
+  deviceIdLoadGeneration += 1;
+  cachedDeviceId = null;
+  deviceIdLoadInFlight = null;
+}
+
+export function ensureMailboxDeviceIdLoaded(): Promise<string | null> {
   if (cachedDeviceId !== null) return Promise.resolve(cachedDeviceId);
   if (deviceIdLoadInFlight !== null) return deviceIdLoadInFlight;
+  const generation = deviceIdLoadGeneration;
   const run = loadOrCreateMailboxDeviceId()
     .then((id) => {
+      if (generation !== deviceIdLoadGeneration) return null;
       cachedDeviceId = id;
-      publishCurrentState();
+      if (stateListeners.size > 0) publishCurrentState();
       return id;
     })
     .catch(() => null)
@@ -203,7 +223,7 @@ function ensureDeviceIdLoaded(): Promise<string | null> {
 
 const subscribeRegistrationState = (listener: () => void) => {
   stateListeners.add(listener);
-  void ensureDeviceIdLoaded();
+  void ensureMailboxDeviceIdLoaded();
   return () => {
     stateListeners.delete(listener);
   };
@@ -224,10 +244,13 @@ function runtimeStateFor(environmentId: EnvironmentId): EnvironmentRuntimeState 
   let state = envRuntimeStates.get(environmentId);
   if (!state) {
     state = {
-      awaitingListing: false,
       lastSentForMissingToken: null,
+      missingBackoffToken: null,
+      missingSameTokenAttempts: 0,
+      missingSameTokenRetryAt: 0,
       failures: 0,
       retryTimer: null,
+      retryTimerAt: null,
     };
     envRuntimeStates.set(environmentId, state);
   }
@@ -238,7 +261,20 @@ function clearRetry(state: EnvironmentRuntimeState): void {
   if (state.retryTimer !== null) {
     clearTimeout(state.retryTimer);
     state.retryTimer = null;
+    state.retryTimerAt = null;
   }
+}
+
+function scheduleRetryAt(state: EnvironmentRuntimeState, retryAt: number, force: boolean): void {
+  if (state.retryTimer !== null && state.retryTimerAt === retryAt) return;
+  clearRetry(state);
+  const delayMs = Math.max(1, retryAt - Date.now());
+  state.retryTimerAt = retryAt;
+  state.retryTimer = setTimeout(() => {
+    state.retryTimer = null;
+    state.retryTimerAt = null;
+    void scheduleSync({ force, observedToken: null });
+  }, delayMs);
 }
 
 function pruneDisconnectedEnvironments(targets: ReadonlyArray<ConnectedMailboxTarget>): void {
@@ -275,12 +311,25 @@ async function ensureFirstMailboxPermissionPrompt(): Promise<void> {
   return run;
 }
 
-async function resolvePushToken(observedToken: string | null): Promise<string | null> {
-  if (observedToken !== null) return observedToken;
+async function resolvePushToken(
+  observedToken: string | null,
+  force: boolean,
+): Promise<string | null> {
+  if (observedToken !== null) {
+    lastObservedPushToken = observedToken.toLowerCase();
+    return observedToken;
+  }
   const permission = await Notifications.getPermissionsAsync().catch(() => null);
   if (!permission?.granted) return null;
+  const cached = getCachedNativePushToken();
+  if (!force && cached !== null) {
+    lastObservedPushToken = cached.toLowerCase();
+    return cached;
+  }
   try {
-    return (await readNativePushToken()) ?? getCachedNativePushToken();
+    const resolved = (await readNativePushToken()) ?? getCachedNativePushToken();
+    if (resolved !== null) lastObservedPushToken = resolved.toLowerCase();
+    return resolved;
   } catch {
     return getCachedNativePushToken();
   }
@@ -308,7 +357,7 @@ async function runSyncPass(
   }
 
   try {
-    const deviceId = await ensureDeviceIdLoaded();
+    const deviceId = await ensureMailboxDeviceIdLoaded();
     if (generation !== syncGeneration || deviceId === null) return;
     if (!isValidMailBundleId(bundleId)) return;
 
@@ -317,14 +366,18 @@ async function runSyncPass(
       if (generation !== syncGeneration) return;
     }
 
-    const token = await resolvePushToken(options.observedToken);
+    const token = await resolvePushToken(options.observedToken, options.force);
     if (generation !== syncGeneration) return;
     if (token === null || !isValidApnsDeviceToken(token)) {
       return;
     }
 
-    cachedRegistrations = await loadMailboxDeviceRegistrations().catch(() => cachedRegistrations);
-    if (generation !== syncGeneration) return;
+    if (!registrationsLoaded) {
+      const loaded = await loadMailboxDeviceRegistrations().catch(() => ({}));
+      if (generation !== syncGeneration) return;
+      cachedRegistrations = { ...loaded, ...cachedRegistrations };
+      registrationsLoaded = true;
+    }
 
     const latestTargets = appAtomRegistry.get(connectedMailboxTargetsAtom);
     pruneDisconnectedEnvironments(latestTargets);
@@ -345,7 +398,19 @@ async function runSyncPass(
       const listed = target.notifications.devices.some(
         (device) => device.kind === "iphone" && device.id === deviceId,
       );
-      if (listed) envState.awaitingListing = false;
+      if (listed) {
+        envState.failures = 0;
+        clearRetry(envState);
+      }
+      if (envState.missingBackoffToken !== null && envState.missingBackoffToken !== desired.token) {
+        envState.missingBackoffToken = null;
+        envState.missingSameTokenAttempts = 0;
+        envState.missingSameTokenRetryAt = 0;
+        clearRetry(envState);
+      }
+      if (!options.force && envState.failures > 0 && envState.retryTimer !== null) {
+        continue;
+      }
 
       const saved = cachedRegistrations[envKey] ?? null;
       const decision = decideMailDeviceSyncAction({
@@ -353,12 +418,17 @@ async function runSyncPass(
         sessionId: target.sessionId,
         notifications: target.notifications,
         saved,
-        awaitingServerListing: envState.awaitingListing,
         desired,
         lastSentForMissingToken: envState.lastSentForMissingToken,
+        missingSameTokenRetryAt: envState.missingSameTokenRetryAt,
         now,
         force: options.force,
       });
+
+      if (decision.kind === "wait") {
+        scheduleRetryAt(envState, decision.retryAt, false);
+        continue;
+      }
 
       if (decision.kind !== "register") {
         continue;
@@ -384,30 +454,43 @@ async function runSyncPass(
       if (generation !== syncGeneration) return;
 
       if (result._tag === "Success") {
+        const registeredAt = Date.now();
         envState.failures = 0;
-        envState.awaitingListing = !listed;
         if (decision.reason === "missing-token") {
           envState.lastSentForMissingToken = desired.token;
         } else if (listed) {
           envState.lastSentForMissingToken = null;
         }
+        if (
+          decision.reason === "missing" &&
+          envState.missingBackoffToken === desired.token &&
+          registeredAt < envState.missingSameTokenRetryAt + MISSING_ROW_BACKOFF_MAX_MS
+        ) {
+          envState.missingSameTokenAttempts += 1;
+        } else {
+          envState.missingBackoffToken = desired.token;
+          envState.missingSameTokenAttempts = 1;
+        }
+        envState.missingSameTokenRetryAt =
+          registeredAt + missingRowBackoffMs(envState.missingSameTokenAttempts);
+        if (!listed) {
+          scheduleRetryAt(envState, envState.missingSameTokenRetryAt, false);
+        }
+
         const nextRecord: MailboxDeviceRegistrationRecord = {
           sessionId: target.sessionId,
           token: desired.token,
           environment: desired.environment,
           bundleId: desired.bundleId,
           name: desired.name,
-          registeredAt: Date.now(),
+          registeredAt,
         };
         cachedRegistrations = { ...cachedRegistrations, [envKey]: nextRecord };
         await saveMailboxDeviceRegistration(envKey, nextRecord).catch(() => undefined);
       } else if (envState.failures < MAX_REGISTER_RETRIES) {
         const delayMs = RETRY_BASE_MS * 2 ** envState.failures;
         envState.failures += 1;
-        envState.retryTimer = setTimeout(() => {
-          envState.retryTimer = null;
-          scheduleSync({ force: options.force, observedToken: null });
-        }, delayMs);
+        scheduleRetryAt(envState, Date.now() + delayMs, options.force);
       }
     }
   } finally {
@@ -456,19 +539,25 @@ export function refreshMailDeviceRegistration(options?: {
   if (!mailDeviceRegistrationSupport(Platform.OS, apsEnvironment).supported) {
     return Promise.resolve();
   }
+  const force = options?.force === true;
   for (const state of envRuntimeStates.values()) {
-    state.awaitingListing = false;
-    state.lastSentForMissingToken = null;
     state.failures = 0;
+    if (force) {
+      state.lastSentForMissingToken = null;
+      state.missingBackoffToken = null;
+      state.missingSameTokenAttempts = 0;
+      state.missingSameTokenRetryAt = 0;
+      clearRetry(state);
+    }
   }
-  return scheduleSync({ force: options?.force === true, observedToken: null });
+  return scheduleSync({ force, observedToken: null });
 }
 
 export async function setMailDeviceEnabledOnConnectedMailboxes(
   enabled: boolean,
   environmentIds?: ReadonlyArray<EnvironmentId>,
 ): Promise<{ readonly ok: boolean; readonly error: unknown }> {
-  const deviceId = await ensureDeviceIdLoaded();
+  const deviceId = await ensureMailboxDeviceIdLoaded();
   if (deviceId === null) {
     return { ok: false, error: null };
   }
@@ -530,7 +619,7 @@ export function installMailDeviceRegistration(): () => void {
   installed = true;
   syncGeneration += 1;
 
-  void ensureDeviceIdLoaded();
+  void ensureMailboxDeviceIdLoaded();
 
   const unsubscribeTargets = appAtomRegistry.subscribe(
     connectedMailboxTargetsAtom,
@@ -542,18 +631,23 @@ export function installMailDeviceRegistration(): () => void {
   );
 
   const unsubscribeToken = subscribeNativePushToken((token) => {
+    const normalized = token.trim().toLowerCase();
+    if (normalized.length === 0 || normalized === lastObservedPushToken) return;
+    lastObservedPushToken = normalized;
     for (const state of envRuntimeStates.values()) {
-      state.awaitingListing = false;
+      state.failures = 0;
       state.lastSentForMissingToken = null;
+      state.missingBackoffToken = null;
+      state.missingSameTokenAttempts = 0;
+      state.missingSameTokenRetryAt = 0;
+      clearRetry(state);
     }
-    void scheduleSync({ force: false, observedToken: token });
+    void scheduleSync({ force: false, observedToken: normalized });
   });
 
   const appStateSubscription = AppState.addEventListener("change", (nextState) => {
     if (nextState !== "active") return;
     for (const state of envRuntimeStates.values()) {
-      state.awaitingListing = false;
-      state.lastSentForMissingToken = null;
       state.failures = 0;
     }
     void scheduleSync({ force: false, observedToken: null });
@@ -566,8 +660,12 @@ export function installMailDeviceRegistration(): () => void {
     activeSync = null;
     syncingNow = false;
     updatingNow = false;
+    deviceIdLoadGeneration += 1;
     cachedDeviceId = null;
     deviceIdLoadInFlight = null;
+    cachedRegistrations = {};
+    registrationsLoaded = false;
+    lastObservedPushToken = null;
     unsubscribeTargets();
     unsubscribeToken();
     appStateSubscription.remove();

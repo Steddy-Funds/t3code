@@ -35,7 +35,7 @@ export function subscribeNativePushToken(listener: PushTokenListener): () => voi
   if (pushTokenSubscription === null && (Platform.OS === "ios" || Platform.OS === "android")) {
     pushTokenSubscription = Notifications.addPushTokenListener((token) => {
       const normalized = normalizePlatformToken(token);
-      if (normalized === null) return;
+      if (normalized === null || normalized === lastNativePushToken) return;
       observeNativePushToken(normalized);
       for (const subscriber of Array.from(listeners)) subscriber(normalized);
     });

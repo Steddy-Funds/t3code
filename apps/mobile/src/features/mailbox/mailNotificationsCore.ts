@@ -1,5 +1,10 @@
 import { mailAgentName } from "@t3tools/client-runtime/state/mailbox";
-import { type EnvironmentId, mailNeedsAttention, type MailSummary } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  mailNeedsAttention,
+  type MailNotifications,
+  type MailSummary,
+} from "@t3tools/contracts";
 
 import {
   encodeMailDeepLink,
@@ -58,6 +63,17 @@ export function mailMessageVersion(mail: Pick<MailSummary, "queuedAt" | "sentAt"
   return mail.queuedAt ?? mail.sentAt;
 }
 
+export function isMailNotificationsMutedForDevice(
+  notifications: MailNotifications | undefined,
+  deviceId: string | null,
+): boolean {
+  if (!notifications || deviceId === null) return false;
+  const listed = notifications.devices.find(
+    (device) => device.kind === "iphone" && device.id === deviceId,
+  );
+  return listed !== undefined && !listed.enabled;
+}
+
 interface TrackedLocalMailDelivery {
   readonly environmentId: string;
   readonly mailId: string;
@@ -65,15 +81,13 @@ interface TrackedLocalMailDelivery {
   readonly recordedAt: number;
   status: "pending" | "notified" | "failed";
   readonly notified: Promise<boolean>;
-  matchedLegacyPush: boolean;
 }
 
 interface TrackedRemoteMailPresentation {
   readonly environmentId: string;
   readonly mailId: string;
-  readonly messageVersion: string | null;
+  readonly messageVersion: string;
   readonly recordedAt: number;
-  consumedByVersion: string | null;
 }
 
 export interface MailPushDeduplicator {
@@ -83,15 +97,8 @@ export interface MailPushDeduplicator {
     messageVersion: string,
     notified: Promise<boolean>,
   ) => void;
-  readonly shouldSuppressRemotePush: (
-    target: MailNotificationTarget,
-    currentMessageVersion?: string | null,
-  ) => boolean | Promise<boolean>;
+  readonly shouldSuppressRemotePush: (target: MailNotificationTarget) => boolean | Promise<boolean>;
   readonly recordRemotePresented: (target: MailNotificationTarget) => void;
-  readonly observeInitialSnapshot: (
-    environmentId: string,
-    mails: ReadonlyArray<Pick<MailSummary, "id" | "queuedAt" | "sentAt">>,
-  ) => void;
   readonly wasRemotePresented: (
     environmentId: string,
     mailId: string,
@@ -142,115 +149,56 @@ export function createMailPushDeduplicator(now: () => number = Date.now): MailPu
         recordedAt: now(),
         status: "pending",
         notified: settled,
-        matchedLegacyPush: false,
       };
       localDeliveries.push(entry);
       if (localDeliveries.length > MAX_TRACKED_MAIL_DELIVERIES) localDeliveries.shift();
     },
 
-    shouldSuppressRemotePush(target, currentMessageVersion) {
+    shouldSuppressRemotePush(target) {
       prune();
-      if (target.queuedAt !== undefined) {
-        const match = localDeliveries.find(
-          (entry) =>
-            entry.environmentId === target.environmentId &&
-            entry.mailId === target.mailId &&
-            entry.messageVersion === target.queuedAt,
-        );
-        if (!match || match.status === "failed") return false;
-        if (match.status === "notified") return true;
-        return match.notified;
+      if (target.queuedAt === undefined) {
+        return false;
       }
-
-      for (let index = localDeliveries.length - 1; index >= 0; index -= 1) {
-        const entry = localDeliveries[index]!;
-        if (
-          entry.environmentId !== target.environmentId ||
-          entry.mailId !== target.mailId ||
-          entry.status === "failed" ||
-          entry.matchedLegacyPush
-        ) {
-          continue;
-        }
-        if (
-          currentMessageVersion !== undefined &&
-          currentMessageVersion !== null &&
-          entry.messageVersion !== currentMessageVersion
-        ) {
-          return false;
-        }
-        if (entry.status === "notified") {
-          entry.matchedLegacyPush = true;
-          return true;
-        }
-        return entry.notified.then((ok) => {
-          if (ok) entry.matchedLegacyPush = true;
-          return ok;
-        });
-      }
-      return false;
+      const match = localDeliveries.find(
+        (entry) =>
+          entry.environmentId === target.environmentId &&
+          entry.mailId === target.mailId &&
+          entry.messageVersion === target.queuedAt,
+      );
+      if (!match || match.status === "failed") return false;
+      if (match.status === "notified") return true;
+      return match.notified;
     },
 
     recordRemotePresented(target) {
       prune();
-      const messageVersion = target.queuedAt ?? null;
-      if (messageVersion !== null) {
-        const existingIndex = remotePresentations.findIndex(
-          (entry) =>
-            entry.environmentId === target.environmentId &&
-            entry.mailId === target.mailId &&
-            entry.messageVersion === messageVersion,
-        );
-        if (existingIndex !== -1) remotePresentations.splice(existingIndex, 1);
-      }
+      if (target.queuedAt === undefined) return;
+      const messageVersion = target.queuedAt;
+      const existingIndex = remotePresentations.findIndex(
+        (entry) =>
+          entry.environmentId === target.environmentId &&
+          entry.mailId === target.mailId &&
+          entry.messageVersion === messageVersion,
+      );
+      if (existingIndex !== -1) remotePresentations.splice(existingIndex, 1);
       remotePresentations.push({
         environmentId: target.environmentId,
         mailId: target.mailId,
         messageVersion,
         recordedAt: now(),
-        consumedByVersion: null,
       });
       if (remotePresentations.length > MAX_TRACKED_MAIL_DELIVERIES) remotePresentations.shift();
-    },
-
-    observeInitialSnapshot(environmentId, mails) {
-      prune();
-      if (remotePresentations.length === 0) return;
-      const versionByMailId = new Map<string, string>();
-      for (const mail of mails) {
-        versionByMailId.set(String(mail.id), mailMessageVersion(mail));
-      }
-      for (const entry of remotePresentations) {
-        if (
-          entry.environmentId === environmentId &&
-          entry.messageVersion === null &&
-          entry.consumedByVersion === null
-        ) {
-          const version = versionByMailId.get(entry.mailId);
-          if (version !== undefined) entry.consumedByVersion = version;
-        }
-      }
     },
 
     wasRemotePresented(environmentId, mailId, messageVersion) {
       prune();
       for (let index = remotePresentations.length - 1; index >= 0; index -= 1) {
         const entry = remotePresentations[index]!;
-        if (entry.environmentId !== environmentId || entry.mailId !== mailId) continue;
-        if (entry.messageVersion === messageVersion) return true;
-      }
-      for (let index = remotePresentations.length - 1; index >= 0; index -= 1) {
-        const entry = remotePresentations[index]!;
         if (
-          entry.environmentId !== environmentId ||
-          entry.mailId !== mailId ||
-          entry.messageVersion !== null
+          entry.environmentId === environmentId &&
+          entry.mailId === mailId &&
+          entry.messageVersion === messageVersion
         ) {
-          continue;
-        }
-        if (entry.consumedByVersion === messageVersion) return true;
-        if (entry.consumedByVersion === null) {
-          entry.consumedByVersion = messageVersion;
           return true;
         }
       }

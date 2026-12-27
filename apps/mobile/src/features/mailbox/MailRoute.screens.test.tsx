@@ -34,6 +34,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { environmentCatalog } from "../../connection/catalog";
 import { connectionAtomRuntime } from "../../connection/runtime";
+import * as imperativePersistence from "../../persistence/imperative";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
@@ -47,6 +48,7 @@ import { MailBundleDetailsPane } from "./bundle/MailBundleDetailsPane";
 import { MailBundleRow } from "./bundle/MailBundleRow";
 import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import { MailboxScreen } from "./MailboxScreen";
+import { resetMailboxDeviceIdForTest } from "./mailDeviceRegistration";
 import { mailboxStateAtom, type MailboxState } from "./mailboxState";
 import { MailCommentStrip } from "./MailCommentStrip";
 import { MailComposer } from "./MailComposer";
@@ -155,6 +157,8 @@ async function renderNode(node: ReactNode, registry = makeRegistry()) {
 
 afterEach(async () => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
+  resetMailboxDeviceIdForTest();
   if (root !== null) {
     await act(async () => {
       root!.unmount();
@@ -933,9 +937,99 @@ describe("isBudgetAlertRingingByMail", () => {
           queuedAt: "2026-12-25T20:01:00.000Z",
         }),
       ).toBe(false);
+      expect(
+        await suppressesRemoteMailPush({
+          environmentId: String(ENV),
+          mailId: String(MAIL_A),
+        }),
+      ).toBe(false);
     } finally {
       dispose();
       unmountMail();
+    }
+  });
+
+  it("stays quiet in the foreground when this phone is switched off on the mailbox", async () => {
+    const deviceId = "00000000-0000-4000-8000-000000000777";
+    vi.spyOn(imperativePersistence, "loadOrCreateMailboxDeviceId").mockResolvedValue(deviceId);
+    vi.spyOn(Notifications, "getPermissionsAsync").mockResolvedValue({
+      granted: true,
+      ios: { allowsSound: true },
+    } as never);
+    const scheduleNotification = vi
+      .spyOn(Notifications, "scheduleNotificationAsync")
+      .mockResolvedValue("local-1");
+    const firstAt = IsoDateTime.make("2026-12-25T20:00:00.000Z");
+    const makeReady = (mails: ReadonlyArray<MailSummary>, enabled: boolean): MailboxState => ({
+      state: "ready",
+      environmentId: ENV,
+      name: "desk",
+      away: null,
+      view: {
+        mails,
+        icons: {},
+        now: firstAt,
+        counts: { open: mails.length, incoming: 0 },
+        stuck: [],
+        closedRevision: 0,
+        notifications: {
+          hasApnsKey: true,
+          devices: [
+            {
+              id: deviceId,
+              name: "iPhone",
+              kind: "iphone",
+              enabled,
+              hasToken: true,
+            },
+          ],
+        },
+      },
+    });
+    const newMail = {
+      id: MAIL_A,
+      revision: 1,
+      kind: "question",
+      status: { state: "open" },
+      title: "Quiet when off",
+      sentAt: firstAt,
+      queuedAt: firstAt,
+      opened: false,
+      questionCount: 1,
+      fileCount: 0,
+      origin,
+    } as unknown as MailSummary;
+    const mailNode = appAtomRegistry.ensureNode(mailboxStateAtom);
+    mailNode.setInitialValue(makeReady([], false));
+    const unmountMail = appAtomRegistry.mount(mailboxStateAtom);
+    const dispose = installMailNotifications();
+
+    try {
+      for (let i = 0; i < 6; i += 1) await Promise.resolve();
+      mailNode.setInitialValue(makeReady([newMail], false));
+      for (let i = 0; i < 6; i += 1) await Promise.resolve();
+      expect(scheduleNotification).not.toHaveBeenCalled();
+
+      const secondMail = {
+        ...newMail,
+        id: MAIL_C,
+        title: "Rings when on",
+      } as unknown as MailSummary;
+      let markScheduled!: () => void;
+      const scheduled = new Promise<void>((resolve) => {
+        markScheduled = resolve;
+      });
+      scheduleNotification.mockImplementationOnce(async () => {
+        markScheduled();
+        return "local-2";
+      });
+      mailNode.setInitialValue(makeReady([newMail, secondMail], true));
+      await scheduled;
+      expect(scheduleNotification).toHaveBeenCalledTimes(1);
+    } finally {
+      dispose();
+      unmountMail();
+      resetMailboxDeviceIdForTest();
     }
   });
 });

@@ -9,6 +9,9 @@ import {
   isValidMailBundleId,
   MAIL_DEVICE_REFRESH_INTERVAL_MS,
   mailDeviceRegistrationSupport,
+  MISSING_ROW_BACKOFF_INITIAL_MS,
+  MISSING_ROW_BACKOFF_MAX_MS,
+  missingRowBackoffMs,
   normalizeMailDeviceName,
   resolveMailNotificationsSwitchState,
 } from "./mailDeviceRegistrationCore";
@@ -124,7 +127,6 @@ describe("decideMailDeviceSyncAction", () => {
         sessionId: "session-1",
         notifications: notificationsWith([]),
         saved: null,
-        awaitingServerListing: false,
         desired: DESIRED,
         lastSentForMissingToken: null,
         now: BASE_TIME,
@@ -140,7 +142,6 @@ describe("decideMailDeviceSyncAction", () => {
           { id: DEVICE_ID, name: DESIRED.name, kind: "iphone", enabled: true, hasToken: true },
         ]),
         saved: savedRecord(),
-        awaitingServerListing: false,
         desired: DESIRED,
         lastSentForMissingToken: null,
         now: BASE_TIME + 1_000,
@@ -160,7 +161,6 @@ describe("decideMailDeviceSyncAction", () => {
         sessionId: "session-1",
         notifications: listedOff,
         saved: savedRecord(),
-        awaitingServerListing: false,
         desired: DESIRED,
         lastSentForMissingToken: null,
         now: BASE_TIME + 1_000,
@@ -174,7 +174,6 @@ describe("decideMailDeviceSyncAction", () => {
         sessionId: "session-1",
         notifications: listedOff,
         saved: savedRecord(),
-        awaitingServerListing: false,
         desired: { ...DESIRED, token: "11223344" },
         lastSentForMissingToken: null,
         now: BASE_TIME + 1_000,
@@ -188,7 +187,6 @@ describe("decideMailDeviceSyncAction", () => {
         sessionId: "session-2",
         notifications: listedOff,
         saved: savedRecord(),
-        awaitingServerListing: false,
         desired: DESIRED,
         lastSentForMissingToken: null,
         now: BASE_TIME + 1_000,
@@ -202,7 +200,6 @@ describe("decideMailDeviceSyncAction", () => {
         sessionId: "session-1",
         notifications: listedOff,
         saved: savedRecord(),
-        awaitingServerListing: false,
         desired: DESIRED,
         lastSentForMissingToken: null,
         now: BASE_TIME + MAIL_DEVICE_REFRESH_INTERVAL_MS,
@@ -211,7 +208,7 @@ describe("decideMailDeviceSyncAction", () => {
     ).toEqual({ kind: "register", reason: "updated" });
   });
 
-  it("re-registers once when the mailbox cleared the token without looping on the same token", () => {
+  it("does not re-register the same cleared token and only re-registers when a new token arrives", () => {
     const missingToken = notificationsWith([
       { id: DEVICE_ID, name: DESIRED.name, kind: "iphone", enabled: true, hasToken: false },
     ]);
@@ -222,7 +219,19 @@ describe("decideMailDeviceSyncAction", () => {
         sessionId: "session-1",
         notifications: missingToken,
         saved: savedRecord(),
-        awaitingServerListing: false,
+        desired: DESIRED,
+        lastSentForMissingToken: null,
+        now: BASE_TIME + 1_000,
+        force: false,
+      }),
+    ).toEqual({ kind: "noop" });
+
+    expect(
+      decideMailDeviceSyncAction({
+        deviceId: DEVICE_ID,
+        sessionId: "session-1",
+        notifications: missingToken,
+        saved: null,
         desired: DESIRED,
         lastSentForMissingToken: null,
         now: BASE_TIME + 1_000,
@@ -235,8 +244,7 @@ describe("decideMailDeviceSyncAction", () => {
         deviceId: DEVICE_ID,
         sessionId: "session-1",
         notifications: missingToken,
-        saved: savedRecord(),
-        awaitingServerListing: false,
+        saved: null,
         desired: DESIRED,
         lastSentForMissingToken: DESIRED.token,
         now: BASE_TIME + 2_000,
@@ -250,7 +258,6 @@ describe("decideMailDeviceSyncAction", () => {
         sessionId: "session-1",
         notifications: missingToken,
         saved: savedRecord(),
-        awaitingServerListing: false,
         desired: { ...DESIRED, token: "55667788" },
         lastSentForMissingToken: DESIRED.token,
         now: BASE_TIME + 2_000,
@@ -259,17 +266,37 @@ describe("decideMailDeviceSyncAction", () => {
     ).toEqual({ kind: "register", reason: "missing-token" });
   });
 
-  it("re-registers whenever the phone row is missing after removal or a revoked session", () => {
+  it("re-registers when the phone row is missing with growing backoff from 1 minute up to 1 hour", () => {
+    expect(missingRowBackoffMs(0)).toBe(0);
+    expect(missingRowBackoffMs(1)).toBe(MISSING_ROW_BACKOFF_INITIAL_MS);
+    expect(missingRowBackoffMs(2)).toBe(2 * MISSING_ROW_BACKOFF_INITIAL_MS);
+    expect(missingRowBackoffMs(3)).toBe(4 * MISSING_ROW_BACKOFF_INITIAL_MS);
+    expect(missingRowBackoffMs(10)).toBe(MISSING_ROW_BACKOFF_MAX_MS);
+
     expect(
       decideMailDeviceSyncAction({
         deviceId: DEVICE_ID,
         sessionId: "session-1",
         notifications: notificationsWith([]),
         saved: savedRecord(),
-        awaitingServerListing: false,
         desired: DESIRED,
         lastSentForMissingToken: null,
+        missingSameTokenRetryAt: BASE_TIME + MISSING_ROW_BACKOFF_INITIAL_MS,
         now: BASE_TIME + 1_000,
+        force: false,
+      }),
+    ).toEqual({ kind: "wait", retryAt: BASE_TIME + MISSING_ROW_BACKOFF_INITIAL_MS });
+
+    expect(
+      decideMailDeviceSyncAction({
+        deviceId: DEVICE_ID,
+        sessionId: "session-1",
+        notifications: notificationsWith([]),
+        saved: savedRecord(),
+        desired: DESIRED,
+        lastSentForMissingToken: null,
+        missingSameTokenRetryAt: BASE_TIME + MISSING_ROW_BACKOFF_INITIAL_MS,
+        now: BASE_TIME + MISSING_ROW_BACKOFF_INITIAL_MS,
         force: false,
       }),
     ).toEqual({ kind: "register", reason: "missing" });
@@ -280,27 +307,13 @@ describe("decideMailDeviceSyncAction", () => {
         sessionId: "session-2",
         notifications: notificationsWith([]),
         saved: savedRecord(),
-        awaitingServerListing: false,
-        desired: DESIRED,
+        desired: { ...DESIRED, token: "11223344" },
         lastSentForMissingToken: null,
-        now: BASE_TIME + 2 * 60 * 60 * 1_000,
+        missingSameTokenRetryAt: BASE_TIME + MISSING_ROW_BACKOFF_INITIAL_MS,
+        now: BASE_TIME + 1_000,
         force: false,
       }),
     ).toEqual({ kind: "register", reason: "missing" });
-
-    expect(
-      decideMailDeviceSyncAction({
-        deviceId: DEVICE_ID,
-        sessionId: "session-1",
-        notifications: notificationsWith([]),
-        saved: savedRecord(),
-        awaitingServerListing: true,
-        desired: DESIRED,
-        lastSentForMissingToken: null,
-        now: BASE_TIME + 100,
-        force: false,
-      }),
-    ).toEqual({ kind: "noop" });
   });
 });
 

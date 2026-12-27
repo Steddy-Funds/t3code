@@ -1,10 +1,18 @@
 import { requireOptionalNativeModule, type EventSubscription } from "expo";
 
+export type FireBackgroundOutcome = "sent" | "queued" | "failed";
+
+export interface FireQueueChangedEvent {
+  readonly itemId?: string;
+}
+
 interface AppIntentsModule {
   consumeLaunchHref(): string | null;
+  notifyFireItemSettled?: (itemId: string, outcome: FireBackgroundOutcome) => void;
+  addListener(event: "onLaunchHref", listener: () => void): EventSubscription;
   addListener(
-    event: "onLaunchHref" | "onFireQueueChanged",
-    listener: () => void,
+    event: "onFireQueueChanged",
+    listener: (event?: FireQueueChangedEvent) => void,
   ): EventSubscription;
 }
 
@@ -22,8 +30,14 @@ export function addLaunchHrefListener(listener: () => void): () => void {
   return () => subscription.remove();
 }
 
-export function addFireQueueChangedListener(listener: () => void): () => void {
+export function addFireQueueChangedListener(
+  listener: (event?: FireQueueChangedEvent) => void,
+): () => void {
   if (native === null) return () => {};
   const subscription = native.addListener("onFireQueueChanged", listener);
   return () => subscription.remove();
+}
+
+export function notifyFireItemSettled(itemId: string, outcome: FireBackgroundOutcome): void {
+  native?.notifyFireItemSettled?.(itemId, outcome);
 }

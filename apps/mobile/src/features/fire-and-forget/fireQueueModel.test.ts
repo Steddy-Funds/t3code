@@ -1,0 +1,93 @@
+import { EnvironmentId, FireError, FireInput } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { mSource } from "gt-react-native";
+import { expect, it } from "vite-plus/test";
+
+import {
+  fireQueueFailure,
+  fireSubmission,
+  parseFireQueueItem,
+  resolveFireTarget,
+  type FireQueueTarget,
+} from "./fireQueueModel";
+
+const first = EnvironmentId.make("first");
+const second = EnvironmentId.make("second");
+const legacy = EnvironmentId.make("legacy");
+const fire = { environmentId: first, method: "fire.send" } as const;
+const other = { environmentId: second, method: "fire.send" } as const;
+const scratch = { environmentId: legacy, method: "scratch" } as const;
+const recent = () => [second, legacy, first];
+const siri = {
+  id: "one",
+  commandId: "fire:one",
+  messageId: "message",
+  threadId: "thread",
+  firedAt: "2026-01-01T00:00:00Z",
+  source: "siri",
+  status: "pending",
+  text: "A message",
+};
+const restart = (value: unknown) => parseFireQueueItem(JSON.parse(JSON.stringify(value)))!;
+const decodeFireInput = Schema.decodeUnknownSync(FireInput);
+
+it("routes new notes to the chosen connected server, a capable server, then the most recent scratch server", () => {
+  const targets = [scratch, fire, other];
+  expect(resolveFireTarget(targets, second, undefined, recent)).toEqual(other);
+  expect(resolveFireTarget(targets, legacy, undefined, recent)).toEqual(scratch);
+  expect(resolveFireTarget(targets, null, undefined, recent)).toEqual(fire);
+  const fallback: FireQueueTarget = { environmentId: second, method: "scratch" };
+  expect(resolveFireTarget([scratch, fallback], null, undefined, recent)).toEqual(fallback);
+  expect(resolveFireTarget([], null, undefined, recent)).toBeNull();
+});
+
+it("recovers a legacy Siri entry and replays a lost reply only on its original server and protocol", () => {
+  const item = restart(siri);
+  const firstTry = fireSubmission(item, fire, siri.text);
+  const pending = restart(firstTry.sending);
+  expect(pending.status).toBe("pending");
+  expect(resolveFireTarget([other, scratch], second, pending.target, recent)).toBeNull();
+  expect(
+    resolveFireTarget([{ ...fire, method: "scratch" }], null, pending.target, recent),
+  ).toBeNull();
+  const retry = resolveFireTarget([other, fire], second, pending.target, recent);
+  expect(retry).toEqual(fire);
+  expect(fireSubmission(pending, retry!, pending.text!).input).toEqual(
+    decodeFireInput({
+      commandId: siri.commandId,
+      threadId: siri.threadId,
+      messageId: siri.messageId,
+      firedAt: siri.firedAt,
+      text: siri.text,
+      attachments: [],
+    }),
+  );
+  expect(parseFireQueueItem({ ...siri, target: { method: "fire.send" } })).toBeNull();
+});
+
+it("keeps a recorded note and transcript when offline, but a refusal waits for Retry even after a disconnect", () => {
+  const note = restart({
+    ...siri,
+    source: "voice-note",
+    text: undefined,
+    audioFileName: "one.m4a",
+  });
+  const { sending } = fireSubmission(
+    { ...note, transcriptionModel: "configured" },
+    fire,
+    "Voice message",
+  );
+  expect(
+    fireQueueFailure(sending, { _tag: "EnvironmentRpcUnavailableError" }, true, mSource).status,
+  ).toBe("pending");
+  const detail = "This server accepts only signed messages.";
+  const error = new FireError({ detail, reason: "refused", signedOnly: { reason: "unsigned" } });
+  expect(restart(fireQueueFailure(sending, error, false, mSource))).toMatchObject({
+    status: "failed",
+    error: detail,
+    target: fire,
+    text: "Voice message",
+    audioFileName: "one.m4a",
+    transcriptionModel: "configured",
+  });
+});

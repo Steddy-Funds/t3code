@@ -1,3 +1,4 @@
+import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("expo-secure-store", () => ({
@@ -10,6 +11,13 @@ vi.mock("./mobile-database", () => ({ MobileDatabase: {} }));
 import { sanitizePreferences, type Preferences } from "./mobile-preferences";
 
 describe("sanitizePreferences", () => {
+  it("preserves the chosen fire destination and the return to automatic routing", () => {
+    const fireEnvironmentId = EnvironmentId.make("selected");
+    expect(sanitizePreferences({ fireEnvironmentId })).toEqual({ fireEnvironmentId });
+    expect(sanitizePreferences({ fireEnvironmentId: null })).toEqual({ fireEnvironmentId: null });
+    expect(sanitizePreferences({ fireEnvironmentId: "" as never })).toEqual({});
+  });
+
   it("loads stored JSON without any of the new thread-management keys", () => {
     const legacy = {
       workingShelfEnabled: true,

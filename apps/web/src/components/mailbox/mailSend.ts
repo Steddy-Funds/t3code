@@ -683,12 +683,14 @@ export function delayMailBatch({
   environmentId,
   mailIds,
   until,
+  waitingReplyId,
   previousUntil = null,
   bundleId,
 }: {
   readonly environmentId: EnvironmentId;
   readonly mailIds: readonly [MailId, ...ReadonlyArray<MailId>];
   readonly until: string | null;
+  readonly waitingReplyId?: MailMessageId | undefined;
   readonly previousUntil?: string | null;
   readonly bundleId?: string;
 }): Promise<MailDelayResult> {
@@ -698,14 +700,21 @@ export function delayMailBatch({
     const result = await runAtomCommand(
       appAtomRegistry,
       mailboxEnvironment.delay,
-      { environmentId, input: { mailIds: [first, ...rest], until } },
+      {
+        environmentId,
+        input: {
+          mailIds: [first, ...rest],
+          until,
+          ...(waitingReplyId === undefined ? {} : { waitingReplyId }),
+        },
+      },
       { reportFailure: false },
     );
     if (isAtomCommandOutcomeUnknown(result)) return { state: "unclear" };
     if (result._tag === "Failure") {
       return { state: "refused", why: mailProblem(squashAtomCommandFailure(result)) };
     }
-    clearHeldDelay(refs);
+    if (waitingReplyId === undefined) clearHeldDelay(refs);
     if (until !== null) {
       const remainingMs = Math.min(DELAY_UNDO_MS, Date.parse(until) - Date.now());
       if (remainingMs > 0) {
@@ -726,18 +735,6 @@ export function delayMailBatch({
     return { state: "delayed" };
   });
 }
-
-export const delayMail = (
-  ref: MailRef,
-  until: string | null,
-  previousUntil: string | null = null,
-): Promise<MailDelayResult> =>
-  delayMailBatch({
-    environmentId: ref.environmentId,
-    mailIds: [ref.mailId],
-    until,
-    previousUntil,
-  });
 
 const TERMINAL_UNDO_ERRORS: ReadonlySet<string | null> = new Set([
   "MailNotFoundError",

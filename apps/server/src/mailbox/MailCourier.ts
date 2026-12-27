@@ -38,9 +38,12 @@ const growingPause = (failures: number) =>
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 
 const whatIsAsked = (asks: MailAnswersRequest["asks"]) =>
-  asks
-    .slice(0, ASKS_PER_REQUEST)
-    .map(({ mailId, after, closedAt }) => ({ mailId, after, closedAt }));
+  asks.slice(0, ASKS_PER_REQUEST).map(({ mailId, after, closedAt, waitingReplyId }) => ({
+    mailId,
+    after,
+    closedAt,
+    waitingReplyId,
+  }));
 
 interface FileOnItsWay {
   readonly offset: number;
@@ -90,39 +93,60 @@ const make = Effect.gen(function* () {
     yield* store.lost(mailbox, mailIds, now).pipe(store.change("courier.lost"));
   });
 
-  const sayOne = Effect.fn("MailCourier.sayOne")(function* (
+  const sending = new Set<MailMessageId>();
+  const send = Effect.fn("MailCourier.send")(function* (
     carrier: MailCarrier,
     { id: messageId, mailId, message }: OutboxStore.OutgoingSaid,
   ) {
     const now = yield* nowIso;
-    const mail = yield* store.startSending(mailId, now).pipe(store.keep("courier.startSending"));
-    if (mail === null) return;
+    const mail = yield* store
+      .startSending(mailId, messageId, now)
+      .pipe(store.keep("courier.startSending"));
+    if (mail === null) return null;
     const { envelope, key } = mail;
     const { by: _, files: attached, ...said } = message;
-    const { seq } =
-      messageId === MailMessageId.make(mailId)
-        ? { ...(yield* carrier.deliver({ envelope, key })), seq: 1 }
-        : yield* carrier.writeBack({ mailId, key, message: said, files: attached });
-    yield* store.delivered(messageId, seq, yield* nowIso).pipe(store.change("courier.delivered"));
+    return messageId === MailMessageId.make(mailId)
+      ? { ...(yield* carrier.deliver({ envelope, key })), seq: 1 }
+      : yield* carrier.writeBack({ mailId, key, message: said, files: attached });
+  });
+
+  const sayOne = Effect.fn("MailCourier.sayOne")(function* (
+    carrier: MailCarrier,
+    said: OutboxStore.OutgoingSaid,
+  ) {
+    const messageId = said.id;
+    const result = yield* Effect.acquireUseRelease(
+      Effect.sync(() => sending.add(messageId)),
+      () => send(carrier, said),
+      () => Effect.sync(() => sending.delete(messageId)),
+    );
+    if (result === null) return;
+    yield* store
+      .delivered(messageId, result, yield* nowIso)
+      .pipe(store.change("courier.delivered"));
+    if ("disposition" in result && result.disposition === "cancelled") yield* files.drop(messageId);
   });
 
   const afterRefusal = Effect.fn("MailCourier.afterRefusal")(function* (
     mailbox: EnvironmentId,
     { id: messageId, mailId }: OutboxStore.OutgoingSaid,
-    { refused }: MailRefusedError,
+    { refused, replyRefused }: MailRefusedError,
   ) {
-    switch (refused) {
-      case "mail_not_found":
-        yield* lost(mailbox, [mailId]);
-        return "next_mail" as const;
-      case "mail_closed":
-      case "message_id_reused":
-        yield* store.refused(messageId, yield* nowIso).pipe(store.change("courier.refused"));
-        return "next_message" as const;
-      default:
-        yield* Effect.logWarning("the mailbox can't take this message", { mailId, refused });
-        return "too_old" as const;
+    if (refused === "mail_not_found") {
+      yield* lost(mailbox, [mailId]);
+      return "next_mail" as const;
     }
+    if (
+      refused === "mail_closed" ||
+      refused === "message_id_reused" ||
+      (refused === "invalid_mail" && replyRefused)
+    ) {
+      yield* store.refused(messageId, yield* nowIso).pipe(store.change("courier.refused"));
+      yield* files.drop(messageId);
+      return "next_message" as const;
+    }
+    yield* Effect.logWarning("the mailbox can't take this message", { mailId, refused });
+    return "too_old" as const;
   });
 
   const say = Effect.fn("MailCourier.say")(
@@ -134,7 +158,13 @@ const make = Effect.gen(function* () {
         for (const said of ofMail) {
           const went = yield* sayOne(carrier, said).pipe(
             Effect.as("next_message" as const),
-            Effect.catchTags({ MailRefusedError: (error) => afterRefusal(mailbox, said, error) }),
+            Effect.catchTags({
+              MailRefusedError: (error) => afterRefusal(mailbox, said, error),
+              MailboxAwayError: (error) =>
+                error.reason === "mailbox_too_old" && said.message.deliverAt !== undefined
+                  ? Effect.succeed("too_old" as const)
+                  : Effect.fail(error),
+            }),
             (saying) => store.alone(mailId, saying),
           );
           if (went === "too_old") isTooOld = true;
@@ -250,7 +280,10 @@ const make = Effect.gen(function* () {
       notFound,
     }: MailAnswersResponse) {
       if (mails.length > 0) {
-        yield* store.takeNews(mailbox, mails, yield* nowIso).pipe(store.change("courier.takeNews"));
+        const cancelled = yield* store
+          .takeNews(mailbox, mails, yield* nowIso)
+          .pipe(store.change("courier.takeNews"));
+        yield* Effect.forEach(cancelled, files.drop, { discard: true });
       }
       if (notFound.length > 0) yield* lost(mailbox, notFound);
       return mails.length > 0 || notFound.length > 0;
@@ -258,7 +291,7 @@ const make = Effect.gen(function* () {
 
     return Effect.gen(function* () {
       const changes = yield* store.changes;
-      const readAsks = store.asks(mailbox).pipe(store.read("courier.asks"));
+      const readAsks = store.asks(mailbox, sending).pipe(store.read("courier.asks"));
       const [moving, ...others] = Arr.chunksOf(yield* readAsks, ASKS_PER_REQUEST);
       if (moving === undefined) return "until_change" as const;
       const other = others[turn++ % Math.max(1, others.length)];

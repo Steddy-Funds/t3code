@@ -2,7 +2,7 @@ import {
   isIndefiniteSnooze,
   snoozeDayTimeLabel,
 } from "@t3tools/client-runtime/state/thread-settled";
-import type { MailId } from "@t3tools/contracts";
+import type { MailId, MailMessageId } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { ClockIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -20,7 +20,7 @@ import { Button, InlineButton } from "../ui/button";
 import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
-import { delayMail, delayMailBatch, useIsAnyMailSending, useIsMailSending } from "./mailSend";
+import { delayMailBatch, useIsAnyMailSending, useIsMailSending } from "./mailSend";
 import type { MailRef } from "./mailStorage";
 import { useMailVoice } from "./MailVoice";
 
@@ -191,11 +191,13 @@ export function MailDelayedNotice({
   mailRef,
   mailTitle,
   until,
+  waitingReplyId,
   canDelay,
 }: {
   mailRef: MailRef;
   mailTitle: string;
   until: string;
+  waitingReplyId?: MailMessageId | undefined;
   canDelay: boolean;
 }) {
   const gt = useGT();
@@ -208,10 +210,16 @@ export function MailDelayedNotice({
     <div className="mb-4">
       <Alert variant="info" size="compact" role="status">
         <ClockIcon />
-        <AlertDescription>{gt`Put off until ${{ when }}`}</AlertDescription>
+        <AlertDescription>
+          {waitingReplyId ? gt`Reply due ${{ when }}` : gt`Put off until ${{ when }}`}
+        </AlertDescription>
         {canDelay ? (
           <AlertAction>
-            <BringBackMailButton mailRef={mailRef} mailTitle={mailTitle} />
+            <BringBackMailButton
+              mailRef={mailRef}
+              mailTitle={mailTitle}
+              waitingReplyId={waitingReplyId}
+            />
           </AlertAction>
         ) : null}
       </Alert>
@@ -238,10 +246,12 @@ export function MailReturnTime({ until }: { until: string }) {
 export function BringBackMailButton({
   mailRef,
   mailTitle,
+  waitingReplyId,
   inList = false,
 }: {
   mailRef: MailRef;
   mailTitle: string;
+  waitingReplyId?: MailMessageId | undefined;
   inList?: boolean;
 }) {
   const gt = useGT();
@@ -251,7 +261,12 @@ export function BringBackMailButton({
   const disabled = sending || sendPending;
   const bringBack = async () => {
     if (disabled) return;
-    const result = await delayMail(mailRef, null);
+    const result = await delayMailBatch({
+      environmentId: mailRef.environmentId,
+      mailIds: [mailRef.mailId],
+      until: null,
+      waitingReplyId,
+    });
     if (result.state === "unclear") {
       toastManager.add({
         type: "warning",

@@ -1,5 +1,12 @@
 import { forgetComposerPanelFill } from "@t3tools/client-runtime/state/composer-panel";
-import { mailAgentName, mailMachine, mailToOpenNext } from "@t3tools/client-runtime/state/mailbox";
+import {
+  isMailDelayed,
+  mailAgentName,
+  mailMachine,
+  mailRowTime,
+  mailToOpenNext,
+  replyBringingMailBack,
+} from "@t3tools/client-runtime/state/mailbox";
 import { isUsersTurn } from "@t3tools/client-runtime/state/mailReply";
 import {
   type EnvironmentId,
@@ -354,11 +361,12 @@ function MailPage({
                         {closed ? (
                           <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} />
                         ) : null}
-                        {mail.status.state === "delayed" ? (
+                        {isMailDelayed(mail) ? (
                           <MailDelayedNotice
                             mailRef={mailRef}
                             mailTitle={mail.title}
-                            until={mail.status.until}
+                            until={mailRowTime(mail)}
+                            waitingReplyId={replyBringingMailBack(mail)?.id}
                             canDelay={canDelay}
                           />
                         ) : null}

@@ -18,6 +18,7 @@ import {
   PEER_LINK_MAIL_FILE_ROUTE,
   PEER_LINK_MAIL_KEY_HEADER,
   PEER_LINK_MAIL_MESSAGES_ROUTE,
+  PEER_LINK_MAIL_SCHEDULED_REPLIES_ROUTE,
   PEER_LINK_MAIL_ROUTE,
   PEER_LINK_MAIL_USER_WORDS_ROUTE,
   PEER_LINK_MAIL_WITHDRAW_ROUTE,
@@ -164,11 +165,14 @@ export const linkCarriers = Effect.gen(function* () {
         MailDeliverRequest,
         Schema.decodeUnknownEffect(MailDeliverResponse),
       ),
-      writeBack: post(
-        PEER_LINK_MAIL_MESSAGES_ROUTE,
-        MailWriteBackRequest,
-        Schema.decodeUnknownEffect(MailWriteBackResponse),
-      ),
+      writeBack: (input) =>
+        post(
+          input.message.deliverAt === undefined
+            ? PEER_LINK_MAIL_MESSAGES_ROUTE
+            : PEER_LINK_MAIL_SCHEDULED_REPLIES_ROUTE,
+          MailWriteBackRequest,
+          Schema.decodeUnknownEffect(MailWriteBackResponse),
+        )(input),
       answers: (input) =>
         answers(input, Duration.sum(REQUEST_TIMEOUT, Duration.seconds(input.waitSeconds))),
       withdraw: post(

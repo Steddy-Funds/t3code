@@ -902,9 +902,13 @@ export function stripClientQuoteRecords(
 ): readonly ComposerContextRecord[] {
   let changed = false;
   const next = records.map((record) => {
-    if (record.kind === "quote" && "quote" in record && record.quote !== undefined) {
+    if (
+      record.kind === "quote" &&
+      "request" in record &&
+      (record.quote !== undefined || record.fired !== undefined)
+    ) {
       changed = true;
-      const { quote: _dropped, ...rest } = record;
+      const { quote: _quote, fired: _fired, ...rest } = record;
       return rest;
     }
     return record;

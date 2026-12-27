@@ -25,6 +25,7 @@ import {
   AuthRelayWriteScope,
   AuthTerminalOperateScope,
   ORCHESTRATION_V2_WS_METHODS,
+  type FireInput,
   type OrchestrationV2Command,
   type OrchestrationV2ThreadLaunchInput,
   AuthTerminalReadScope,
@@ -369,6 +370,7 @@ const sendsProviderSignOutPrompt = (method: string, payload: unknown): boolean =
     const message = (payload as OrchestrationV2ThreadLaunchInput).initialMessage;
     return message !== undefined && isProviderSignOutPrompt(message);
   }
+  if (method === WS_METHODS.fireSend) return isProviderSignOutPrompt(payload as FireInput);
   if (method !== ORCHESTRATION_V2_WS_METHODS.dispatchCommand) return false;
   const command = payload as OrchestrationV2Command;
   switch (command.type) {

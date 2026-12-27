@@ -60,6 +60,7 @@ import { readMailDraft, type MailRef } from "./mailDraft";
 import { isMailSending } from "./mailSend";
 import type { LocalMailUploadFile } from "./mailUpload";
 import { beginMailUploadPrep } from "./mailUploads";
+import { MAIL_DICTATION_ENABLED } from "./MailVoice";
 import type { MailReplyControl } from "./useMailReply";
 
 export function toUploadFiles(
@@ -125,8 +126,8 @@ export function MailComposer(props: {
     persistentDraft,
     selection: effectiveSelection,
     readSelection: () => effectiveSelection,
-    disabled: locked,
-    hidden: locked,
+    disabled: locked || !MAIL_DICTATION_ENABLED,
+    hidden: locked || !MAIL_DICTATION_ENABLED,
     onReveal: () => inputRef.current?.focus(),
     onLeftBeforeSending: (areWordsKept) =>
       notifyLeftBeforeSending({ title: control.mail.title, areWordsKept }),
@@ -463,7 +464,7 @@ export function MailComposer(props: {
                 ) : null}
               </View>
 
-              {locked ? null : (
+              {locked || !MAIL_DICTATION_ENABLED ? null : (
                 <ComposerDictationButton
                   size={chrome.controlSize}
                   state={voiceInput.state}

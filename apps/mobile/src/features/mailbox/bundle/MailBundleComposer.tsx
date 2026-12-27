@@ -71,7 +71,7 @@ import { readLoadedMail } from "../mailDraft";
 import { isMailBeingAnswered } from "../mailSend";
 import { useMailTextCommentLabel } from "../MailTextComments";
 import { beginMailUploadPrep } from "../mailUploads";
-import { useMailVoice } from "../MailVoice";
+import { MAIL_DICTATION_ENABLED, useMailVoice } from "../MailVoice";
 import {
   type BundleCommentEntry,
   type BundleFileEntry,
@@ -151,8 +151,8 @@ export function MailBundleComposer(props: {
     readResetGeneration: () => 0,
     selection: effectiveSelection,
     readSelection: () => effectiveSelection,
-    disabled: editorLocked,
-    hidden: locked,
+    disabled: editorLocked || !MAIL_DICTATION_ENABLED,
+    hidden: locked || !MAIL_DICTATION_ENABLED,
     onReveal: () => inputRef.current?.focus(),
     onLeftBeforeSending: (areWordsKept) =>
       notifyLeftBeforeSending({ title: bundle.title, areWordsKept }),
@@ -569,7 +569,7 @@ export function MailBundleComposer(props: {
               ) : null}
             </View>
 
-            {locked ? null : (
+            {locked || !MAIL_DICTATION_ENABLED ? null : (
               <ComposerDictationButton
                 size={chrome.controlSize}
                 state={voiceInput.state}

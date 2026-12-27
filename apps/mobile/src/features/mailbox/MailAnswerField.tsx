@@ -15,7 +15,7 @@ import {
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import { type AskedInMail, useSpokenAnswer } from "./mailDictation";
-import { useMailVoice } from "./MailVoice";
+import { MAIL_DICTATION_ENABLED, useMailVoice } from "./MailVoice";
 
 type SetAnswer = (answer: MailAnswer | null) => void;
 
@@ -41,7 +41,7 @@ export function MailAnswerField(props: {
           start: Math.min(selection.start, text.length),
           end: Math.min(selection.end, text.length),
         };
-  const canDictate = voice !== null && !disabled;
+  const canDictate = MAIL_DICTATION_ENABLED && voice !== null && !disabled;
   const sendPending = voice?.sendPending === true;
   const { ownerKey, persistentDraft, fitsAnswer } = useSpokenAnswer(asked);
   const voiceInput = useVoiceInputController({

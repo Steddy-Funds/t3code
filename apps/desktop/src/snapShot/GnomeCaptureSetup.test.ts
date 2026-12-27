@@ -69,6 +69,7 @@ it("installs exactly the bundled payload offline and leaves other extensions alo
 });
 
 it.each([
+  [{ state: 1, version: 3 }, "enabled"],
   [{ state: 1, version: 4 }, "enabled"],
   [{ state: 1, version: 2, shell: "51.0" }, "update-required"],
   [{ state: 2, version: 4, enabled: false }, "extensions-disabled"],

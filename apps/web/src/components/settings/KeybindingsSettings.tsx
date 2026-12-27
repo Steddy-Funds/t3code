@@ -13,7 +13,7 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
-import { useLocation } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   type KeyboardEvent,
   memo,
@@ -1560,6 +1560,7 @@ export function KeybindingsSettingsPanel() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [savingCommand, setSavingCommand] = useState<KeybindingCommand | null>(null);
   const [isAddingBinding, setIsAddingBinding] = useState(false);
+  const navigate = useNavigate();
   const searchTargetId = useLocation({ select: (location) => location.hash.replace(/^#/, "") });
   const [handledSearchTargetId, setHandledSearchTargetId] = useState(searchTargetId);
 
@@ -1805,14 +1806,27 @@ export function KeybindingsSettingsPanel() {
             ) : null
           }
           control={
-            <Switch
-              checked={doubleShiftSearchEnabled && !fireTakesShift}
-              disabled={fireTakesShift}
-              onCheckedChange={(checked) =>
-                updateSettings({ doubleShiftSearchEnabled: Boolean(checked) })
-              }
-              aria-label={searchableSetting("double-shift-search").title}
-            />
+            <>
+              {fireTakesShift ? (
+                <Button
+                  variant="outline"
+                  size="xs"
+                  onClick={() =>
+                    void navigate({ to: "/settings/fire-and-forget", hash: "fire-shortcut" })
+                  }
+                >
+                  {gt`Change shortcut`}
+                </Button>
+              ) : null}
+              <Switch
+                checked={doubleShiftSearchEnabled && !fireTakesShift}
+                disabled={fireTakesShift}
+                onCheckedChange={(checked) =>
+                  updateSettings({ doubleShiftSearchEnabled: Boolean(checked) })
+                }
+                aria-label={searchableSetting("double-shift-search").title}
+              />
+            </>
           }
         />
       </SettingsSection>

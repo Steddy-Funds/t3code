@@ -5,9 +5,7 @@ import * as NodePath from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 const execute = vi.hoisted(() => vi.fn());
-const startEffects = vi.hoisted(() => vi.fn());
 vi.mock("node:child_process", () => ({ execFile: execute }));
-vi.mock("./NativeCaptureFeedback.ts", () => ({ startNativeCaptureFeedback: startEffects }));
 vi.mock("electron", () => ({
   nativeImage: {
     createFromBuffer: () => ({ isEmpty: () => false, getSize: () => ({ width: 2, height: 1 }) }),
@@ -38,8 +36,6 @@ beforeEach(async () => {
   await NodeFSP.writeFile(paths.bundle, "bundled executable");
   setup = new KdeCaptureSetup(paths);
   denial = false;
-  startEffects.mockReset();
-  startEffects.mockResolvedValue(undefined);
   execute.mockReset();
   execute.mockImplementation(
     (
@@ -80,6 +76,15 @@ it("does not mistake installed files for KDE authorization, or fall back to a pi
 
 it("detects a bundled update, updates explicitly, and removes only capture's registration", async () => {
   await setup.perform("install-kde-helper");
+  const descriptor = NodePath.join(
+    paths.dataHome,
+    "applications",
+    "com.t3tools.T3Code.KdeCapture.desktop",
+  );
+  expect(await NodeFSP.readFile(descriptor, "utf8")).toContain(
+    "Name=T3 Code SnapShots\nNoDisplay=true",
+  );
+  expect((await setup.state()).status).toBe("ready");
   const unrelated = NodePath.join(paths.dataHome, "applications", "another-app.desktop");
   await NodeFSP.writeFile(unrelated, "keep me");
   await NodeFSP.writeFile(paths.bundle, "updated helper");

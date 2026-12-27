@@ -6,6 +6,7 @@ Feature: Fire a message
   Approved: 2026-12-26, "Go — start building"
   Code: apps/web/src/components/CommandPalette.tsx
   Code: apps/web/src/components/code/pickers/doubleShift.ts
+  Code: apps/web/src/components/permissions/PermissionChecklist.tsx
   Code: apps/web/src/components/settings/FireAndForgetSettings.tsx
   Code: apps/web/src/components/settings/FireRoutingSettings.tsx
   Code: apps/web/src/components/settings/KeybindingsSettings.tsx

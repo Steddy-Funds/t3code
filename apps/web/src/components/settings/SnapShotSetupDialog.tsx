@@ -9,6 +9,7 @@ import { useState, type ReactNode } from "react";
 import { MacAccessibilityIcon, MacScreenRecordingIcon } from "../Icons";
 import { CaptureShortcutConfig } from "./CaptureShortcutConfig";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Dialog, DialogDescription } from "../ui/dialog";
 import { WizardPopup, WizardHeader, WizardPanel, WizardFooter } from "../ui/wizard";
 import {
@@ -188,7 +189,7 @@ export function SnapShotSetupDialog({
                           : null
                         : gt`Allow access when prompted to start capturing windows.`,
                 };
-  const title = step === "access" ? accessCopy.title : gt`Choose your shortcut`;
+  const title = step === "access" ? accessCopy.title : gt`Shortcut for other apps`;
   const description = step === "access" ? accessCopy.description : null;
   const canDisableExtension =
     step === "access" && backend === "gnome" && extension?.status === "enabled";
@@ -242,17 +243,15 @@ export function SnapShotSetupDialog({
                         id: "screenRecording",
                         icon: <MacScreenRecordingIcon className="size-8 shrink-0 drop-shadow-sm" />,
                         title: gt`Screen Recording`,
-                        description: gt`Capture the window you're using.`,
                         granted: macPermissions.screenRecording,
                         onAllow: () => void onAction("allow-screen-recording"),
                       },
                       {
                         id: "accessibility",
                         icon: <MacAccessibilityIcon className="size-8 shrink-0 drop-shadow-sm" />,
-                        title: gt`Accessibility`,
-                        description: includeAccessibility
-                          ? gt`Include text and controls from the captured app.`
-                          : gt`Optional. Include text and controls from the captured app.`,
+                        title: includeAccessibility
+                          ? gt`Accessibility`
+                          : gt`Accessibility (optional)`,
                         granted: macPermissions.accessibility,
                         onAllow: () => void onAction("allow-accessibility"),
                       },
@@ -401,23 +400,35 @@ export function SnapShotSetupDialog({
                         : gt`Check again`}
               </Button>
             ) : (
-              <PermissionContinueButton
-                ready={macPermissionsReady}
-                busy={busy}
-                onClick={async () => {
-                  if (await onEnable()) onClose();
-                }}
+              <SharedTooltipTrigger
+                render={
+                  <span className="inline-flex" tabIndex={macPermissionsReady ? undefined : 0} />
+                }
+                disabled={macPermissionsReady}
+                label={
+                  macPermissions?.screenRecording
+                    ? gt`Allow Accessibility to test with app text.`
+                    : gt`Allow Screen Recording to test a screenshot.`
+                }
               >
-                {busy
-                  ? gt`Working…`
-                  : macPermissions
-                    ? gt`Test screenshot`
-                    : backend === "direct"
-                      ? gt`Allow capture`
-                      : !accessReady && !macPermissions
-                        ? gt`Try again`
-                        : gt`Done`}
-              </PermissionContinueButton>
+                <PermissionContinueButton
+                  ready={macPermissionsReady}
+                  busy={busy}
+                  onClick={async () => {
+                    if (await onEnable()) onClose();
+                  }}
+                >
+                  {busy
+                    ? gt`Working…`
+                    : macPermissions
+                      ? gt`Test screenshot`
+                      : backend === "direct"
+                        ? gt`Allow capture`
+                        : !accessReady && !macPermissions
+                          ? gt`Try again`
+                          : gt`Done`}
+                </PermissionContinueButton>
+              </SharedTooltipTrigger>
             )
           ) : !configShortcut ? (
             <Button

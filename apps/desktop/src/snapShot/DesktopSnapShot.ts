@@ -572,7 +572,7 @@ export const make = Effect.gen(function* () {
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   const captureDirectory = path.join(environment.stateDir, "fire-captures");
   const legacyDirectory = path.join(environment.stateDir, "snap-shots");
-  const inFlight = new Map<string, { discarded: boolean }>();
+  const inFlight = new Map<string, { discarded: boolean; disabled: boolean }>();
   const linuxAppId = environment.linuxDesktopEntryName.replace(/\.desktop$/, "");
   const home = yield* HostProcess.HomeDirectory;
   // Shell discovery can replace XDG_CURRENT_DESKTOP after startup, so read the live env per state.
@@ -698,21 +698,28 @@ export const make = Effect.gen(function* () {
     yield* removeCapture(id);
   });
 
-  const cleanLegacyCaptures = fileSystem.readDirectory(legacyDirectory).pipe(
-    Effect.flatMap((names) =>
-      Effect.forEach(
-        names.filter((name) => /^[0-9a-f-]+\.(?:png|tmp\.png|json|json\.tmp)$/i.test(name)),
-        (name) => fileSystem.remove(path.join(legacyDirectory, name), { force: true }),
-        { discard: true },
-      ),
-    ),
-    Effect.catchTags({
-      PlatformError: (error) =>
-        error.reason._tag === "NotFound"
-          ? Effect.void
-          : Effect.logWarning("Could not clean up old SnapShot files."),
-    }),
-  );
+  const cleanCaptures = (directory: string, legacy: boolean) =>
+    fileSystem.readDirectory(directory).pipe(
+      Effect.flatMap((names) => {
+        const files = new Set(names);
+        return Effect.forEach(
+          names.filter((name) => {
+            const match = /^([0-9a-f-]+)\.(png|tmp\.png|json|json\.tmp)$/i.exec(name);
+            if (!match) return false;
+            if (legacy || match[2] === "tmp.png" || match[2] === "json.tmp") return true;
+            return !files.has(`${match[1]}.json`) || !files.has(`${match[1]}.png`);
+          }),
+          (name) => fileSystem.remove(path.join(directory, name), { force: true }),
+          { discard: true },
+        );
+      }),
+      Effect.catchTags({
+        PlatformError: (error) =>
+          error.reason._tag === "NotFound"
+            ? Effect.void
+            : Effect.logWarning("Could not clean up incomplete capture files."),
+      }),
+    );
 
   const prepareCapture = Effect.fn("desktop.snapShot.prepareCapture")(function* (
     id: DesktopSnapShotId,
@@ -818,11 +825,12 @@ export const make = Effect.gen(function* () {
     const settings = yield* Ref.get(settingsRef);
     const id = yield* random.uuidV4().pipe(Effect.mapError((cause) => captureFailure(cause)));
     const mac = environment.platform === "darwin";
-    const off = !settings.fireScreenshot
-      ? "disabled"
-      : mac && Electron.systemPreferences.getMediaAccessStatus("screen") !== "granted"
-        ? "permission"
-        : undefined;
+    const off =
+      !settings.fireScreenshot || captureMode(environment.platform) === "unavailable"
+        ? "disabled"
+        : mac && Electron.systemPreferences.getMediaAccessStatus("screen") !== "granted"
+          ? "permission"
+          : undefined;
     closeLinuxFeedback();
     const target =
       mac && (!off || trigger === "shortcut")
@@ -834,7 +842,9 @@ export const make = Effect.gen(function* () {
       (trigger === "shortcut" && Option.isSome(main)
         ? (yield* Effect.promise(() => getFireFrontmostState(main.value))).inFront
         : false);
-    if (!off && !mac) yield* desktopWindow.hideVisibleFirePanels();
+    if (!off && !mac && (yield* desktopWindow.hideVisibleFirePanels())) {
+      yield* Effect.sleep("34 millis");
+    }
     const active = mac
       ? target?.active
       : !off && environment.platform === "win32"
@@ -856,60 +866,67 @@ export const make = Effect.gen(function* () {
       yield* show();
       return { captureId: id, finish: emitCapture({ id, state: "off", reason: off }) };
     }
-    const pending = { discarded: false };
+    const pending = { discarded: false, disabled: !(yield* Ref.get(settingsRef)).fireScreenshot };
     inFlight.set(id, pending);
     const prepare = prepareCapture(id, settings, active);
     if (mac) yield* show();
     const frame = mac ? undefined : yield* Effect.result(prepare);
     if (frame) yield* show(frame._tag === "Success" ? frame.success.linuxWindow : undefined);
     const finish = Effect.gen(function* () {
-      const snapshot = yield* frame ? Effect.fromResult(frame) : prepare;
-      if (pending.discarded) return;
-      yield* persistCapture(snapshot);
-      if (pending.discarded) return;
-      yield* Ref.update(stateRef, (state) => ({ ...state, message: null }));
+      const saved = yield* (frame ? Effect.fromResult(frame) : prepare).pipe(
+        Effect.flatMap((snapshot) =>
+          pending.discarded || pending.disabled ? Effect.void : persistCapture(snapshot),
+        ),
+        Effect.result,
+      );
+      if (pending.discarded || pending.disabled || saved._tag === "Failure") {
+        yield* removeCapture(id).pipe(Effect.ignore);
+        if (pending.discarded) return;
+        yield* emitCapture(
+          pending.disabled
+            ? { id, state: "off", reason: "disabled" }
+            : { id, state: "failed", reason: "failed" },
+        );
+        return;
+      }
       yield* emitCapture({ id, state: "ready" });
-    }).pipe(
-      Effect.catch((error) =>
-        Effect.gen(function* () {
-          yield* removeCapture(id).pipe(Effect.ignore);
-          if (pending.discarded) return;
-          yield* Ref.update(stateRef, (state) => ({ ...state, message: error.message }));
-          yield* emitCapture({ id, state: "failed", reason: "failed" });
-        }),
-      ),
-      Effect.ensuring(
-        Effect.suspend(() => {
-          inFlight.delete(id);
-          return pending.discarded ? removeCapture(id).pipe(Effect.ignore) : Effect.void;
-        }),
-      ),
-    );
+    }).pipe(Effect.ensuring(Effect.sync(() => inFlight.delete(id))));
     return { captureId: id, finish };
-  }, snapshotMutex.withPermits(1));
+  });
 
   const requestFireCapture = Effect.gen(function* () {
-    const { captureId, finish } = yield* beginCapture("request");
+    const { captureId, finish } = yield* beginCapture("request").pipe(snapshotMutex.withPermits(1));
     yield* Effect.forkIn(finish, scope);
     return { captureId };
   }).pipe(Effect.withSpan("desktop.snapShot.requestFireCapture"));
 
-  const captureFromShortcut = Effect.gen(function* () {
-    if (shortcutSuppressed || !(yield* Ref.get(settingsRef)).fireFromOtherApps) return;
-    shortcutVerified = true;
-    const now = yield* Clock.currentTimeNanos;
-    if (lastShortcutAt !== undefined && now - lastShortcutAt < SHORTCUT_COOLDOWN_NS) return;
-    lastShortcutAt = now;
-    const { finish } = yield* beginCapture("shortcut");
-    yield* finish;
-  }).pipe(Effect.withSpan("desktop.snapShot.shortcutActivated"));
-  const onShortcut = () => runPromise(captureFromShortcut).catch(() => undefined);
+  const captureFromShortcut = Effect.fn("desktop.snapShot.shortcutActivated")(
+    function* (generation: number) {
+      if (
+        generation !== shortcutGeneration ||
+        shortcutSuppressed ||
+        !(yield* Ref.get(settingsRef)).fireFromOtherApps
+      )
+        return;
+      shortcutVerified = true;
+      const now = yield* Clock.currentTimeNanos;
+      if (lastShortcutAt !== undefined && now - lastShortcutAt < SHORTCUT_COOLDOWN_NS) return;
+      lastShortcutAt = now;
+      return yield* beginCapture("shortcut");
+    },
+    snapshotMutex.withPermits(1),
+    Effect.flatMap((started) => started?.finish ?? Effect.void),
+  );
 
   const checkShortcut = Effect.fn("desktop.snapShot.checkShortcut")(function* (
     shortcut: SnapShotShortcut,
   ) {
     yield* startupReady.await;
     const mode = captureMode(environment.platform);
+    const systemConflict = isModifierPairShortcut(shortcut)
+      ? null
+      : snapShotShortcutSystemConflict(shortcut);
+    if (systemConflict) return { available: false, message: systemConflict };
     if (!(yield* Ref.get(settingsRef)).fireFromOtherApps) return { available: true, message: null };
     if (mode === "unavailable" && isModifierPairShortcut(shortcut)) {
       return { available: true, message: null };
@@ -950,8 +967,6 @@ export const make = Effect.gen(function* () {
           : snapShotShortcutRegistrationFailureMessage(shortcut, environment.platform),
       };
     }
-    const systemConflict = snapShotShortcutSystemConflict(shortcut);
-    if (systemConflict) return { available: false, message: systemConflict };
     if (mode === "portal") {
       return yield* Effect.try({
         try: () => portalShortcutTrigger(shortcut),
@@ -983,13 +998,19 @@ export const make = Effect.gen(function* () {
   ) {
     const previousSettings = yield* Ref.get(settingsRef);
     yield* Ref.set(settingsRef, settings);
+    if (!settings.fireScreenshot) {
+      for (const pending of inFlight.values()) pending.disabled = true;
+    }
 
     const mode = captureMode(environment.platform);
     const shortcut = settings.snapShotShortcut;
     if (
       settings.fireScreenshot &&
       settings.snapShotIncludeAccessibility &&
-      mode !== "unavailable"
+      mode !== "unavailable" &&
+      (environment.platform !== "darwin" ||
+        (Electron.systemPreferences.getMediaAccessStatus("screen") === "granted" &&
+          Electron.systemPreferences.isTrustedAccessibilityClient(false)))
     ) {
       accessibilityProcessPool.warm();
     } else {
@@ -1021,25 +1042,26 @@ export const make = Effect.gen(function* () {
     releaseShortcut();
     shortcutVerified = false;
     const generation = shortcutGeneration;
-    const onCurrentShortcut = () => {
-      if (generation === shortcutGeneration) return onShortcut();
-      return Promise.resolve();
-    };
-    if (
-      !settings.fireFromOtherApps ||
-      (mode === "unavailable" && isModifierPairShortcut(shortcut))
-    ) {
+    const onCurrentShortcut = () =>
+      runPromise(captureFromShortcut(generation)).catch(() => undefined);
+    const shortcutIssue = isModifierPairShortcut(shortcut)
+      ? mode === "unavailable"
+        ? "Choose a shortcut with a letter or number to use it outside T3 Code."
+        : null
+      : snapShotShortcutSystemConflict(shortcut);
+    const unsupportedMessage =
+      mode === "unavailable"
+        ? environment.platform === "linux"
+          ? "Screenshots require a Wayland session. X11 capture is not supported."
+          : "Screenshots are not supported on this platform."
+        : null;
+    if (!settings.fireFromOtherApps || shortcutIssue) {
       yield* Ref.set(stateRef, {
         mode,
         shortcut,
         shortcutRegistered: false,
-        shortcutMessage: null,
-        message:
-          mode === "unavailable"
-            ? environment.platform === "linux"
-              ? "Screenshots require a Wayland session. X11 capture is not supported."
-              : "Screenshots are not supported on this platform."
-            : null,
+        shortcutMessage: settings.fireFromOtherApps ? shortcutIssue : null,
+        message: unsupportedMessage,
       });
       return;
     }
@@ -1180,7 +1202,7 @@ export const make = Effect.gen(function* () {
       mode,
       shortcut,
       shortcutRegistered: registered,
-      message: null,
+      message: unsupportedMessage,
       shortcutMessage: registered
         ? isModifierPairShortcut(shortcut)
           ? observedPairMessage(shortcut, environment.platform)
@@ -1433,7 +1455,8 @@ export const make = Effect.gen(function* () {
   return DesktopSnapShot.of({
     initialize: configurationMutex.withPermits(1)(
       startupReady.close.pipe(
-        Effect.andThen(cleanLegacyCaptures),
+        Effect.andThen(cleanCaptures(legacyDirectory, true)),
+        Effect.andThen(cleanCaptures(captureDirectory, false)),
         Effect.andThen(clientSettings.get),
         Effect.flatMap((stored) =>
           applySettings(Option.getOrElse(stored, () => DEFAULT_CLIENT_SETTINGS)),
@@ -1457,7 +1480,7 @@ export const make = Effect.gen(function* () {
               },
               catch: (cause) => new DesktopSnapShotError({ operation: "unsupported", cause }),
             }).pipe(
-              Effect.map((support) => ({ ...state, ...support })),
+              Effect.map((support) => ({ ...state, ...support, message: null })),
               Effect.catch((error) =>
                 Effect.succeed({
                   ...state,
@@ -1475,7 +1498,7 @@ export const make = Effect.gen(function* () {
                 const message = settings.fireScreenshot
                   ? macPermissionMessage(macPermissions, settings.snapShotIncludeAccessibility)
                   : null;
-                return { ...state, macPermissions, ...(message ? { message } : {}) };
+                return { ...state, macPermissions, message };
               })
             : Effect.succeed(
                 environment.platform === "win32" ? { ...state, windows: true } : state,

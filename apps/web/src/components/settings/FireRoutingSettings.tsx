@@ -86,6 +86,8 @@ export function FireRoutingSettings({
         control={
           items.length === 0 ? (
             <span className="text-sm text-muted-foreground">{gt`No machine available`}</span>
+          ) : items.length === 1 && machine ? (
+            <span className="max-w-64 truncate text-sm">{machine.label}</span>
           ) : (
             <Select
               items={items}

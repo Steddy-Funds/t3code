@@ -10,8 +10,11 @@ import {
 } from "@t3tools/contracts";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
-import { useContext, useRef, useState } from "react";
+import { useContext, useRef, useState, type ReactNode } from "react";
 import { msg, T, useGT, useMessages } from "gt-react";
+import { CircleAlertIcon } from "lucide-react";
+import { SnapShotShortcutKeys } from "../desktop/SnapShotShortcutKeys";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 import { useClientSettings, updateClientSettings } from "../../hooks/useSettings";
 import { getDesktopSnapShotBridge } from "../../lib/desktopSnapShot";
@@ -57,6 +60,19 @@ type ShortcutCheck =
       readonly availability: DesktopSnapShotShortcutAvailability;
     };
 
+function CaptureControls({ status, children }: { status: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex min-h-8 w-full min-w-0 items-center justify-end gap-1 @min-[32rem]/settings-row:gap-2">
+      {status ? (
+        <span className="me-auto min-w-0 max-w-60 text-pretty text-xs text-muted-foreground @min-[32rem]/settings-row:text-end">
+          {status}
+        </span>
+      ) : null}
+      {children}
+    </div>
+  );
+}
+
 export function FireAndForgetSettings() {
   const messages = useMessages();
   const setting = useSearchableSetting();
@@ -77,13 +93,10 @@ export function FireAndForgetSettings() {
     snapShotSetupError(messages(msg("Couldn't check capture setup")), failure.cause, messages);
   const [setupBusy, setSetupBusy] = useState(false);
   const [setupError, setSetupError] = useState<SnapShotSetupError | null>(null);
-  // macOS can quit the app from a permission prompt; until the user opens or closes the wizard
-  // themselves, a saved resume reopens it where it left off.
   const [resume] = useState(readSnapShotSetupResume);
   const [chosenWizard, setWizard] = useState<CaptureSetupStep | null>();
   const wizard =
     chosenWizard !== undefined ? chosenWizard : state?.macPermissions && resume ? "access" : null;
-  // The wizard shows errors inline; outside it there is nowhere to, so they become a toast.
   const reportSetupError = (title: string, error: unknown) => {
     const report = snapShotSetupError(title, error, messages);
     setSetupError(report);
@@ -99,9 +112,6 @@ export function FireAndForgetSettings() {
     status: "idle",
     availability: null,
   });
-  // A check answers for one candidate against one saved shortcut. Once either moves on (an edit,
-  // or hydration saving a new shortcut) a late answer no longer shows, so a check for the
-  // shortcut that just got saved can't claim it is ready to save.
   const savedShortcut = settings.snapShotShortcut;
   const shortcutCheck: ShortcutCheck =
     latestShortcutCheck.status === "idle" ||
@@ -126,6 +136,8 @@ export function FireAndForgetSettings() {
   const candidateConflict = shortcutChanged
     ? snapShotKeybindingConflict(candidate, keybindings)
     : null;
+  const invalidShortcut =
+    candidateConflict !== null || shortcutCheck.availability?.available === false;
   const canSaveShortcut =
     shortcutChanged && candidateConflict === null && shortcutCheck.availability?.available === true;
   const setup = async (action: DesktopSnapShotSetupAction) => {
@@ -138,7 +150,6 @@ export function FireAndForgetSettings() {
         wizard &&
         (action === "allow-screen-recording" || action === "allow-accessibility")
       ) {
-        // macOS can quit the app from its permission prompt.
         saveSnapShotSetupResume(settings.fireScreenshot);
       }
       await bridge.setupSnapShot(action);
@@ -155,7 +166,6 @@ export function FireAndForgetSettings() {
     setSetupBusy(false);
   };
 
-  // Hydration can hand back an equal shortcut object; only a different shortcut resets the edit.
   const [renderedSavedShortcut, setRenderedSavedShortcut] = useState(savedShortcut);
   if (!sameSnapShotShortcut(renderedSavedShortcut, savedShortcut)) {
     setRenderedSavedShortcut(savedShortcut);
@@ -178,7 +188,7 @@ export function FireAndForgetSettings() {
     setCandidate(shortcut);
     const conflict = snapShotKeybindingConflict(shortcut, keybindings);
     if (conflict) return;
-    if (!bridge || !global || managedShortcut) {
+    if (!bridge || (global && managedShortcut)) {
       setShortcutCheck({
         status: "checked",
         availability: { available: true, message: null },
@@ -220,6 +230,7 @@ export function FireAndForgetSettings() {
     shortcutLabel:
       global && !managedShortcut && !shortcutChanged ? state?.shortcutLabel : undefined,
     disabled: setupBusy,
+    invalid: invalidShortcut,
     allowModifierPairs: wizard !== "shortcut" || state?.mode !== "portal",
     onRecord: (shortcut) => void checkShortcut(shortcut),
     onStart: () => {
@@ -244,6 +255,23 @@ export function FireAndForgetSettings() {
         : shortcutCheck.availability?.available === false
           ? shortcutCheck.availability.message
           : null;
+
+  const shortcutField = (
+    <span className="inline-flex items-center gap-2">
+      <span
+        className={
+          invalidShortcut && !recording
+            ? "inline-flex rounded-(--control-radius) ring-1 ring-destructive"
+            : "inline-flex"
+        }
+      >
+        {shortcutInput}
+      </span>
+      {invalidShortcut && !recording ? (
+        <CircleAlertIcon className="size-4 text-destructive" aria-hidden />
+      ) : null}
+    </span>
+  );
 
   const resetShortcut = () => {
     stopRecording();
@@ -300,6 +328,24 @@ export function FireAndForgetSettings() {
   const screenDenied = state?.macPermissions?.screenRecording === false;
   const appTextDenied =
     needsAccess && !screenDenied && state?.macPermissions?.accessibility === false;
+  const screenshotStatus = refreshError
+    ? refreshError.title
+    : screenshotUnavailable
+      ? state.message
+      : settings.fireScreenshot && screenDenied
+        ? gt`Screen Recording is off.`
+        : needsAccess && state.mode === "portal"
+          ? state.gnomeExtension
+            ? gt`GNOME needs its capture extension.`
+            : state.kdeHelper || state.hyprlandHelper
+              ? gt`The capture helper needs setup.`
+              : gt`Couldn't check screenshot access.`
+          : undefined;
+  const appTextDisabledReason = !settings.fireScreenshot
+    ? gt`Turn on Screenshot to include app text.`
+    : textUnavailable
+      ? gt`This desktop can't include app text.`
+      : null;
   const accessButton =
     needsAccess ||
     (state?.mode === "portal" &&
@@ -325,26 +371,41 @@ export function FireAndForgetSettings() {
           {...setting("fire-shortcut")}
           description={
             fireUsesShiftPair(settings)
-              ? gt`Choose a different shortcut to open the command palette by tapping Shift twice.`
+              ? gt`To open the command palette by tapping Shift twice, choose another shortcut here.`
               : undefined
           }
-          status={shortcutStatus && !wizard ? <span role="status">{shortcutStatus}</span> : null}
           control={
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              {shortcutInput}
-              {shortcutChanged && !wizard ? (
-                <>
-                  <Button
-                    size="xs"
-                    disabled={!canSaveShortcut || setupBusy || recording}
-                    onClick={() => void saveShortcut()}
-                  >
-                    {setupBusy ? gt`Saving…` : gt`Save`}
-                  </Button>
-                  <Button size="xs" variant="ghost" disabled={setupBusy} onClick={resetShortcut}>
-                    <T>Cancel</T>
-                  </Button>
-                </>
+            <div className="flex min-w-0 flex-col gap-1.5 @min-[32rem]/settings-row:max-w-80">
+              <div className="flex min-w-0 flex-wrap items-center gap-2 @min-[32rem]/settings-row:justify-end">
+                {wizard === "shortcut" ? (
+                  <SnapShotShortcutKeys shortcut={savedShortcut} />
+                ) : (
+                  shortcutField
+                )}
+                {shortcutChanged && !wizard ? (
+                  <>
+                    <Button
+                      size="xs"
+                      disabled={!canSaveShortcut || setupBusy || recording}
+                      onClick={() => void saveShortcut()}
+                    >
+                      {setupBusy ? gt`Saving…` : gt`Save`}
+                    </Button>
+                    <Button size="xs" variant="ghost" disabled={setupBusy} onClick={resetShortcut}>
+                      <T>Cancel</T>
+                    </Button>
+                  </>
+                ) : null}
+              </div>
+              {shortcutStatus && !wizard ? (
+                <span
+                  role={invalidShortcut ? "alert" : "status"}
+                  className={
+                    invalidShortcut ? "text-xs text-destructive" : "text-xs text-muted-foreground"
+                  }
+                >
+                  {shortcutStatus}
+                </span>
               ) : null}
             </div>
           }
@@ -353,13 +414,14 @@ export function FireAndForgetSettings() {
           <>
             <SettingsRow
               {...setting("fire-from-other-apps")}
-              status={
-                needsShortcut
-                  ? gt`This desktop needs another shortcut outside T3 Code.`
-                  : shortcutIssue
-              }
               control={
-                <>
+                <CaptureControls
+                  status={
+                    needsShortcut
+                      ? gt`This desktop needs another shortcut outside T3 Code.`
+                      : shortcutIssue
+                  }
+                >
                   {canConfigureShortcut ? (
                     <Button
                       size="xs"
@@ -379,22 +441,13 @@ export function FireAndForgetSettings() {
                       void save({ fireFromOtherApps });
                     }}
                   />
-                </>
+                </CaptureControls>
               }
             />
             <SettingsRow
               {...setting("fire-screenshot")}
-              status={
-                refreshError
-                  ? refreshError.title
-                  : screenshotUnavailable
-                    ? state.message
-                    : settings.fireScreenshot && screenDenied
-                      ? gt`Screen Recording is off.`
-                      : undefined
-              }
               control={
-                <>
+                <CaptureControls status={screenshotStatus}>
                   {refreshError ? (
                     <Button
                       size="xs"
@@ -413,34 +466,46 @@ export function FireAndForgetSettings() {
                     disabled={setupBusy || screenshotUnavailable}
                     onCheckedChange={(fireScreenshot) => void save({ fireScreenshot })}
                   />
-                </>
+                </CaptureControls>
               }
             />
             <SettingsRow
               {...setting("fire-app-text")}
-              status={
-                settings.fireScreenshot && textUnavailable && !screenshotUnavailable
-                  ? gt`This desktop only provides a screenshot.`
-                  : appTextDenied
-                    ? gt`Accessibility is off.`
-                    : undefined
-              }
               control={
-                <>
+                <CaptureControls
+                  status={
+                    settings.fireScreenshot && textUnavailable && !screenshotUnavailable
+                      ? gt`This desktop only provides a screenshot.`
+                      : appTextDenied
+                        ? gt`Accessibility is off.`
+                        : undefined
+                  }
+                >
                   {appTextDenied && !refreshError ? accessButton : null}
-                  <Switch
-                    aria-label={setting("fire-app-text").title}
-                    checked={
-                      settings.snapShotIncludeAccessibility &&
-                      !textUnavailable &&
-                      settings.fireScreenshot
+                  <SharedTooltipTrigger
+                    render={
+                      <span
+                        className="inline-flex"
+                        tabIndex={appTextDisabledReason ? 0 : undefined}
+                      />
                     }
-                    disabled={setupBusy || textUnavailable || !settings.fireScreenshot}
-                    onCheckedChange={(snapShotIncludeAccessibility) =>
-                      void save({ snapShotIncludeAccessibility })
-                    }
-                  />
-                </>
+                    disabled={!appTextDisabledReason}
+                    label={appTextDisabledReason}
+                  >
+                    <Switch
+                      aria-label={setting("fire-app-text").title}
+                      checked={
+                        settings.snapShotIncludeAccessibility &&
+                        !textUnavailable &&
+                        settings.fireScreenshot
+                      }
+                      disabled={setupBusy || !!appTextDisabledReason}
+                      onCheckedChange={(snapShotIncludeAccessibility) =>
+                        void save({ snapShotIncludeAccessibility })
+                      }
+                    />
+                  </SharedTooltipTrigger>
+                </CaptureControls>
               }
             />
           </>
@@ -483,7 +548,7 @@ export function FireAndForgetSettings() {
           includeAccessibility={settings.snapShotIncludeAccessibility}
           busy={setupBusy}
           error={(setupError ?? refreshError)?.message ?? null}
-          shortcutInput={shortcutInput}
+          shortcutInput={shortcutField}
           shortcutStatus={shortcutStatus}
           shortcutChanged={shortcutChanged}
           canSaveShortcut={canSaveShortcut && !recording}

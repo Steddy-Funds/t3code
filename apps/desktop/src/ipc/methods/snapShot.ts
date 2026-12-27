@@ -15,6 +15,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
 
+import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
+import { getDesktopUrl } from "../../electron/ElectronProtocol.ts";
+import { isSameOriginRendererNavigation } from "../../window/DesktopWindow.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as ElectronDialog from "../../electron/ElectronDialog.ts";
 import * as DesktopSnapShot from "../../snapShot/DesktopSnapShot.ts";
@@ -34,11 +37,17 @@ class SnapShotIpcUnauthorizedSenderError extends Schema.TaggedError<SnapShotIpcU
 const ensureTrustedSnapShotSender = Effect.fn("desktop.ipc.snapShot.ensureTrustedSender")(
   function* (event: DesktopIpc.DesktopIpcInvokeEvent | undefined) {
     const main = yield* (yield* ElectronWindow.ElectronWindow).main;
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
     if (
       event?.senderFrame == null ||
       Option.isNone(main) ||
+      main.value.isDestroyed() ||
       main.value.webContents.id !== event.sender.id ||
-      main.value.webContents.mainFrame !== event.senderFrame
+      main.value.webContents.mainFrame !== event.senderFrame ||
+      !isSameOriginRendererNavigation({
+        applicationUrl: getDesktopUrl(environment.isDevelopment),
+        navigationUrl: main.value.webContents.mainFrame.url,
+      })
     ) {
       return yield* new SnapShotIpcUnauthorizedSenderError();
     }

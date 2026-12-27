@@ -37,6 +37,7 @@ export function useSnapShotShortcutRecorder({
   shortcut,
   shortcutLabel,
   disabled = false,
+  invalid = false,
   allowModifierPairs = true,
   onRecord,
   onStart,
@@ -45,6 +46,7 @@ export function useSnapShotShortcutRecorder({
   shortcut: SnapShotShortcut;
   shortcutLabel?: string | undefined;
   disabled?: boolean;
+  invalid?: boolean;
   allowModifierPairs?: boolean;
   onRecord: (shortcut: SnapShotShortcut) => void;
   onStart?: () => void;
@@ -151,6 +153,7 @@ export function useSnapShotShortcutRecorder({
             : gt`Change shortcut`
         }
         aria-pressed={recording}
+        aria-invalid={(invalid && !recording) || undefined}
         data-keybinding-capture={recording ? "" : undefined}
         onClick={() => void startRecording()}
         onKeyDown={recordShortcut}

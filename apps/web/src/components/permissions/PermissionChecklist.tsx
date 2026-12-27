@@ -7,7 +7,7 @@ export interface PermissionItem {
   id: string;
   icon: ReactNode;
   title: string;
-  description: string;
+  description?: string;
   granted: boolean;
   onAllow: () => void;
 }
@@ -26,7 +26,9 @@ export function PermissionChecklist({
           {permission.icon}
           <div className="min-w-0 flex-1">
             <p className="font-medium">{permission.title}</p>
-            <p className="text-xs text-muted-foreground">{permission.description}</p>
+            {permission.description ? (
+              <p className="text-xs text-muted-foreground">{permission.description}</p>
+            ) : null}
           </div>
           {permission.granted ? (
             <span role="status" className="flex items-center gap-1 text-xs text-success">

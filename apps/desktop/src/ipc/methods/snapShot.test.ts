@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 
+import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as ElectronDialog from "../../electron/ElectronDialog.ts";
 import * as DesktopSnapShot from "../../snapShot/DesktopSnapShot.ts";
@@ -17,11 +18,16 @@ import {
 } from "./snapShot.ts";
 
 describe("window capture IPC", () => {
-  const mainFrame = {};
+  const mainFrame = { url: "t3code://app/thread/123" };
   const trusted = { sender: { id: 7 }, senderFrame: mainFrame };
-  const electronWindow = Layer.succeed(ElectronWindow.ElectronWindow, {
-    main: Effect.succeedSome({ webContents: { id: 7, mainFrame } }),
-  } as ElectronWindow.ElectronWindow["Service"]);
+  const electronWindow = Layer.merge(
+    Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+      isDevelopment: false,
+    } as DesktopEnvironment.DesktopEnvironment["Service"]),
+    Layer.succeed(ElectronWindow.ElectronWindow, {
+      main: Effect.succeedSome({ isDestroyed: () => false, webContents: { id: 7, mainFrame } }),
+    } as ElectronWindow.ElectronWindow["Service"]),
+  );
   const configPreview = {
     id: "12345678-1234-1234-1234-123456789abc",
     path: "/config/niri/config.kdl",
@@ -54,6 +60,10 @@ describe("window capture IPC", () => {
             assert(Exit.isFailure(yield* Effect.exit(method.handler("../capture", trusted))));
           }
         }
+        mainFrame.url = "https://example.com/";
+        assert(Exit.isFailure(yield* Effect.exit(requestFireCapture.handler(undefined, trusted))));
+        assert(Exit.isFailure(yield* Effect.exit(readCapture.handler(configPreview.id, trusted))));
+        mainFrame.url = "t3code://app/";
         assert.deepEqual(calls, []);
         assert.deepEqual(yield* requestFireCapture.handler(undefined, trusted), {
           captureId: configPreview.id,

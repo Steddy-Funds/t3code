@@ -75,6 +75,7 @@ it("names a taken command, blocks Save and preserves unrelated settings on a suc
     .toBeVisible();
   const save = screen.getByRole("button", { name: "Save" });
   await expect.element(save).toBeDisabled();
+  await expect.element(recorder).toHaveAttribute("aria-invalid", "true");
   expect(fixture.bridge.checkSnapShotShortcut).not.toHaveBeenCalled();
   await userEvent.click(recorder);
   await userEvent.keyboard("{Control>}{Alt>}9{/Alt}{/Control}");
@@ -114,6 +115,11 @@ it("keeps the key and reminder usable without requesting screen access", async (
   await expect.element(time).toHaveValue("17:45");
   await userEvent.click(screen.getByRole("switch", { name: "From any app" }));
   expect(getClientSettings().fireFromOtherApps).toBe(false);
+  await userEvent.click(screen.getByRole("button", { name: /Record shortcut/ }));
+  await userEvent.keyboard("{Control>}{Alt>}9{/Alt}{/Control}");
+  await expect.element(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  expect(fixture.bridge.checkSnapShotShortcut).toHaveBeenCalledOnce();
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(getClientSettings().fireScreenshot).toBe(true);
   expect(fixture.bridge.requestSnapShotPermissions).not.toHaveBeenCalled();
   expect(fixture.bridge.setupSnapShot).not.toHaveBeenCalled();
@@ -134,18 +140,42 @@ it("opens Wayland shortcut setup without needing screenshot permission first", a
   using fixture = setup({
     mode: "portal",
     linuxBackend: "gnome-extension",
-    shortcutRegistered: false,
+    get shortcutRegistered() {
+      return "key" in getClientSettings().snapShotShortcut;
+    },
     gnomeExtension: { status: "not-installed", message: "Extension missing" },
   });
   await using screen = await renderSettings();
   await expect
     .element(screen.getByText("This desktop needs another shortcut outside T3 Code."))
     .toBeVisible();
-  await userEvent.click(
-    screen.container.querySelector<HTMLButtonElement>(
-      "#fire-from-other-apps button:not([role=switch])",
-    )!,
-  );
-  await expect.element(page.getByRole("dialog", { name: "Choose your shortcut" })).toBeVisible();
+  await expect.element(screen.getByText("GNOME needs its capture extension.")).toBeVisible();
+  const open = () =>
+    userEvent.click(
+      screen.container.querySelector<HTMLButtonElement>(
+        "#fire-from-other-apps button:not([role=switch])",
+      )!,
+    );
+  const dialog = page.getByRole("dialog", { name: "Shortcut for other apps" });
+  await open();
+  await expect.element(dialog).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(getClientSettings().snapShotShortcut).toEqual(DEFAULT_CLIENT_SETTINGS.snapShotShortcut);
+  await open();
+  await userEvent.click(dialog.getByRole("button", { name: /Record shortcut/ }));
+  await userEvent.keyboard("{Control>}{Alt>}9{/Alt}{/Control}");
+  const save = dialog.getByRole("button", { name: "Save" });
+  await expect.element(save).toBeEnabled();
+  await userEvent.click(save);
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByText("This desktop needs another shortcut outside T3 Code."))
+    .not.toBeInTheDocument();
+  expect(getClientSettings().snapShotShortcut).toMatchObject({
+    key: "9",
+    ctrlKey: true,
+    altKey: true,
+  });
   expect(fixture.bridge.requestSnapShotPermissions).not.toHaveBeenCalled();
 });

@@ -26,7 +26,7 @@ const hidePanels = vi.fn(() => true);
 let afterPanelShow: ((panel: Electron.BrowserWindow) => Promise<void>) | undefined;
 let completion: PromiseWithResolvers<DesktopFireCaptureEvent>;
 beforeEach(() => {
-  hidePanels.mockClear();
+  hidePanels.mockReset().mockReturnValue(false);
   afterPanelShow = undefined;
   completion = Promise.withResolvers<DesktopFireCaptureEvent>();
   send.mockReset().mockImplementation((channel, payload) => {
@@ -569,7 +569,14 @@ it.effect.each(["darwin", "win32", "linux"] as const)(
       Effect.gen(function* () {
         const service = yield* DesktopSnapShot.make;
         yield* service.configure({ ...fixture.settings, snapShotEnabled: false });
+        hidePanels.mockReturnValue(true);
         const triggered = fixture.trigger();
+        if (platform !== "darwin") {
+          yield* TestClock.adjust("1 millis");
+          assert.lengthOf(hidePanels.mock.calls, 1);
+          assert.equal(fixture.state.snapshots, 0);
+          yield* TestClock.adjust("50 millis");
+        }
         yield* Effect.promise(() => first.started.promise);
         assert.lengthOf(send.mock.calls, platform === "darwin" ? 1 : 0);
         assert.lengthOf(hidePanels.mock.calls, platform === "darwin" ? 0 : 1);
@@ -695,6 +702,7 @@ it.effect.each(["darwin", "win32", "linux"] as const)(
         yield* service.configure(fixture.settings);
         yield* Effect.promise(fixture.trigger);
         const { id } = yield* Effect.promise(() => completion.promise);
+        assert.isNull((yield* service.state).message);
         assert.deepEqual(send.mock.calls, [
           [
             IpcChannels.FIRE_KEY_CHANNEL,
@@ -704,6 +712,97 @@ it.effect.each(["darwin", "win32", "linux"] as const)(
         ]);
         assert.equal(fixture.images.size, 0);
         assert.equal(fixture.metadata.size, 0);
+      }),
+    ).pipe(Effect.provide(fixture.layer), Effect.ensuring(Effect.sync(fixture.reset)));
+  },
+);
+
+it.effect(
+  "cannot claim Copy from other applications by opting in after changing the local shortcut",
+  () => {
+    const fixture = captureFixture("darwin");
+    const snapShotShortcut = {
+      ...fixture.settings.snapShotShortcut,
+      modKey: true,
+      key: "c",
+      ctrlKey: false,
+      shiftKey: false,
+    };
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const service = yield* DesktopSnapShot.make;
+        yield* service.configure({ ...fixture.settings, fireFromOtherApps: false });
+        const checked = yield* service.checkShortcut(snapShotShortcut);
+        assert.isFalse(checked.available);
+        assert.include(checked.message ?? "", "Copy");
+        yield* service.configure({ ...fixture.settings, snapShotShortcut });
+        assert.isFalse((yield* service.state).shortcutRegistered);
+        assert.lengthOf(registerShortcutMock.mock.calls, 0);
+      }),
+    ).pipe(Effect.provide(fixture.layer), Effect.ensuring(Effect.sync(fixture.reset)));
+  },
+);
+
+it.effect(
+  "disabling capture and the shortcut while a picker is open drops the frame and queued press",
+  () => {
+    const fixture = captureFixture("linux");
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const service = yield* DesktopSnapShot.make;
+        yield* service.configure(fixture.settings);
+        const first = fixture.trigger();
+        yield* Effect.promise(() => fixture.first.started.promise);
+        yield* TestClock.adjust("1 second");
+        const second = fixture.trigger();
+        yield* service.configure({
+          ...fixture.settings,
+          fireFromOtherApps: false,
+          fireScreenshot: false,
+        });
+        fixture.releaseAll();
+        yield* Effect.promise(() => Promise.all([first, second]));
+        assert.equal(fixture.state.snapshots, 1);
+        assert.lengthOf(
+          send.mock.calls.filter(([channel]) => channel === IpcChannels.FIRE_KEY_CHANNEL),
+          1,
+        );
+        assert.deepInclude(yield* Effect.promise(() => completion.promise), {
+          state: "off",
+          reason: "disabled",
+        });
+        assert.deepEqual(yield* service.listPending, []);
+        assert.equal(fixture.images.size, 0);
+      }),
+    ).pipe(Effect.provide(fixture.layer), Effect.ensuring(Effect.sync(fixture.reset)));
+  },
+);
+
+it.effect(
+  "X11 names the unavailable global pair and a saved chord fires without a screenshot",
+  () => {
+    const fixture = captureFixture("linux");
+    vi.stubEnv("XDG_SESSION_TYPE", "x11");
+    vi.stubEnv("WAYLAND_DISPLAY", "");
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const service = yield* DesktopSnapShot.make;
+        yield* service.configure(DEFAULT_CLIENT_SETTINGS);
+        const state = yield* service.state;
+        assert.isFalse(state.shortcutRegistered);
+        assert.include(state.shortcutMessage ?? "", "outside T3 Code");
+        yield* service.configure(fixture.settings);
+        const active = yield* service.state;
+        assert.isTrue(active.shortcutRegistered);
+        assert.include(active.message ?? "", "X11");
+        yield* Effect.promise(() =>
+          (registerShortcutMock.mock.calls.at(-1)![1] as () => Promise<void>)(),
+        );
+        assert.deepInclude(yield* Effect.promise(() => completion.promise), {
+          state: "off",
+          reason: "disabled",
+        });
+        assert.equal(fixture.state.snapshots, 0);
       }),
     ).pipe(Effect.provide(fixture.layer), Effect.ensuring(Effect.sync(fixture.reset)));
   },
@@ -742,12 +841,14 @@ it.effect("cleans up pre-update snapshots without offering them to the box", () 
     Effect.gen(function* () {
       const service = yield* DesktopSnapShot.make;
       yield* service.initialize;
-      assert.deepEqual(
-        removed,
-        ["a-b.json", "a-b.png", "c-d.tmp.png", "c-d.json.tmp"].map(
+      assert.deepEqual(removed, [
+        ...["a-b.json", "a-b.png", "c-d.tmp.png", "c-d.json.tmp"].map(
           (file) => "/state/snap-shots/" + file,
         ),
-      );
+        ...["ab.png", "bc.tmp.png", "bc.json.tmp", "de.json"].map(
+          (file) => "/state/fire-captures/" + file,
+        ),
+      ]);
       assert.deepEqual(yield* service.listPending, []);
       assert.deepEqual(send.mock.calls, []);
     }),
@@ -758,7 +859,7 @@ it.effect("cleans up pre-update snapshots without offering them to the box", () 
           Effect.succeed(
             path === "/state/snap-shots"
               ? ["a-b.json", "a-b.png", "c-d.tmp.png", "c-d.json.tmp", "keep.txt", "other.png"]
-              : [],
+              : ["ab.png", "bc.tmp.png", "bc.json.tmp", "de.json", "cd.json", "cd.png", "keep.txt"],
           ),
         remove: (path) =>
           Effect.sync(() => {

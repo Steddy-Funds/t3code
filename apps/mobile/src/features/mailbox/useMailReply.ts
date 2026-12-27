@@ -12,11 +12,8 @@ import {
   mailChips,
   mailTakesDone,
   newestAgentSeq,
-  nextShownSeq,
   openMailReply,
   replyWithChip,
-  shownMailMessages,
-  waitingAgentMessages,
   withMailAnswer,
 } from "@t3tools/client-runtime/state/mailReply";
 import {
@@ -76,25 +73,16 @@ export interface MailReplyNotice {
 
 export type MailReplyControl = ReturnType<typeof useMailReply>;
 
-export function readMailTurn(
-  mail: MailDetail,
-  draft: MailReply,
-  shownBefore: number,
-  showNewest: boolean,
-) {
-  const shownSeq = nextShownSeq(mail.messages, shownBefore, showNewest);
-  const messages = shownMailMessages(mail.messages, shownSeq);
+export function readMailTurn(mail: MailDetail, draft: MailReply) {
+  const messages = mail.messages;
   const seen = newestAgentSeq(messages);
-  const waiting = waitingAgentMessages(mail.messages, shownSeq);
   const usersTurn = isUsersTurn(mail);
   const { questions } = mailOpenAsks(messages);
   const answerableQuestions = answerableMailQuestions(mail, questions);
   const reply = openMailReply(draft, answerableQuestions);
   return {
-    shownSeq,
     messages,
     seen,
-    waiting,
     usersTurn,
     questions,
     answerableQuestions,
@@ -135,17 +123,16 @@ export function useMailReply(
   const awayReason = useMailboxAway(ref.environmentId)?.says ?? null;
   const noticeKey = mailNoticeKey(ref);
   const [notice, setNotice] = useState<MailReplyNotice | null>(null);
-  const [shownBefore, setShownSeq] = useState(() => newestAgentSeq(mail.messages));
   if (
     hasUnclearNoticeFor(ref.environmentId, [ref.mailId]) &&
     isUnclearNoticeDelivered(ref.environmentId, [mail])
   ) {
     queueMicrotask(() => clearDeliveredUnclearNotices(ref.environmentId, [mail]));
   }
-  const turn = readMailTurn(mail, draft, shownBefore, isMailReplyEmpty(draft) && !uploading);
-  if (turn.shownSeq !== shownBefore) setShownSeq(turn.shownSeq);
-
-  const { messages, seen, waiting, usersTurn, questions, answerableQuestions, reply } = turn;
+  const { messages, seen, usersTurn, questions, answerableQuestions, reply } = readMailTurn(
+    mail,
+    draft,
+  );
   const isEmpty = isMailReplyEmpty(reply);
   const agent = mailAgentName(mail.origin);
   const change = (update: (reply: MailReply) => MailReply) => {
@@ -153,13 +140,7 @@ export function useMailReply(
     changeMailDraft(ref, update);
   };
 
-  const showWaiting = () => {
-    setNotice(null);
-    setShownSeq(newestAgentSeq(mail.messages));
-  };
-
-  const tellMovedOn = (newest: number) => {
-    setShownSeq((seq) => Math.max(seq, newest));
+  const tellMovedOn = () => {
     refresh();
     setNotice({
       tone: "default",
@@ -176,7 +157,7 @@ export function useMailReply(
     }
     if (result.state === "moved_on") {
       clearKeyedBundleNotice(noticeKey);
-      tellMovedOn(result.newest);
+      tellMovedOn();
       return;
     }
     if (result.state === "unclear") {
@@ -241,7 +222,7 @@ export function useMailReply(
         return;
       }
       const newest = newestAgentSeq(mail.messages);
-      if (atSeen < newest) return tellMovedOn(newest);
+      if (atSeen < newest) return tellMovedOn();
       setNotice(null);
       setFailed(null);
       const result = await sendMailReply(
@@ -284,8 +265,6 @@ export function useMailReply(
     agent,
     messages,
     seen,
-    waiting,
-    showWaiting,
     questions,
     answerableQuestions,
     usersTurn,

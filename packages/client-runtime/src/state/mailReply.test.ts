@@ -29,7 +29,6 @@ import {
   mailDraftReply,
   mailFileNamesInUse,
   mailTakesDone,
-  nextShownSeq,
   openMailReply,
   replyWithChip,
   restoredMailDraft,
@@ -129,13 +128,41 @@ describe("which of the agent's messages are on screen", () => {
     expect(withoutPanelFile(nonPage).files).toHaveLength(1);
   });
 
-  it.each([
-    ["shows an answer at once in an empty composer", [agent(1), user(2, "Hi"), agent(3)], true, 3],
-    ["holds it back while the user types", [agent(1), user(2, "Hi"), agent(3)], false, 1],
-    ["holds back a second message on the user's own turn", [agent(1), agent(2)], true, 1],
-    ["shows what the user read on another device", [agent(1), agent(2), user(3, "Hi")], false, 2],
-  ] as const)("%s", (_, messages, composerEmpty, expected) => {
-    expect(nextShownSeq(messages, 1, composerEmpty)).toBe(expected);
+  it("preserves draft text, comments, files, and surviving answers while pruning disappeared questions", () => {
+    const kept = {
+      id: "keep",
+      header: "Keep",
+      question: "Keep this?",
+      options: [{ label: "Yes" }, { label: "No" }],
+    };
+    const file = {
+      sha256: MailFileHash.make("d".repeat(64)),
+      name: "notes.txt",
+      mimeType: "text/plain",
+      bytes: 18,
+    };
+    const comment = {
+      id: TrimmedNonEmptyString.make("c-keep"),
+      seq: 1,
+      text: "Check the table",
+      on: { what: "question" as const, question: "keep" },
+    };
+    const draft: MailReply = {
+      text: "Still typing my reply",
+      answers: {
+        keep: { picked: ["Yes"] },
+        dropped: { picked: ["No"] },
+        blank: { typed: "   " },
+      },
+      comments: [comment],
+      files: [file],
+    };
+    expect(openMailReply(draft, [kept])).toEqual({
+      text: "Still typing my reply",
+      answers: { keep: { picked: ["Yes"] } },
+      comments: [comment],
+      files: [file],
+    });
   });
 });
 

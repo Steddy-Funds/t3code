@@ -14,6 +14,7 @@ import type {
 import type {
   EnvironmentId,
   MailDelivery,
+  MailDetail,
   MailFile,
   MailMessageId,
   MailWait,
@@ -57,17 +58,22 @@ function useIsPastAge(at: string, waitMs: number): boolean {
   return useSyncExternalStore(subscribe, getSnapshot, () => false);
 }
 
+export function mailConversationTail(mail: MailDetail, messages: MailMessages) {
+  const [, ...later] = messages;
+  const agentClosedAt =
+    mail.status.state === "closed" && isAgentClosed(mail.status) ? mail.status.closedAt : undefined;
+  const count = later.length + (agentClosedAt === undefined ? 0 : 1);
+  const id = agentClosedAt !== undefined ? `closed:${agentClosedAt}` : (later.at(-1)?.id ?? null);
+  return { later, agentClosedAt, count, id };
+}
+
 export function MailConversation(props: {
   readonly control: MailReplyControl;
   readonly machine: string;
 }) {
   const gt = useGT();
   const { control, machine } = props;
-  const [, ...later] = control.messages;
-  const agentClosedAt =
-    control.mail.status.state === "closed" && isAgentClosed(control.mail.status)
-      ? control.mail.status.closedAt
-      : undefined;
+  const { later, agentClosedAt } = mailConversationTail(control.mail, control.messages);
   if (later.length === 0 && agentClosedAt === undefined) return null;
   const newestOfUser = later.findLast(({ by }) => by === "user");
   const waitingSince =

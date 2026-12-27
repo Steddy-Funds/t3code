@@ -3676,17 +3676,21 @@ describe("mailbox bundles", () => {
         questions: [yesNoQuestion("proceed", "Deploy API?")],
       });
 
-      await expect.element(opened.screen.getByText("New message")).toBeVisible();
-      await rowOf(opened.screen, m1)
-        .getByRole("button", { name: /Deploy API/u })
-        .click();
-      await rowOf(opened.screen, m1)
-        .getByRole("button", { name: "Deploy bot wrote", exact: true })
-        .click();
-
       await expect
         .element(rowOf(opened.screen, m1).getByRole("button", { name: "Approve", exact: true }))
         .not.toBeInTheDocument();
+      expect(opened.screen.getByText("New message").query()).toBeNull();
+      expect(
+        rowOf(opened.screen, m1)
+          .getByRole("button", { name: "Deploy bot wrote", exact: true })
+          .query(),
+      ).toBeNull();
+      await rowOf(opened.screen, m1)
+        .getByRole("button", { name: /Deploy API/u })
+        .click();
+      await expect
+        .element(rowOf(opened.screen, m1).getByText("Please confirm before deploying."))
+        .toBeVisible();
 
       await rowOf(opened.screen, m1)
         .getByRole("group", { name: "Deploy API?" })
@@ -3738,17 +3742,15 @@ describe("mailbox bundles", () => {
         questions: [yesNoQuestion("proceed", "Check web?")],
       });
 
-      await expect.element(opened.screen.getByText("New message")).toBeVisible();
-      await rowOf(opened.screen, m3)
-        .getByRole("button", { name: /Check web/u })
-        .click();
-      await rowOf(opened.screen, m3)
-        .getByRole("button", { name: "Web bot wrote", exact: true })
-        .click();
-
       await expect
         .element(rowOf(opened.screen, m3).getByRole("button", { name: "Approve", exact: true }))
         .not.toBeInTheDocument();
+      expect(opened.screen.getByText("New message").query()).toBeNull();
+      expect(
+        rowOf(opened.screen, m3)
+          .getByRole("button", { name: "Web bot wrote", exact: true })
+          .query(),
+      ).toBeNull();
 
       await opened.screen.getByRole("button", { name: "Yes to all 2" }).click();
       await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));

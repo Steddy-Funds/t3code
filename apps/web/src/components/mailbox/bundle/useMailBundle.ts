@@ -106,7 +106,6 @@ export interface BundleRowState {
   readonly isLoading: boolean;
   readonly hasError: boolean;
   readonly shownMessages: MailMessages;
-  readonly waitingCount: number;
   readonly seen: number;
   readonly openQuestions: ReadonlyArray<OpenMailQuestion>;
   readonly draft: MailReply;
@@ -349,7 +348,6 @@ export function useMailBundle(
   const canReply = useAtomValue(mailboxEnvironment.reply.permissionAtom(environmentId));
   const awayReason = useMailboxAway()?.says ?? null;
 
-  const [shownSeqByMail, setShownSeqByMail] = useState<Readonly<Record<string, number>>>({});
   const [rawBlocker, setRawBlocker] = useState<RawBundleBlocker | null>(null);
   const [blockedSends, setBlockedSends] = useState(0);
   const blockSend = (why: RawBundleBlocker) => {
@@ -439,40 +437,30 @@ export function useMailBundle(
 
     if (detail === null) {
       return {
-        seqUpdate: null as number | null,
-        row: {
-          index,
-          summary,
-          agent,
-          detail: null,
-          isLoading: !hasError,
-          hasError,
-          shownMessages: [],
-          waitingCount: 0,
-          seen: 0,
-          openQuestions: [],
-          draft,
-          action: undefined,
-          note: "",
-          noteLimitError: null,
-          uploads,
-          usersTurn: true,
-        } satisfies BundleRowState,
-      };
+        index,
+        summary,
+        agent,
+        detail: null,
+        isLoading: !hasError,
+        hasError,
+        shownMessages: [],
+        seen: 0,
+        openQuestions: [],
+        draft,
+        action: undefined,
+        note: "",
+        noteLimitError: null,
+        uploads,
+        usersTurn: true,
+      } satisfies BundleRowState;
     }
 
-    const knownSeq = shownSeqByMail[summary.id];
     const agentSeq = newestAgentSeq(detail.messages);
     const hasLiveAction =
       storedAction !== undefined &&
       !isWaitingUndoReopen(storedAction, detail, summary.revision) &&
       storedAction.seq === agentSeq;
-    const turn = readMailTurn(
-      detail,
-      draft,
-      knownSeq ?? agentSeq,
-      isMailReplyEmpty(draft) && !hasLiveAction && uploads.length === 0,
-    );
+    const turn = readMailTurn(detail, draft);
     const offeredActions = offeredBundleRowActions(detail, turn.messages, turn.answerableQuestions);
     const action =
       hasLiveAction &&
@@ -483,46 +471,35 @@ export function useMailBundle(
         : undefined;
 
     return {
-      seqUpdate: knownSeq === undefined || turn.shownSeq !== knownSeq ? turn.shownSeq : null,
-      row: {
-        index,
-        summary,
-        agent,
-        detail,
-        isLoading: false,
-        hasError: false,
-        shownMessages: turn.messages,
-        waitingCount: turn.waiting.length,
-        seen: turn.seen,
-        openQuestions: turn.answerableQuestions,
-        draft: turn.reply,
-        action,
-        note: "",
-        noteLimitError: rowNoteLimitErrors[summary.id] ?? null,
-        uploads,
-        usersTurn: turn.usersTurn,
-      } satisfies BundleRowState,
-    };
+      index,
+      summary,
+      agent,
+      detail,
+      isLoading: false,
+      hasError: false,
+      shownMessages: turn.messages,
+      seen: turn.seen,
+      openQuestions: turn.answerableQuestions,
+      draft: turn.reply,
+      action,
+      note: "",
+      noteLimitError: rowNoteLimitErrors[summary.id] ?? null,
+      uploads,
+      usersTurn: turn.usersTurn,
+    } satisfies BundleRowState;
   });
 
   if (allLoaded && !hasLoadedOnce) {
-    const initialShared = splitBundleDraftTexts(builtRows.map(({ row }) => row.draft.text)).shared;
+    const initialShared = splitBundleDraftTexts(builtRows.map((row) => row.draft.text)).shared;
     setHasLoadedOnce(true);
     setComposerTextState(initialShared);
   }
 
-  const rows: ReadonlyArray<BundleRowState> = builtRows.map(({ row }) => ({
+  const rows: ReadonlyArray<BundleRowState> = builtRows.map((row) => ({
     ...row,
     note:
       hasLoadedOnce && row.detail !== null ? stripSharedSuffix(row.draft.text, composerText) : "",
   }));
-  if (builtRows.some(({ seqUpdate }) => seqUpdate !== null)) {
-    const nextSeqs: Record<string, number> = { ...shownSeqByMail };
-    for (const { row, seqUpdate } of builtRows) {
-      if (seqUpdate !== null) nextSeqs[row.summary.id] = seqUpdate;
-    }
-    setShownSeqByMail(nextSeqs);
-  }
 
   const setExpanded = (mailId: MailId, open: boolean) => {
     setExpandedMailIds((before) => {
@@ -1072,27 +1049,12 @@ export function useMailBundle(
     return found;
   };
 
-  const showRowWaiting = (mailId: MailId) => {
-    const row = rows.find(({ summary }) => summary.id === mailId);
-    if (row?.detail === null || row === undefined) return;
-    const newest = newestAgentSeq(row.detail.messages);
-    setShownSeqByMail((before) => ({ ...before, [mailId]: Math.max(before[mailId] ?? 0, newest) }));
-    setExpanded(mailId, true);
-    if (rawBlocker !== null && rawBlocker.kind !== "action_lost" && rawBlocker.mailId === mailId) {
-      setRawBlocker(null);
-    }
-  };
-
   const rowInfoOf = (mailId: MailId | null) =>
     mailId === null ? undefined : rows.find(({ summary }) => summary.id === mailId);
 
-  const reportMovedOn = (mailId: MailId | null, newest: number) => {
+  const reportMovedOn = (mailId: MailId | null) => {
     const row = rowInfoOf(mailId);
     if (mailId !== null) {
-      setShownSeqByMail((before) => ({
-        ...before,
-        [mailId]: Math.max(before[mailId] ?? 0, newest),
-      }));
       setExpanded(mailId, true);
       refreshMail(mailId);
     }
@@ -1115,7 +1077,7 @@ export function useMailBundle(
       return;
     }
     if (result.state === "moved_on") {
-      reportMovedOn(result.mailId, result.newest);
+      reportMovedOn(result.mailId);
       return;
     }
     if (result.state === "unclear") {
@@ -1232,7 +1194,7 @@ export function useMailBundle(
 
   const reportSnapshotDrift = (drift: BundleSnapshotDrift) => {
     if (drift.kind === "moved_on") {
-      reportMovedOn(drift.mailId, drift.newest);
+      reportMovedOn(drift.mailId);
       return;
     }
     if (drift.kind === "joined") {
@@ -1392,11 +1354,13 @@ export function useMailBundle(
         }
       }
 
-      const stale = rows.find(
-        (row) => row.detail !== null && row.seen < newestAgentSeq(row.detail.messages),
-      );
+      const stale = rows.find((row) => {
+        if (row.detail === null) return false;
+        const live = readLoadedMail({ environmentId, mailId: row.summary.id }) ?? row.detail;
+        return row.seen < newestAgentSeq(live.messages);
+      });
       if (stale?.detail !== null && stale !== undefined) {
-        reportMovedOn(stale.summary.id, newestAgentSeq(stale.detail.messages));
+        reportMovedOn(stale.summary.id);
         return;
       }
 
@@ -1470,11 +1434,13 @@ export function useMailBundle(
       }
     }
     if (!takesDone) return;
-    const stale = rows.find(
-      (row) => row.detail !== null && row.seen < newestAgentSeq(row.detail.messages),
-    );
+    const stale = rows.find((row) => {
+      if (row.detail === null) return false;
+      const live = readLoadedMail({ environmentId, mailId: row.summary.id }) ?? row.detail;
+      return row.seen < newestAgentSeq(live.messages);
+    });
     if (stale?.detail !== null && stale !== undefined) {
-      reportMovedOn(stale.summary.id, newestAgentSeq(stale.detail.messages));
+      reportMovedOn(stale.summary.id);
       return;
     }
     setRawBlocker(null);
@@ -1543,7 +1509,6 @@ export function useMailBundle(
     addRowFiles,
     removeRowFile,
     stopRowUpload,
-    showRowWaiting,
     refreshMail,
     captureSendSnapshot,
     checkOutsideDraftChange,

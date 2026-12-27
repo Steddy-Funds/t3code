@@ -26,9 +26,11 @@ import {
   MailId,
   MailMessageId,
   MailMessageIdReusedError,
+  MailMovedOnError,
   mailNeedsAttention,
   MailNotFoundError,
   ORCHESTRATION_PROTOCOL_VERSION,
+  type OpenMailQuestion,
   ServerConfig,
   ThreadId,
   WS_METHODS,
@@ -193,11 +195,15 @@ const lostTransportError = () =>
     }),
   });
 
-type ReplyBehavior = "ok" | "cut_before" | "cut_after";
+type ReplyBehavior =
+  | "ok"
+  | "cut_before"
+  | "cut_after"
+  | { readonly kind: "moved_on"; readonly body: string };
 
 interface RecordedReplyCall {
   readonly input: MailReplyInput;
-  readonly outcome: "ok" | "cut_before" | "cut_after" | "duplicate" | "reused_error";
+  readonly outcome: "ok" | "cut_before" | "cut_after" | "moved_on" | "duplicate" | "reused_error";
 }
 
 interface StoredTestMail {
@@ -217,10 +223,13 @@ const makeInitialMail = (
     readonly title?: string;
     readonly body?: string;
     readonly actions?: ReadonlyArray<ComposerAction>;
+    readonly questions?: ReadonlyArray<OpenMailQuestion>;
+    readonly extraMessages?: ReadonlyArray<MailMessageView>;
     readonly undoWindowMs?: number;
   },
 ): StoredTestMail => {
   const actions = options?.actions ?? [];
+  const questions = options?.questions ?? [];
   const origin = {
     arrivedOver: { via: "this_machine" as const, machine: "Mailbox host" },
     claimed: {
@@ -237,6 +246,7 @@ const makeInitialMail = (
     by: "agent",
     body: options?.body ?? "Check the cart picture before we ship.",
     ...(actions.length > 0 ? { actions: [...actions] } : {}),
+    ...(questions.length > 0 ? { questions: [...questions] } : {}),
     files: [
       {
         sha256: CART_SHA,
@@ -260,16 +270,16 @@ const makeInitialMail = (
     queuedAt: BASE_TIME,
     status: { state: "open" },
     opened: false,
-    questionCount: 0,
+    questionCount: questions.length,
     fileCount: 1,
     written: null,
-    questions: [],
+    questions: [...questions],
     combined: [],
     actions: [...actions],
     panel: null,
     predictions: {},
     draft: null,
-    messages: [firstMessage],
+    messages: [firstMessage, ...(options?.extraMessages ?? [])],
     about: [],
     closing: null,
   };
@@ -483,6 +493,29 @@ function createMailboxController() {
             replyCalls.push({ input, outcome: "cut_after" });
             disconnect("backoff");
             return yield* lostTransportError();
+          }
+          if (typeof behavior === "object" && behavior.kind === "moved_on") {
+            nextReplyBehavior = "ok";
+            const nextSeq =
+              stored.detail.messages.reduce((max, { seq }) => Math.max(max, seq), 0) + 1;
+            const agentMessage: MailMessageView = {
+              id: MailMessageId.make(
+                `aabbccdd-0000-4000-8000-${String(nextSeq).padStart(12, "0")}`,
+              ),
+              seq: nextSeq,
+              at: UNDO_TIME,
+              by: "agent",
+              body: behavior.body,
+              files: [],
+            };
+            stored.revision += 1;
+            stored.detail = {
+              ...stored.detail,
+              revision: stored.revision,
+              messages: [...stored.detail.messages, agentMessage],
+            };
+            replyCalls.push({ input, outcome: "moved_on" });
+            return yield* new MailMovedOnError({ mailId: entry.mailId, newest: nextSeq });
           }
           const existing = stored.resultsByMessageId.get(entry.messageId);
           if (existing !== undefined) {
@@ -802,6 +835,8 @@ function createMailboxController() {
         readonly title?: string;
         readonly body?: string;
         readonly actions?: ReadonlyArray<ComposerAction>;
+        readonly questions?: ReadonlyArray<OpenMailQuestion>;
+        readonly extraMessages?: ReadonlyArray<MailMessageView>;
         readonly undoWindowMs?: number;
         readonly signedOnly?: boolean;
         readonly mismatchedHash?: boolean;
@@ -1927,5 +1962,284 @@ describe("mailbox reply over a cut or unreachable connection", () => {
     await expect.element(conversation.getByText("Row: Range by region")).toBeVisible();
     await expect.element(conversation.getByText("Drop region routing from Q1.")).toBeVisible();
     expect(conversation.getByText(/\| Strategy \|/).query()).toBeNull();
+  });
+});
+
+describe("live mailbox conversation display and scroll-to-latest", () => {
+  it("shows arriving agent messages immediately without a reveal gate, keeps draft while pruning removed questions, and recovers from MailMovedOnError", async () => {
+    const mailId = MailId.make("77777777-7777-4777-8777-777777777771");
+    const keepQuestion: OpenMailQuestion = {
+      id: "keep",
+      header: "Canary",
+      question: "Keep canary enabled?",
+      options: [{ label: "Yes" }, { label: "No" }],
+    };
+    const dropQuestion: OpenMailQuestion = {
+      id: "drop",
+      header: "Backfill",
+      question: "Run legacy backfill?",
+      options: [{ label: "Yes" }, { label: "No" }],
+    };
+    const nextQuestion: OpenMailQuestion = {
+      id: "next",
+      header: "Window",
+      question: "Ship tonight?",
+      options: [{ label: "Tonight" }, { label: "Tomorrow" }],
+    };
+    using mailbox = mailboxController.start(mailId, {
+      questions: [keepQuestion, dropQuestion],
+    });
+    mailbox.setVerdict("chat");
+    await using opened = await openMailPage(mailId);
+
+    await addCartPin(opened.screen, "Keep cart pin");
+    const picker = opened
+      .composer()
+      .element()
+      .closest("form")!
+      .querySelector<HTMLInputElement>('input[type="file"]')!;
+    await userEvent.upload(picker, new File(["plan"], "notes.txt", { type: "text/plain" }));
+    await expect.element(opened.screen.getByText("notes.txt")).toBeVisible();
+
+    await opened.screen
+      .getByRole("group", { name: "Keep canary enabled?" })
+      .getByRole("button", { name: "Yes", exact: true })
+      .click();
+    await opened.screen
+      .getByRole("group", { name: "Run legacy backfill?" })
+      .getByRole("button", { name: "No", exact: true })
+      .click();
+    await opened.composer().fill("Keep my draft words");
+
+    mailbox.update((mail) => ({
+      ...mail,
+      questionCount: 2,
+      questions: [keepQuestion, nextQuestion],
+      messages: [
+        ...mail.messages,
+        {
+          id: MailMessageId.make("77777777-7777-4777-8777-000000000002"),
+          seq: 2,
+          at: UNDO_TIME,
+          by: "agent",
+          body: "Backfill is no longer needed; confirm window instead.",
+          files: [],
+          questions: [keepQuestion, nextQuestion],
+        },
+      ],
+    }));
+
+    const conversation = opened.screen.getByRole("list", { name: "Conversation" });
+    await expect
+      .element(conversation.getByText("Backfill is no longer needed; confirm window instead."))
+      .toBeVisible();
+    expect(
+      opened.screen.getByRole("button", { name: "Release check wrote", exact: true }).query(),
+    ).toBeNull();
+    await expect.element(opened.composer()).toHaveValue("Keep my draft words");
+    await expect.element(opened.screen.getByText("Keep cart pin")).toBeVisible();
+    await expect.element(opened.screen.getByText("notes.txt")).toBeVisible();
+    await expect
+      .element(
+        conversation
+          .getByRole("group", { name: "Keep canary enabled?" })
+          .getByRole("button", { name: "Yes", exact: true }),
+      )
+      .toHaveAttribute("aria-pressed", "true");
+    await expect.element(conversation.getByRole("group", { name: "Ship tonight?" })).toBeVisible();
+
+    mailbox.setNextReplyBehavior({ kind: "moved_on", body: "One last check before sending." });
+    await opened.sendButton().click();
+
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
+    await expect.element(page.getByText("Release check wrote first")).toBeVisible();
+    await expect.element(conversation.getByText("One last check before sending.")).toBeVisible();
+    await expect.element(opened.composer()).toHaveValue("Keep my draft words");
+    await expect.element(opened.screen.getByText("Keep cart pin")).toBeVisible();
+    await expect.element(opened.screen.getByText("notes.txt")).toBeVisible();
+
+    await opened.sendButton().click();
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(2));
+    const retried = mailbox.replyCalls()[1]!.input.mails[0];
+    expect(retried.lastSeen).toBe(3);
+    expect(retried.reply.text).toBe("Keep my draft words");
+    expect(retried.reply.answers).toEqual({ keep: { picked: ["Yes"] } });
+    expect(retried.reply.comments).toHaveLength(1);
+    expect(retried.reply.files.some((file) => file.name === "notes.txt")).toBe(true);
+  });
+
+  it("scrolls to latest on open and arrival when near bottom, respects scrolled-up position, and keeps opening-only mails at top", async () => {
+    const { innerWidth, innerHeight } = window;
+    await using _restoreViewport = {
+      [Symbol.asyncDispose]: () => page.viewport(innerWidth, innerHeight),
+    };
+
+    const longParagraphs = (prefix: string, count: number) =>
+      Array.from({ length: count }, (_, index) => `${prefix} line ${index + 1}.`).join("\n\n");
+
+    const makeConversationHistory = (count: number): ReadonlyArray<MailMessageView> =>
+      Array.from({ length: count }, (_, index) => {
+        const seq = index + 2;
+        if (seq % 2 === 0) {
+          return {
+            id: MailMessageId.make(`77777777-7777-4777-8777-${String(seq).padStart(12, "0")}`),
+            seq,
+            at: BASE_TIME,
+            by: "user" as const,
+            lastSeen: seq - 1,
+            surface: "web" as const,
+            reply: {
+              text: `User turn ${seq}: checking rollout notes and staging logs.`,
+              answers: {},
+              comments: [],
+              files: [],
+            },
+            delivery: { reached: "thread" as const, at: BASE_TIME },
+          };
+        }
+        return {
+          id: MailMessageId.make(`77777777-7777-4777-8777-${String(seq).padStart(12, "0")}`),
+          seq,
+          at: BASE_TIME,
+          by: "agent" as const,
+          body: `Agent reply ${seq}: verified metrics and updated the rollout checklist.`,
+          files: [],
+        };
+      });
+
+    await page.viewport(1280, 600);
+    {
+      const openingOnlyId = MailId.make("77777777-7777-4777-8777-777777777772");
+      using _mailbox = mailboxController.start(openingOnlyId, {
+        body: longParagraphs("Opening section", 24),
+      });
+      await using opened = await openMailPage(openingOnlyId);
+      const articleScroller = opened.screen.container
+        .querySelector("article")!
+        .closest(".overflow-y-auto") as HTMLElement | null;
+      expect(articleScroller?.scrollTop ?? 0).toBe(0);
+    }
+
+    {
+      const conversationId = MailId.make("77777777-7777-4777-8777-777777777773");
+      using mailbox = mailboxController.start(conversationId, {
+        extraMessages: makeConversationHistory(14),
+      });
+      await using opened = await openMailPage(conversationId);
+      const scroller = opened.screen.container.querySelector<HTMLElement>(
+        "[data-mail-conversation-scroller]",
+      )!;
+      await vi.waitFor(() => {
+        expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight);
+        expect(
+          scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop,
+        ).toBeLessThanOrEqual(2);
+      });
+
+      mailbox.update((mail) => ({
+        ...mail,
+        messages: [
+          ...mail.messages,
+          {
+            id: MailMessageId.make("77777777-7777-4777-8777-000000000101"),
+            seq: 16,
+            at: UNDO_TIME,
+            by: "agent",
+            body: "Arrived while pinned to bottom.",
+            files: [],
+          },
+        ],
+      }));
+      await expect
+        .element(opened.screen.getByText("Arrived while pinned to bottom."))
+        .toBeVisible();
+      await vi.waitFor(() => {
+        expect(
+          scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop,
+        ).toBeLessThanOrEqual(2);
+      });
+
+      await act(() => {
+        scroller.scrollTop = 0;
+        scroller.dispatchEvent(new Event("scroll"));
+      });
+      expect(scroller.scrollTop).toBe(0);
+
+      mailbox.update((mail) => ({
+        ...mail,
+        messages: [
+          ...mail.messages,
+          {
+            id: MailMessageId.make("77777777-7777-4777-8777-000000000102"),
+            seq: 17,
+            at: UNDO_TIME,
+            by: "agent",
+            body: "Arrived while reading earlier history.",
+            files: [],
+          },
+        ],
+      }));
+      await expect
+        .element(opened.screen.getByText("Arrived while reading earlier history."))
+        .toBeInTheDocument();
+      expect(scroller.scrollTop).toBe(0);
+
+      await act(() => {
+        scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - 20;
+        scroller.dispatchEvent(new Event("scroll"));
+      });
+      mailbox.update((mail) => ({
+        ...mail,
+        messages: [
+          ...mail.messages,
+          {
+            id: MailMessageId.make("77777777-7777-4777-8777-000000000103"),
+            seq: 18,
+            at: UNDO_TIME,
+            by: "agent",
+            body: "Resumed following bottom.",
+            files: [],
+          },
+        ],
+      }));
+      await expect.element(opened.screen.getByText("Resumed following bottom.")).toBeVisible();
+      await vi.waitFor(() => {
+        expect(
+          scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop,
+        ).toBeLessThanOrEqual(2);
+      });
+    }
+
+    await page.viewport(640, 600);
+    {
+      const narrowOpeningId = MailId.make("77777777-7777-4777-8777-777777777774");
+      using _mailbox = mailboxController.start(narrowOpeningId, {
+        body: longParagraphs("Narrow opening", 24),
+      });
+      await using opened = await openMailPage(narrowOpeningId);
+      const pageScroller = opened.screen.container
+        .querySelector("[data-mail-conversation-scroller]")!
+        .closest(".overflow-y-auto") as HTMLElement;
+      expect(pageScroller.scrollHeight).toBeGreaterThan(pageScroller.clientHeight);
+      expect(pageScroller.scrollTop).toBe(0);
+    }
+
+    {
+      const narrowConversationId = MailId.make("77777777-7777-4777-8777-777777777775");
+      using _mailbox = mailboxController.start(narrowConversationId, {
+        body: longParagraphs("Narrow opening", 12),
+        extraMessages: makeConversationHistory(8),
+      });
+      await using opened = await openMailPage(narrowConversationId);
+      const pageScroller = opened.screen.container
+        .querySelector("[data-mail-conversation-scroller]")!
+        .closest(".overflow-y-auto") as HTMLElement;
+      await vi.waitFor(() => {
+        expect(pageScroller.scrollHeight).toBeGreaterThan(pageScroller.clientHeight);
+        expect(
+          pageScroller.scrollHeight - pageScroller.clientHeight - pageScroller.scrollTop,
+        ).toBeLessThanOrEqual(2);
+      });
+    }
   });
 });

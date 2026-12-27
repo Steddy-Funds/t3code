@@ -1970,7 +1970,6 @@ describe("mobile mailbox bundles", () => {
               isLoading: false,
               hasError: false,
               shownMessages: m1.detail.messages,
-              waitingCount: 0,
               seen: 1,
               openQuestions: [],
               draft: EMPTY_MAIL_REPLY,
@@ -1988,7 +1987,6 @@ describe("mobile mailbox bundles", () => {
               isLoading: false,
               hasError: false,
               shownMessages: m2.detail.messages,
-              waitingCount: 0,
               seen: 1,
               openQuestions: [],
               draft: EMPTY_MAIL_REPLY,
@@ -3418,7 +3416,7 @@ describe("mobile mailbox bundles", () => {
     expect(renderCount).toBeLessThanOrEqual(20);
   });
 
-  it("records a loaded row's seen sequence before remaining bundle rows finish loading", async () => {
+  it("shows arriving agent messages immediately and updates lastSeen while another bundle row finishes loading", async () => {
     const harness = createHarness();
     const bundle: MailBundle = { id: "b-early-seq", title: "Early answer" };
     const m1 = harness.add(
@@ -3474,7 +3472,13 @@ describe("mobile mailbox bundles", () => {
     });
     await flush();
 
-    expect(dom.textContent).toContain("New message");
+    expect(dom.textContent).not.toContain("New message");
+    expect(dom.querySelector('[aria-label="Alpha wrote"]')).toBeNull();
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[role="button"][aria-label="Proceed 1?, Alpha"]')!.click();
+    });
+    await flush();
+    expect(dom.textContent).toContain("Correction: do not proceed");
 
     const group2 = dom.querySelector('[role="radiogroup"][aria-label="Proceed 2?"]')!;
     await act(async () => {
@@ -3487,8 +3491,12 @@ describe("mobile mailbox bundles", () => {
     });
     await flush();
 
-    expect(harness.replyCalls).toHaveLength(0);
-    expect(dom.textContent).toContain("View row 1");
+    expect(harness.replyCalls).toHaveLength(1);
+    const sentM1 = harness.replyCalls[0]!.mails.find((entry) => entry.mailId === m1.detail.id)!;
+    const sentM2 = harness.replyCalls[0]!.mails.find((entry) => entry.mailId === m2.detail.id)!;
+    expect(sentM1.lastSeen).toBe(2);
+    expect(sentM1.reply.answers).toEqual({ q1: { picked: ["yes"] } });
+    expect(sentM2.lastSeen).toBe(1);
   });
 
   it("scrolls to the bundle row container when focusing a row note so its title stays clear of the top bar", async () => {

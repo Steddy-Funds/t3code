@@ -27,7 +27,7 @@ import { useFocusEffect, useNavigation, type StaticScreenProps } from "@react-na
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react-native";
-import { use, useCallback, useRef, useState, type ReactNode } from "react";
+import { use, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AppState,
   Platform,
@@ -35,6 +35,8 @@ import {
   StyleSheet,
   useWindowDimensions,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   type ScrollViewInstance,
   type ViewInstance,
 } from "react-native";
@@ -80,7 +82,7 @@ import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
 import { leaveWaiting, rememberWaiting } from "./mailChat";
 import { MailCommentEditorsProvider } from "./mailCommentEditor";
 import { MailComposer } from "./MailComposer";
-import { MailConversation } from "./MailConversation";
+import { MailConversation, mailConversationTail } from "./MailConversation";
 import { MailDelayedNotice, useMailDelayMenu } from "./MailDelay";
 import { MailDetailsPane } from "./MailDetailsPane";
 import { mailReplyVoiceOwnerKey } from "./mailDictation";
@@ -103,6 +105,7 @@ import { type MailReplyControl, useMailReply } from "./useMailReply";
 const MAIL_CONTENT_MAX_WIDTH = 720;
 const MAIL_VIEWPORT_BUFFER_PX = 400;
 const MAIL_SCROLL_BAND_PX = 200;
+const MAIL_STICK_TO_BOTTOM_PX = 80;
 const EMPTY_MAILBOX_RESULT = Atom.make(AsyncResult.initial<MailboxView, never>(true));
 
 const isGone = (failure: unknown): boolean =>
@@ -371,6 +374,11 @@ function MailPage(props: {
   const scrollRef = useRef<ScrollViewInstance>(null);
   const contentRef = useRef<ViewInstance>(null);
   const lastContentSizeRef = useRef({ width: 0, height: 0 });
+  const stickToBottomRef = useRef(true);
+  const initialScrollPendingRef = useRef(false);
+  const programmaticScrollRef = useRef(false);
+  const lastOffsetYRef = useRef<number | null>(null);
+  const prevTailRef = useRef<{ readonly count: number; readonly id: string | null } | null>(null);
   const [composerHeight, setComposerHeight] = useState(110);
   const [composerFocused, setComposerFocused] = useState(false);
   const [pullRefreshing, setPullRefreshing] = useState(false);
@@ -424,10 +432,43 @@ function MailPage(props: {
       if (!staysOpen && control.usersTurn) {
         goOn();
       } else {
+        stickToBottomRef.current = true;
+        programmaticScrollRef.current = true;
         requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
       }
     },
   });
+  const { count: conversationCount, id: conversationTailId } = mailConversationTail(
+    mail,
+    control.messages,
+  );
+  const hasConversation = conversationCount > 0;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls to the latest conversation message on open and arrival while keeping opening-only mails at top
+  useEffect(() => {
+    const prev = prevTailRef.current;
+    prevTailRef.current = { count: conversationCount, id: conversationTailId };
+    if (prev === null) {
+      if (hasConversation) {
+        stickToBottomRef.current = true;
+        initialScrollPendingRef.current = true;
+        programmaticScrollRef.current = false;
+        scrollRef.current?.scrollToEnd({ animated: false });
+      } else {
+        initialScrollPendingRef.current = false;
+        programmaticScrollRef.current = false;
+      }
+      return;
+    }
+    const arrived =
+      conversationCount > prev.count ||
+      (conversationTailId !== null &&
+        conversationTailId !== prev.id &&
+        conversationCount >= prev.count);
+    if (arrived && stickToBottomRef.current) {
+      programmaticScrollRef.current = false;
+      scrollRef.current?.scrollToEnd({ animated: false });
+    }
+  }, [hasConversation, conversationCount, conversationTailId]);
   const voiceGroup = mailReplyVoiceOwnerKey(environmentId, mail);
   const sendPending = useIsVoiceSendPendingForGroup(voiceGroup);
   const editingLocked = control.sending || sendPending;
@@ -469,9 +510,22 @@ function MailPage(props: {
 
   const registerDraftEditor = (flush: () => void) => registerMailDraftEditor(mailRef, flush);
 
+  const syncScrollPosition = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement, contentInset } = event.nativeEvent;
+    initialScrollPendingRef.current = false;
+    programmaticScrollRef.current = false;
+    lastOffsetYRef.current = contentOffset.y;
+    const bottomInset = contentInset?.bottom ?? 0;
+    stickToBottomRef.current =
+      contentSize.height + bottomInset - (contentOffset.y + layoutMeasurement.height) <=
+      MAIL_STICK_TO_BOTTOM_PX;
+  };
+
   const scrollToElement = (node: ViewInstance) => {
     const host = contentRef.current;
     if (!host || typeof node.measureLayout !== "function") return;
+    initialScrollPendingRef.current = false;
+    programmaticScrollRef.current = false;
     const topInset = Platform.OS === "ios" ? contentTopInset : 0;
     node.measureLayout(
       host,
@@ -568,6 +622,15 @@ function MailPage(props: {
                         const nextHeight = event.nativeEvent.layout.height;
                         if (nextHeight > 0 && Math.abs(nextHeight - viewportHeight) >= 1) {
                           setViewportHeight(nextHeight);
+                          if (
+                            !hasConversation &&
+                            lastOffsetYRef.current === null &&
+                            lastContentSizeRef.current.height > 0
+                          ) {
+                            stickToBottomRef.current =
+                              lastContentSizeRef.current.height - nextHeight <=
+                              MAIL_STICK_TO_BOTTOM_PX;
+                          }
                         }
                       }}
                       onContentSizeChange={(width, height) => {
@@ -579,15 +642,62 @@ function MailPage(props: {
                         }
                         lastContentSizeRef.current = { width, height };
                         setLayoutVersion((version) => version + 1);
+                        if (hasConversation) {
+                          if (initialScrollPendingRef.current || stickToBottomRef.current) {
+                            initialScrollPendingRef.current = false;
+                            programmaticScrollRef.current = false;
+                            scrollRef.current?.scrollToEnd({ animated: false });
+                          }
+                        } else if (lastOffsetYRef.current === null) {
+                          stickToBottomRef.current =
+                            height - viewportHeight <= MAIL_STICK_TO_BOTTOM_PX;
+                        }
                       }}
+                      onScrollBeginDrag={() => {
+                        initialScrollPendingRef.current = false;
+                        programmaticScrollRef.current = false;
+                      }}
+                      onScrollEndDrag={syncScrollPosition}
+                      onMomentumScrollEnd={syncScrollPosition}
                       onScroll={(event) => {
+                        const { contentOffset, contentSize, layoutMeasurement, contentInset } =
+                          event.nativeEvent;
                         const topInset = Platform.OS === "ios" ? contentTopInset : 0;
                         const nextBand =
                           Math.floor(
-                            Math.max(0, event.nativeEvent.contentOffset.y + topInset) /
-                              MAIL_SCROLL_BAND_PX,
+                            Math.max(0, contentOffset.y + topInset) / MAIL_SCROLL_BAND_PX,
                           ) * MAIL_SCROLL_BAND_PX;
                         if (nextBand !== scrollBand) setScrollBand(nextBand);
+
+                        const bottomInset = contentInset?.bottom ?? 0;
+                        const nearBottom =
+                          contentSize.height +
+                            bottomInset -
+                            (contentOffset.y + layoutMeasurement.height) <=
+                          MAIL_STICK_TO_BOTTOM_PX;
+                        const prevY = lastOffsetYRef.current;
+                        lastOffsetYRef.current = contentOffset.y;
+
+                        if (
+                          initialScrollPendingRef.current &&
+                          Platform.OS === "ios" &&
+                          prevY === null &&
+                          contentOffset.y < 0
+                        ) {
+                          return;
+                        }
+                        initialScrollPendingRef.current = false;
+                        if (programmaticScrollRef.current) {
+                          if (nearBottom) {
+                            programmaticScrollRef.current = false;
+                            stickToBottomRef.current = true;
+                          } else if (prevY === null || contentOffset.y <= prevY) {
+                            programmaticScrollRef.current = false;
+                            stickToBottomRef.current = false;
+                          }
+                          return;
+                        }
+                        stickToBottomRef.current = nearBottom;
                       }}
                       refreshControl={
                         <RefreshControl

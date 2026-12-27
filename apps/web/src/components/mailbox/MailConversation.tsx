@@ -12,6 +12,7 @@ import type {
 } from "@t3tools/client-runtime/state/mailReply";
 import type {
   MailDelivery,
+  MailDetail,
   MailFile,
   MailMessageId,
   MailWait,
@@ -41,12 +42,14 @@ import type { MailReplyControl } from "./useMailReply";
 import { SentMailComments } from "./SentMailComments";
 import { useUndoMail } from "./useUndoMail";
 
-const NEWEST_MESSAGE = "data-newest-mail-message";
-
-export const showNewestMailMessage = () =>
-  requestAnimationFrame(() =>
-    document.querySelector(`[${NEWEST_MESSAGE}]`)?.scrollIntoView({ block: "nearest" }),
-  );
+export function mailConversationTail(mail: MailDetail, messages: MailMessages) {
+  const [, ...later] = messages;
+  const agentClosedAt =
+    mail.status.state === "closed" && isAgentClosed(mail.status) ? mail.status.closedAt : undefined;
+  const count = later.length + (agentClosedAt === undefined ? 0 : 1);
+  const id = agentClosedAt !== undefined ? `closed:${agentClosedAt}` : (later.at(-1)?.id ?? null);
+  return { later, agentClosedAt, count, id };
+}
 
 export function MailConversation({
   control,
@@ -58,9 +61,7 @@ export function MailConversation({
   const gt = useGT();
   const { mail, mailRef } = control;
   const chat = useChatInView(mailRef.environmentId, mailRef.mailId);
-  const [, ...later] = control.messages;
-  const agentClosedAt =
-    mail.status.state === "closed" && isAgentClosed(mail.status) ? mail.status.closedAt : undefined;
+  const { later, agentClosedAt } = mailConversationTail(mail, control.messages);
   if (later.length === 0 && agentClosedAt === undefined) return null;
   const newestOfUser = later.findLast(({ by }) => by === "user");
   const waitingSince =
@@ -76,14 +77,8 @@ export function MailConversation({
         );
   return (
     <ol aria-label={gt`Conversation`} className="flex flex-col gap-5">
-      {later.map((message, index) => (
-        <li
-          key={message.id}
-          className="flex scroll-mt-4 scroll-mb-48 flex-col"
-          {...(agentClosedAt === undefined && index === later.length - 1
-            ? { [NEWEST_MESSAGE]: "" }
-            : {})}
-        >
+      {later.map((message) => (
+        <li key={message.id} className="flex scroll-mt-4 scroll-mb-48 flex-col">
           {message.by === "agent" ? (
             <AgentMessage control={control} message={message} />
           ) : (
@@ -104,7 +99,6 @@ export function MailConversation({
         <li
           role="status"
           className="flex scroll-mt-4 scroll-mb-48 items-center gap-1.5 text-xs text-muted-foreground"
-          {...{ [NEWEST_MESSAGE]: "" }}
         >
           <CheckIcon aria-hidden className="size-3.5 shrink-0" />
           <span>

@@ -959,7 +959,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     const turns = laptop.sql<{ readonly news: number; readonly looked: number }>`
       SELECT news, looked = news AS "looked" FROM mailbox_outbox_turn ORDER BY rowid
     `;
-    const settled = (left = 0) => until(turns, (all) => all.length === left);
+    const settled = () => until(turns, (all) => all.length === 0);
     const answers = (id: Sent) =>
       Effect.map(saidIn(id), (all) =>
         all.flatMap((each) => (each.by === "agent" ? [each.message.body] : [])).slice(1),
@@ -2534,46 +2534,32 @@ describe("a click in T3's own mail", () => {
 });
 
 describe("an answer the agent gave only in its thread", () => {
-  it.effect("is mailed as the agent's once its turn ends, once over a restart", () =>
-    inAWorld(
-      Effect.fnUntraced(function* (world) {
-        const first = yield* world.start;
-        const id = yield* first.send();
-        yield* first.reply(id, "question", words("Which blue do you have?"));
-        yield* first.arrived(id);
-        assert.deepStrictEqual(yield* first.answers(id), []);
-        yield* world.endTurn("Navy and sky.");
-        yield* first.settled();
-        assert.deepStrictEqual(yield* first.answers(id), ["Navy and sky."]);
-        yield* untilMailIs(first.mailbox, "open", id);
-        yield* first.stop;
-
-        yield* world.laptop.sql`
-          INSERT INTO mailbox_outbox_turn (message_id, mail_id)
-          VALUES (${messageIdOf("question")}, ${id})
-        `;
-        const second = yield* world.start;
-        yield* second.settled();
-        assert.deepStrictEqual(yield* second.answers(id), ["Navy and sky."]);
-      }),
-    ),
-  );
-
-  it.effect("is mailed when the turn ended while the server was off", () =>
-    inAWorld(
-      Effect.fnUntraced(function* (world) {
-        const first = yield* world.start;
-        const id = yield* first.send();
-        yield* first.reply(id, "question", words("Which blue do you have?"));
-        yield* first.arrived(id);
-        yield* first.stop;
-        yield* world.endTurn("Navy and sky.");
-
-        const second = yield* world.start;
-        yield* second.settled();
-        assert.deepStrictEqual(yield* second.answers(id), ["Navy and sky."]);
-      }),
-    ),
+  it.effect.each([true, false])(
+    "stays there and prompts one reminder, including when the server was off at turn end: %s",
+    (offline) =>
+      inAWorld(
+        Effect.fnUntraced(function* (world) {
+          const first = yield* world.start;
+          const id = yield* first.send();
+          yield* first.reply(id, "question", words("Which blue do you have?"));
+          yield* first.arrived(id);
+          if (offline) yield* first.stop;
+          yield* world.endTurn("Navy and sky.");
+          const next = offline ? yield* world.start : first;
+          yield* next.settled();
+          assert.deepStrictEqual(yield* next.answers(id), []);
+          const [reminder, ...more] = yield* world.reminded;
+          assert.deepStrictEqual(more, []);
+          assert.include(reminder!.text, "Which blue do you have?");
+          assert.notInclude(reminder!.text, "Navy and sky.");
+          yield* world.endTurn("I already answered.");
+          yield* next.stop;
+          const restarted = yield* world.start;
+          yield* restarted.settled();
+          assert.deepStrictEqual(yield* restarted.answers(id), []);
+          assert.strictEqual((yield* world.reminded).length, 1);
+        }),
+      ),
   );
 
   it.effect("stays there when the agent answered the mail itself in that turn", () =>
@@ -2591,7 +2577,7 @@ describe("an answer the agent gave only in its thread", () => {
     ),
   );
 
-  it.effect("goes to each of two messages that got a turn of their own", () =>
+  it.effect("leaves one reminder for two messages that got a turn of their own", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
         yield* world.startTurn({ supportsActiveSteering: false });
@@ -2603,10 +2589,13 @@ describe("an answer the agent gave only in its thread", () => {
         yield* world.endTurn("The door is painted.");
         yield* TestClock.adjust("1 second");
         yield* world.endTurn("Navy and sky.");
-        yield* settled(1);
         yield* world.endTurn("Brick.");
         yield* settled();
-        assert.deepStrictEqual(yield* answers(id), ["Navy and sky.", "Brick."]);
+        assert.deepStrictEqual(yield* answers(id), []);
+        const [reminder, ...more] = yield* world.reminded;
+        assert.deepStrictEqual(more, []);
+        assert.include(reminder!.text, "Which blue do you have?");
+        assert.include(reminder!.text, "And which red?");
       }),
     ),
   );
@@ -2880,17 +2869,10 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
   it.effect.each(["done", "withdrawn"] as const)("isn't sent for a mail that is %s", (outcome) =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
-        yield* world.startTurn({ supportsActiveSteering: false });
-        const { mailbox, outbox, store, until, send, reply, arrived, settled } = yield* world.start;
+        const { mailbox, outbox, store, until, send, hears, arrived, settled } = yield* world.start;
         const id = yield* send(agent, { ...inADraft, questions: [] });
-        yield* reply(id, "first", words("Which blue do you have?"));
-        yield* reply(id, "second", words("Thanks, that's all."));
-        yield* arrived(id, 2);
-        yield* world.endTurn("The door is painted.");
-        yield* world.endTurn("Navy and sky.");
-        yield* settled(1);
-        yield* TestClock.adjust("10 seconds");
-        yield* untilMailIs(mailbox, "open", id);
+        yield* hears(id, "question", 2, words("Which blue do you have?"));
+        yield* arrived(id);
         if (outcome === "done") {
           const { messages } = yield* mailbox.get({ mailId: id });
           const lastSeen = messages.at(-1)!.seq;

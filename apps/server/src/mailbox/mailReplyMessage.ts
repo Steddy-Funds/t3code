@@ -378,7 +378,7 @@ export const clickedAction = (
   mailOpenAsks(earlier).actions.find(({ id, label }) => id === action.id && label === action.label);
 
 export const whenToReply =
-  "They read the mail. Always answer questions they need answered there with `t3_mail`, action `reply`, even if you answered in this thread. A conditional yes, even a worry phrased as a question, means go ahead silently if the condition holds, else stop and reply first. Reply once with a result they asked for, when they must act or decide (including a question that blocks you), or with news they need now. Otherwise send nothing. No receipt, start or progress update, or report that you carried out a decision unless requested. Keep to this topic. Send other topics in their own mail when the user can act on them.";
+  "They read the mail. Always answer questions they need answered there with `t3_mail`, action `reply`, even if you answered in this thread. A conditional yes, even a worry phrased as a question, means go ahead silently if the condition holds, else stop and reply first. Reply once with what they asked to see or be told, when they must act or decide (including a question that blocks you), or with news they need now. Carry out a change or decision silently unless they asked to be told. No receipt, start or progress update. Keep to this topic. Send other topics in their own mail when the user can act on them.";
 
 const openingOf = ({ writtenBy, title, mailId, takesNoAnswer = null }: MailReplyMessageInput) => {
   const mail = `${named(title)} (${mailId})`;

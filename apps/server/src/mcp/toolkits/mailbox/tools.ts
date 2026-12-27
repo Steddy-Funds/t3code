@@ -213,7 +213,7 @@ const SentMailMessage = Schema.Union([
 const MailSendTool = Tool.make("t3_mail_send", {
   ...shared,
   description:
-    "Mail only when the user must act, asked for something or needs news now. One topic per mail. Mail another when they can act on it. Ask for much at once if related: every open question, a whole gallery, small asks bundled. Prefer options. They see only the mail, so make it stand alone. Something broke? Do the safe part, find the cause, propose the lasting fix. Take back wrong or needless mail with `t3_mail` action `withdraw`. Retry with the same `clientRequestId`.",
+    "Mail what they ask to see or be told, must act on or need to know now. One topic per mail. Others wait until actionable. Ask for much at once if related: every open question, a whole gallery, small asks bundled. Prefer options. They see only the mail, so make it stand alone. Something broke? Do the safe part, find the cause, propose the lasting fix. Take back wrong or needless mail with `t3_mail` action `withdraw`. Retry with the same `clientRequestId`.",
   parameters: MailSendParameters,
   success: Schema.Struct({ mail: SentMail, next: Schema.String }),
 })
@@ -227,7 +227,7 @@ const NamedMailId = Schema.String.pipe(Schema.decodeTo(MailId));
 const MailTool = Tool.make("t3_mail", {
   ...shared,
   description:
-    "This thread's mail. reply: answer questions they need answered here. Work first. One reply on this topic for a requested result, action or news needed now. No receipt or progress. `questions`, `combined`, `actions` replace, `[]` clears, omitted stay. Give new questions unused ids. list: newest first. read: `picked: []` means none, missing means blank. withdraw: take back wrong or needless mail.",
+    "This thread's mail. reply: answer questions they need answered here. Work first. One reply on topic for what they asked to see or be told, action or news needed now. No receipt or progress. `questions`, `combined`, `actions` replace, `[]` clears, omitted stay. Give new questions unused ids. list: newest first. read: `picked: []` means none, missing means blank. withdraw: take back wrong or needless mail.",
   parameters: Schema.Struct({
     action: Schema.Literals([...MAIL_READ_ACTIONS, "reply", "withdraw"]),
     mailId: Schema.optional(NamedMailId),

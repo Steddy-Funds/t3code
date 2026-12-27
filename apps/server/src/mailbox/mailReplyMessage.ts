@@ -386,7 +386,7 @@ export const dayOnTheirClock = (timeZone?: string) =>
 export const whenToReply = (timeZone?: string) =>
   `They read the mail. Always answer questions they need answered there with \`t3_mail\`, action \`reply\`, even if you answered in this thread. A conditional yes, even a worry phrased as a question, means go ahead silently if the condition holds, else stop and reply first. Reply once with what they asked to see or be told, when they must act or decide (including a question that blocks you), or with news they need now. For later, such as Monday or in 30 minutes, use \`reply\` now with \`deliverAt\` for then. ${dayOnTheirClock(timeZone)} Say nothing before. To bring back open questions, send just the body and time. Above the questions, say what is new and what they have to decide, nothing about the wait. Never repeat the questions. Put a new ask in \`questions\` so it comes back even after Done. Carry out a change or decision silently unless they asked to be told. No receipt, start or progress update. Keep to this topic. Send other topics in their own mail when the user can act on them.`;
 
-const onTheirClock = (at: string, timeZone?: string) =>
+export const onTheirClock = (at: string, timeZone?: string) =>
   timeZone === undefined
     ? at
     : DateTime.formatIsoZoned(DateTime.setZoneNamedUnsafe(DateTime.makeUnsafe(at), timeZone));

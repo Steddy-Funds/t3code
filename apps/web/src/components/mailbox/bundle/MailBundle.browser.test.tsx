@@ -383,6 +383,7 @@ function createBundleController() {
   let movedOnOnce: { readonly mailId: MailId; readonly newBody: string } | null = null;
   let refusedOnce: { readonly mailId: MailId; readonly problem: string } | null = null;
   let nextReplyGate: Promise<void> | null = null;
+  let nextUndoGate: Promise<void> | null = null;
   let undoTooLateOnce: MailId | null = null;
   const failGetIds = new Set<MailId>();
 
@@ -632,6 +633,11 @@ function createBundleController() {
       [WS_METHODS.mailboxUndo]: (input: MailUndoInput) =>
         Effect.gen(function* () {
           undoCalls.push(input);
+          if (nextUndoGate !== null) {
+            const gate = nextUndoGate;
+            nextUndoGate = null;
+            yield* Effect.promise(() => gate);
+          }
           if (undoTooLateOnce !== null) {
             const mailId = undoTooLateOnce;
             undoTooLateOnce = null;
@@ -977,6 +983,7 @@ function createBundleController() {
       movedOnOnce = null;
       refusedOnce = null;
       nextReplyGate = null;
+      nextUndoGate = null;
       undoTooLateOnce = null;
       for (const stored of initial) mails.set(stored.detail.id, stored);
       if (!online) reconnect();
@@ -1045,6 +1052,13 @@ function createBundleController() {
         holdNextReply: () => {
           let release!: () => void;
           nextReplyGate = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          return release;
+        },
+        holdNextUndo: () => {
+          let release!: () => void;
+          nextUndoGate = new Promise<void>((resolve) => {
             release = resolve;
           });
           return release;
@@ -6150,5 +6164,89 @@ describe("mailbox bundles", () => {
     await expect
       .element(screen.getByRole("textbox", { name: "Reply to CI bot" }))
       .toHaveValue("Fresh for mail B");
+  });
+
+  it("withdraws a waiting dictated Send on Undo of an earlier reply and keeps both drafts", async () => {
+    const { m1 } = makeCaseIds(66);
+    const policyQ: OpenMailQuestion = {
+      id: "policy-deploy",
+      header: "Rule",
+      question: "Always approve staging deploys?",
+      options: [
+        { label: "Yes", value: "yes" },
+        { label: "No", value: "no" },
+      ],
+      askedBy: "policy_agent",
+    };
+    using env = controller.start(
+      [
+        makeStoredMail({
+          id: m1,
+          title: "Deploy API",
+          agent: "Deploy bot",
+          body: "Review staging deploy.",
+          questions: [policyQ, typedQuestion("when", "When do we ship?")],
+        }),
+      ],
+      { undoWindowMs: 10_000 },
+    );
+    chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+    using _microphone = stubMicrophone();
+    await using opened = await openBundleScreen(`/mailbox/${m1}`);
+    const { screen } = opened;
+    const policyYes = screen
+      .getByRole("group", { name: "Always approve staging deploys?" })
+      .getByRole("button", { name: "Yes", exact: true });
+    const whenInput = screen.getByRole("textbox", { name: 'Your answer to "When do we ship?"' });
+    const replyInput = screen.getByRole("textbox", { name: "Reply to Deploy bot" });
+
+    const conversationUndo = () =>
+      screen
+        .getByRole("list", { name: "Conversation" })
+        .getByRole("button", { name: "Undo", exact: true });
+
+    await policyYes.click();
+    await screen.getByRole("button", { name: "Send", exact: true }).click();
+    await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+    await expect.element(conversationUndo()).toBeVisible();
+
+    const finishQuestion = speak(env);
+    await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+    await screen.getByRole("button", { name: "Send", exact: true }).click();
+    await expect.element(screen.getByRole("button", { name: "Sending", exact: true })).toBeDisabled();
+
+    await conversationUndo().click();
+    await vi.waitFor(() => expect(env.undoCalls()).toHaveLength(1));
+    await expect.element(policyYes).toHaveAttribute("aria-pressed", "true");
+
+    finishQuestion("On Monday");
+    await expect.element(whenInput).toHaveValue("On Monday");
+    await expect.element(policyYes).toHaveAttribute("aria-pressed", "true");
+    await expect.element(screen.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+    expect(env.replyCalls()).toHaveLength(1);
+    expect(page.getByText(/can't be answered any more/u).query()).toBeNull();
+
+    await whenInput.fill("");
+    await screen.getByRole("button", { name: "Send", exact: true }).click();
+    await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(2));
+    await expect.element(conversationUndo()).toBeVisible();
+
+    const finishReply = speak(env);
+    await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+    await screen.getByRole("button", { name: "Send", exact: true }).click();
+    await expect.element(screen.getByRole("button", { name: "Sending", exact: true })).toBeDisabled();
+
+    const releaseUndo = env.holdNextUndo();
+    await conversationUndo().click();
+    await vi.waitFor(() => expect(env.undoCalls()).toHaveLength(2));
+
+    finishReply("Ship after lunch");
+    await vi.waitFor(() => expect(replyInput.element()).toHaveValue("Ship after lunch"));
+    releaseUndo();
+
+    await expect.element(policyYes).toHaveAttribute("aria-pressed", "true");
+    await expect.element(replyInput).toHaveValue("Ship after lunch");
+    expect(env.replyCalls()).toHaveLength(2);
+    expect(page.getByText(/can't be answered any more/u).query()).toBeNull();
   });
 });

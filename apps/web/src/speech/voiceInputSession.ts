@@ -840,6 +840,13 @@ export function divertVoiceInput(ownerKey: string, keepWords: (words: string) =>
   for (const session of sessions.keys()) session.divertWords(ownerKey, keepWords);
 }
 
+export function withdrawVoiceSubmissions(groups: ReadonlySet<string>): void {
+  for (const session of sessions.keys()) {
+    const group = session.getSnapshot().target?.group;
+    if (group != null && groups.has(group)) session.withdrawSubmission(group);
+  }
+}
+
 export function useHasActiveVoiceInput(ownerKey: string | null): boolean {
   return useSyncExternalStore(
     subscribeVoiceActivity,

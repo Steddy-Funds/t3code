@@ -207,6 +207,19 @@ it("uses the authenticated connection to activate only the fire panel without an
   expect(bus.disconnect).toHaveBeenCalledOnce();
 });
 
+it("keeps the panel open when the compositor declines to transfer focus", async () => {
+  const feedback = {
+    activate: vi.fn().mockRejectedValue(new Error("Focus expired")),
+    close: vi.fn(),
+  };
+  await activateFireCaptureTarget(
+    { isDestroyed: () => false, getTitle: () => "Envoyer et oublier" },
+    feedback,
+  );
+  expect(feedback.activate).toHaveBeenCalledWith("Envoyer et oublier");
+  expect(feedback.close).toHaveBeenCalledOnce();
+});
+
 it("closes the focus handoff when the panel closes before activation", async () => {
   const feedback = { activate: vi.fn(), close: vi.fn() };
   await activateFireCaptureTarget(

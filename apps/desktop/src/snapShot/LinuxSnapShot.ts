@@ -76,6 +76,7 @@ export type LinuxCaptureFeedback = {
   readonly activate: (title: string) => Promise<void>;
   readonly close: () => void;
 };
+
 export async function activateFireCaptureTarget(
   panel: Pick<Electron.BrowserWindow, "isDestroyed" | "getTitle">,
   feedback: LinuxCaptureFeedback | undefined,
@@ -85,6 +86,8 @@ export async function activateFireCaptureTarget(
     if (panel.isDestroyed()) return;
     const title = panel.getTitle();
     if (title) await feedback.activate(title);
+  } catch {
+    return;
   } finally {
     feedback.close();
   }

@@ -81,6 +81,7 @@ export function FireShelf({
       );
     }
     const origin = { environmentId: item.environmentId, threadId: item.source.id };
+    const active = routeKey === scopedThreadKey(origin);
     const destinations = fireDestinations(item.fired.deliveries, m);
     const title = item.source.title || gt`Fire and forget`;
     const subtitle =
@@ -100,9 +101,13 @@ export function FireShelf({
               type="button"
               data-sidebar-row={item.key}
               data-sidebar-parent="shelf:fire"
-              aria-current={routeKey === scopedThreadKey(origin) ? "page" : undefined}
+              aria-current={active ? "page" : undefined}
               onClick={() => onOpen(origin)}
-              className="flex w-full min-w-0 cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-sidebar-foreground hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-current:bg-sidebar-row-active"
+              className={cn(
+                "flex w-full min-w-0 cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-sidebar-foreground hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                active &&
+                  "bg-sidebar-row-active light:ring-1 light:ring-inset light:ring-sidebar-border/70 forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
+              )}
             />
           }
         >

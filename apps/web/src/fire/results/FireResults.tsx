@@ -110,6 +110,7 @@ function FireNotice({
           ) : (
             <SendIcon aria-hidden className="size-4 text-muted-foreground" />
           ),
+        ...(destination.movable && { actionLayout: "stacked-end" as const }),
         ...(show === undefined && { dismissAfterVisibleMs: VISIBLE_MS }),
       },
       onClose: () => {
@@ -141,6 +142,7 @@ function FireNotice({
       toastManager.update(id, {
         data: {
           leadingIcon: <SendIcon aria-hidden className="size-4 text-muted-foreground" />,
+          ...(destination.movable && { actionLayout: "stacked-end" as const }),
           dismissAfterVisibleMs: VISIBLE_MS,
         },
         ...(back !== undefined && {

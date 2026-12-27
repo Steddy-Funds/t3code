@@ -8,7 +8,7 @@ import type { FireShelfThread } from "@t3tools/client-runtime/state/fire-shelf";
 import { resolveOlderSettledScopes } from "@t3tools/client-runtime/state/thread-list";
 import { useGT, useMessages } from "gt-react";
 import { SendIcon } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
 import { RelativeTimeLabel } from "~/components/sidebar/SidebarThreadRow";
@@ -201,6 +201,7 @@ function FiredMessagesList({ close, drafts }: { close: () => void; drafts?: Reac
 export function FiredMessagesDialog({ drafts }: { drafts?: ReactNode }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
+  const popupRef = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the box clock, command palette and Mail ask this window to show the list
   useEffect(() => {
     const show = () => setOpen(true);
@@ -209,7 +210,7 @@ export function FiredMessagesDialog({ drafts }: { drafts?: ReactNode }) {
   }, []);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogPopup>
+      <DialogPopup ref={popupRef} initialFocus={popupRef}>
         <DialogHeader>
           <DialogTitle>
             <span className="flex items-center gap-2">

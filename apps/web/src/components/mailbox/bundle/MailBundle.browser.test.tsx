@@ -6542,4 +6542,97 @@ describe("mailbox bundles", () => {
       when: { typed: "Recovered from stream drop" },
     });
   });
+
+  it("preserves buffered PCM and prepares a fresh batch retry when the connection drops during stream preparation", async () => {
+    {
+      const started = startWithTwoQuestions(71);
+      using env = started.env;
+      const ticketGate = Promise.withResolvers<Response>();
+      void ticketGate.promise.catch(() => undefined);
+      let ticketCalls = 0;
+      env.setVoiceStreaming({
+        supportsStreaming: true,
+        supportsBufferedStreaming: true,
+        ticket: () => {
+          ticketCalls += 1;
+          return ticketGate.promise;
+        },
+      });
+      using microphone = stubMicrophone();
+      using getUserMediaSpy = vi.spyOn(navigator.mediaDevices, "getUserMedia");
+      await using opened = await openBundleScreen(started.path);
+      const { screen } = opened;
+      const { first, recordFirst, send } = twoSpokenQuestions(env, opened);
+
+      await recordFirst();
+      const micCallsAfterRecord = getUserMediaSpy.mock.calls.length;
+      await vi.waitFor(() => expect(ticketCalls).toBe(1));
+      microphone.feed(new Float32Array([0.3]));
+
+      env.disconnect("offline");
+      ticketGate.reject(new Error("socket ticket offline"));
+      await expect
+        .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+        .toBeVisible();
+
+      await screen.getByRole("button", { name: "Stop voice input: When do we ship?" }).click();
+      await expect
+        .element(screen.getByRole("button", { name: "Retry transcription" }))
+        .toBeVisible();
+      await expect.element(screen.getByRole("button", { name: "Discard recording" })).toBeVisible();
+
+      env.reconnect();
+      const retryWords = speak(env);
+      await screen.getByRole("button", { name: "Retry transcription" }).click();
+      retryWords("Recovered after failed prep");
+      await expect.element(first).toHaveValue("Recovered after failed prep");
+      expect(getUserMediaSpy.mock.calls.length).toBe(micCallsAfterRecord);
+      expect(env.voiceTranscribeAudio()).toEqual([
+        [Math.fround(0.1), Math.fround(0.2), Math.fround(0.3)],
+      ]);
+
+      await send();
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(env.replyCalls()[0]!.mails[0]!.reply.answers).toEqual({
+        when: { typed: "Recovered after failed prep" },
+      });
+    }
+
+    {
+      const started = startWithTwoQuestions(72);
+      using env = started.env;
+      let ticketCalls = 0;
+      env.setVoiceStreaming({
+        supportsStreaming: true,
+        supportsBufferedStreaming: true,
+        ticket: () => {
+          ticketCalls += 1;
+          return new Promise<Response>(() => {});
+        },
+      });
+      using _microphone = stubMicrophone();
+      using getUserMediaSpy = vi.spyOn(navigator.mediaDevices, "getUserMedia");
+      await using opened = await openBundleScreen(started.path);
+      const { screen } = opened;
+      const { first, recordFirst } = twoSpokenQuestions(env, opened);
+
+      await recordFirst();
+      const micCallsAfterRecord = getUserMediaSpy.mock.calls.length;
+      await vi.waitFor(() => expect(ticketCalls).toBe(1));
+      await screen.getByRole("button", { name: "Stop voice input: When do we ship?" }).click();
+
+      env.disconnect("offline");
+      await expect
+        .element(screen.getByRole("button", { name: "Retry transcription" }))
+        .toBeVisible();
+
+      env.reconnect();
+      const retryWords = speak(env);
+      await screen.getByRole("button", { name: "Retry transcription" }).click();
+      retryWords("Recovered after hanging prep");
+      await expect.element(first).toHaveValue("Recovered after hanging prep");
+      expect(getUserMediaSpy.mock.calls.length).toBe(micCallsAfterRecord);
+      expect(env.voiceTranscribeAudio()).toEqual([[Math.fround(0.1), Math.fround(0.2)]]);
+    }
+  });
 });

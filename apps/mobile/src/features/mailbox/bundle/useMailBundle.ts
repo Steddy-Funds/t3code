@@ -48,7 +48,16 @@ import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import { part, plural, useGT, useMessages } from "gt-react-native";
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { AppState } from "react-native";
 
 import { useStableCallback } from "../../../lib/useStableCallback";
@@ -191,9 +200,36 @@ export interface BundleRowBridge {
   readonly openCardComment: (comment: MailComment) => boolean;
 }
 
-const EMPTY_MAILS_ATOM = Atom.make<
-  ReadonlyArray<Atom.Type<ReturnType<typeof mailboxEnvironment.mail>>>
->([]).pipe(Atom.withLabel("mobile-mailbox:bundle-mails:empty"));
+export interface BundleRowActions {
+  readonly toggleExpanded: (mailId: MailId) => void;
+  readonly setCommenting: (mailId: MailId, open: boolean) => void;
+  readonly setRowNote: (mailId: MailId, note: string) => void;
+  readonly changeRowDraft: (mailId: MailId, update: (reply: MailReply) => MailReply) => boolean;
+  readonly setRowAnswer: (mailId: MailId, questionId: string, answer: MailAnswer | null) => void;
+  readonly toggleRowCombined: (mailId: MailId, answers: MailReply["answers"]) => void;
+  readonly setRowAction: (mailId: MailId, action: MailReply["action"] | undefined) => void;
+  readonly addRowFiles: (
+    mailId: MailId,
+    filesToAdd: ReadonlyArray<LocalMailUploadFile>,
+    pickerError?: string | null,
+  ) => void;
+  readonly setNoticeError: (message: string) => void;
+  readonly showRowWaiting: (mailId: MailId) => void;
+  readonly refreshMail: (mailId: MailId) => void;
+  readonly registerRowBridge: (mailId: MailId, bridge: BundleRowBridge | null) => void;
+  readonly syncPendingRowComment: () => void;
+  readonly consumePendingRowComment: (mailId: MailId) => MailComment | null;
+}
+
+type MailDetailResult = Atom.Type<ReturnType<typeof mailboxEnvironment.mail>>;
+
+const LARGE_BUNDLE_BATCH_THRESHOLD = 8;
+const LARGE_BUNDLE_BATCH_MS = 32;
+const EMPTY_UPLOADS: ReadonlyArray<MailUpload> = [];
+
+const EMPTY_MAILS_ATOM = Atom.make<ReadonlyArray<MailDetailResult>>([]).pipe(
+  Atom.withLabel("mobile-mailbox:bundle-mails:empty"),
+);
 
 const bundleMailsAtom = Atom.family((key: string) => {
   const [environmentId, mailIds] = JSON.parse(key) as [EnvironmentId, ReadonlyArray<MailId>];
@@ -204,6 +240,50 @@ const bundleMailsAtom = Atom.family((key: string) => {
     Atom.withLabel(`mobile-mailbox:bundle-mails:${key}`),
   );
 });
+
+function useBundleDetailResults(
+  registry: AtomRegistry.AtomRegistry,
+  atom: Atom.Atom<ReadonlyArray<MailDetailResult>>,
+  batchWhileLoading: boolean,
+): ReadonlyArray<MailDetailResult> {
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (!batchWhileLoading) return registry.subscribe(atom, onStoreChange);
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      let settledOnce = registry
+        .get(atom)
+        .every((result) => AsyncResult.isSuccess(result) || !result.waiting);
+      const flush = () => {
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        onStoreChange();
+      };
+      const unsubscribe = registry.subscribe(atom, () => {
+        const current = registry.get(atom);
+        const allSettled = current.every(
+          (result) => AsyncResult.isSuccess(result) || !result.waiting,
+        );
+        if (settledOnce || allSettled) {
+          settledOnce = true;
+          flush();
+          return;
+        }
+        if (timer === null) {
+          timer = setTimeout(flush, LARGE_BUNDLE_BATCH_MS);
+        }
+      });
+      return () => {
+        if (timer !== null) clearTimeout(timer);
+        unsubscribe();
+      };
+    },
+    [atom, batchWhileLoading, registry],
+  );
+  const getSnapshot = useCallback(() => registry.get(atom), [atom, registry]);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
 
 function groupByMailId<T extends { readonly mailId: MailId }>(
   entries: ReadonlyArray<T>,
@@ -336,8 +416,10 @@ export function useMailBundle(
   const noticeKey = bundleNoticeKey(environmentId, bundle.id);
   const mailIds = bundle.mails.map(({ id }) => id);
   const mailIdsKey = JSON.stringify([environmentId, mailIds]);
-  const detailResults = useAtomValue(
+  const detailResults = useBundleDetailResults(
+    registry,
     mailIds.length === 0 ? EMPTY_MAILS_ATOM : bundleMailsAtom(mailIdsKey),
+    mailIds.length > LARGE_BUNDLE_BATCH_THRESHOLD,
   );
   const localDrafts = useLocalMailDrafts();
   const storedRowActions = useBundleRowActions(environmentId, bundle.id);
@@ -443,7 +525,7 @@ export function useMailBundle(
     const result = detailResults[index];
     const detail = details[index] ?? null;
     const key = mailKey({ environmentId, mailId: summary.id });
-    const uploads = uploadsByMail[key] ?? [];
+    const uploads = uploadsByMail[key] ?? EMPTY_UPLOADS;
     const draft = detail === null ? EMPTY_MAIL_REPLY : mailDraftReply(localDrafts[key], detail);
     const storedAction = storedRowActions[summary.id];
     const hasError = result !== undefined && result._tag === "Failure" && !result.waiting;
@@ -537,7 +619,7 @@ export function useMailBundle(
       queueMicrotask(() => clearDeliveredUnclearNotices(environmentId, loadedDetails));
     }
   }
-  if (builtRows.some(({ seqUpdate }) => seqUpdate !== null)) {
+  if ((allLoaded || hasLoadedOnce) && builtRows.some(({ seqUpdate }) => seqUpdate !== null)) {
     const nextSeqs: Record<string, number> = { ...shownSeqByMail };
     for (const { row, seqUpdate } of builtRows) {
       if (seqUpdate !== null) nextSeqs[row.summary.id] = seqUpdate;
@@ -1399,10 +1481,63 @@ export function useMailBundle(
     );
   });
 
+  const stableToggleExpanded = useStableCallback(toggleExpanded);
+  const stableSetCommenting = useStableCallback(setCommenting);
+  const stableSetRowNote = useStableCallback(setRowNote);
+  const stableChangeRowDraft = useStableCallback(changeRowDraft);
+  const stableSetRowAnswer = useStableCallback(setRowAnswer);
+  const stableToggleRowCombined = useStableCallback(toggleRowCombined);
+  const stableSetRowAction = useStableCallback(setRowAction);
+  const stableAddRowFiles = useStableCallback(addRowFiles);
+  const stableSetNoticeError = useStableCallback((message: string) =>
+    setNotice({ tone: "danger", message }),
+  );
+  const stableShowRowWaiting = useStableCallback(showRowWaiting);
+  const stableRefreshMail = useStableCallback(refreshMail);
+  const stableRegisterRowBridge = useStableCallback(registerRowBridge);
+  const stableSyncPendingRowComment = useStableCallback(syncPendingRowComment);
+  const stableConsumePendingRowComment = useStableCallback(consumePendingRowComment);
+
+  const rowActions = useMemo<BundleRowActions>(
+    () => ({
+      toggleExpanded: stableToggleExpanded,
+      setCommenting: stableSetCommenting,
+      setRowNote: stableSetRowNote,
+      changeRowDraft: stableChangeRowDraft,
+      setRowAnswer: stableSetRowAnswer,
+      toggleRowCombined: stableToggleRowCombined,
+      setRowAction: stableSetRowAction,
+      addRowFiles: stableAddRowFiles,
+      setNoticeError: stableSetNoticeError,
+      showRowWaiting: stableShowRowWaiting,
+      refreshMail: stableRefreshMail,
+      registerRowBridge: stableRegisterRowBridge,
+      syncPendingRowComment: stableSyncPendingRowComment,
+      consumePendingRowComment: stableConsumePendingRowComment,
+    }),
+    [
+      stableAddRowFiles,
+      stableChangeRowDraft,
+      stableConsumePendingRowComment,
+      stableRefreshMail,
+      stableRegisterRowBridge,
+      stableSetCommenting,
+      stableSetNoticeError,
+      stableSetRowAction,
+      stableSetRowAnswer,
+      stableSetRowNote,
+      stableShowRowWaiting,
+      stableSyncPendingRowComment,
+      stableToggleExpanded,
+      stableToggleRowCombined,
+    ],
+  );
+
   return {
     environmentId,
     bundle,
     rows,
+    rowActions,
     allLoaded,
     isRefreshing,
     hasLoadedOnce,

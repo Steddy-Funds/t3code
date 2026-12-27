@@ -12,6 +12,7 @@ import {
 } from "@t3tools/client-runtime/state/mailQuestions";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import {
+  type EnvironmentId,
   MAIL_REPLY_MAX_CHARS,
   mailCardOf,
   mailCombinedAnswers,
@@ -27,7 +28,7 @@ import {
 import { textDirection } from "@t3tools/shared/textDirection";
 import * as Equal from "effect/Equal";
 import { T, useGT } from "gt-react-native";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -67,13 +68,21 @@ import { MailText } from "../MailText";
 import { MailTextCommentsProvider, useMailTextComments } from "../MailTextComments";
 import { beginMailUploadPrep } from "../mailUploads";
 import { useMailVoice } from "../MailVoice";
-import type { BundleRowState, MailBundleControl } from "./useMailBundle";
+import type { BundleRowActions, BundleRowState } from "./useMailBundle";
 
-export function MailBundleItemRow(props: {
+interface MailBundleItemRowProps {
+  readonly environmentId: EnvironmentId;
   readonly row: BundleRowState;
   readonly icon: MailProjectIcon | null | undefined;
-  readonly control: MailBundleControl;
+  readonly actions: BundleRowActions;
+  readonly canReply: boolean;
+  readonly sending: boolean;
+  readonly hasLoadedOnce: boolean;
+  readonly isExpanded: boolean;
+  readonly isCommenting: boolean;
   readonly isBlockerRow: boolean;
+  readonly pendingComment: MailComment | null;
+  readonly rowWidth: number;
   readonly scrollToElement: (node: ViewInstance) => void;
   readonly onScrollToQuestion?: ((mailId: MailId, questionId: string) => void) | undefined;
   readonly onRegisterNode: (mailId: MailId, node: ViewInstance | null) => void;
@@ -82,27 +91,92 @@ export function MailBundleItemRow(props: {
     questionId: string,
     node: ViewInstance | null,
   ) => void;
-}) {
+}
+
+function sameMailReply(prev: MailReply, next: MailReply): boolean {
+  if (prev === next) return true;
+  if (prev.text !== next.text || prev.files !== next.files || prev.comments !== next.comments) {
+    return false;
+  }
+  if (prev.answers === next.answers) return true;
+  const prevKeys = Object.keys(prev.answers);
+  const nextKeys = Object.keys(next.answers);
+  if (prevKeys.length !== nextKeys.length) return false;
+  for (const key of prevKeys) {
+    if (!Equal.equals(prev.answers[key], next.answers[key])) return false;
+  }
+  return true;
+}
+
+function areBundleRowPropsEqual(
+  prev: MailBundleItemRowProps,
+  next: MailBundleItemRowProps,
+): boolean {
+  return (
+    prev.environmentId === next.environmentId &&
+    prev.icon === next.icon &&
+    prev.actions === next.actions &&
+    prev.canReply === next.canReply &&
+    prev.sending === next.sending &&
+    prev.hasLoadedOnce === next.hasLoadedOnce &&
+    prev.isExpanded === next.isExpanded &&
+    prev.isCommenting === next.isCommenting &&
+    prev.isBlockerRow === next.isBlockerRow &&
+    prev.pendingComment === next.pendingComment &&
+    prev.rowWidth === next.rowWidth &&
+    prev.scrollToElement === next.scrollToElement &&
+    prev.onScrollToQuestion === next.onScrollToQuestion &&
+    prev.onRegisterNode === next.onRegisterNode &&
+    prev.onRegisterQuestionNode === next.onRegisterQuestionNode &&
+    prev.row.index === next.row.index &&
+    prev.row.summary === next.row.summary &&
+    prev.row.detail === next.row.detail &&
+    prev.row.isLoading === next.row.isLoading &&
+    prev.row.hasError === next.row.hasError &&
+    prev.row.seen === next.row.seen &&
+    prev.row.waitingCount === next.row.waitingCount &&
+    prev.row.usersTurn === next.row.usersTurn &&
+    sameMailReply(prev.row.draft, next.row.draft) &&
+    prev.row.action?.id === next.row.action?.id &&
+    prev.row.action?.label === next.row.action?.label &&
+    prev.row.note === next.row.note &&
+    prev.row.noteLimitError === next.row.noteLimitError &&
+    prev.row.uploads === next.row.uploads
+  );
+}
+
+export const MailBundleItemRow = memo(function MailBundleItemRow(props: MailBundleItemRowProps) {
   const {
+    environmentId,
     row,
     icon,
-    control,
+    actions,
+    canReply,
+    sending,
+    hasLoadedOnce,
+    isExpanded,
+    isCommenting,
     isBlockerRow,
+    pendingComment,
+    rowWidth,
     scrollToElement,
     onScrollToQuestion,
     onRegisterNode,
     onRegisterQuestionNode,
   } = props;
   const mailId = row.summary.id;
-  const mailRef = { environmentId: control.environmentId, mailId };
-  const isExpanded = control.expandedMailIds.has(mailId);
+  const mailRef = { environmentId, mailId };
   const sendPending = useMailVoice()?.sendPending === true;
-  const editingLocked = control.sending || sendPending;
-  const canComment = control.canReply && !editingLocked;
+  const editingLocked = sending || sendPending;
+  const canComment = canReply && !editingLocked;
+  const hasQuestionCard = row.openQuestions.some((question) => question.card !== undefined);
+  const needsCommentProviders =
+    row.detail !== null &&
+    (isExpanded || hasQuestionCard || row.draft.comments.length > 0 || pendingComment !== null);
 
   const updateRowDraft = (update: (reply: MailReply) => MailReply): boolean => {
     if (editingLocked) return false;
-    return control.changeRowDraft(mailId, update);
+    return actions.changeRowDraft(mailId, update);
   };
 
   const flushDraft = () => {
@@ -113,10 +187,16 @@ export function MailBundleItemRow(props: {
 
   const content = (
     <BundleItemRowContent
+      environmentId={environmentId}
       row={row}
       icon={icon}
-      control={control}
+      actions={actions}
+      canReply={canReply}
+      sending={sending}
+      hasLoadedOnce={hasLoadedOnce}
       isExpanded={isExpanded}
+      isCommenting={isCommenting}
+      rowWidth={rowWidth}
       onScrollToQuestion={onScrollToQuestion}
       onRegisterQuestionNode={onRegisterQuestionNode}
     />
@@ -128,7 +208,7 @@ export function MailBundleItemRow(props: {
       collapsable={false}
       className={cn(isBlockerRow && "bg-danger/45")}
     >
-      {row.detail !== null ? (
+      {needsCommentProviders && row.detail !== null ? (
         <MailCommentEditorsProvider mailId={mailId} sending={editingLocked}>
           <MailPinsProvider
             mailRef={mailRef}
@@ -164,7 +244,12 @@ export function MailBundleItemRow(props: {
                 onRegisterEditor={registerDraftEditor}
                 scrollToElement={scrollToElement}
               >
-                <RowCommentBridge mailId={mailId} isExpanded={isExpanded} control={control} />
+                <RowCommentBridge
+                  mailId={mailId}
+                  isExpanded={isExpanded}
+                  pendingComment={pendingComment}
+                  actions={actions}
+                />
                 {content}
               </MailTextCommentsProvider>
             </MailCardsProvider>
@@ -175,13 +260,19 @@ export function MailBundleItemRow(props: {
       )}
     </View>
   );
-}
+}, areBundleRowPropsEqual);
 
 function BundleItemRowContent(props: {
+  readonly environmentId: EnvironmentId;
   readonly row: BundleRowState;
   readonly icon: MailProjectIcon | null | undefined;
-  readonly control: MailBundleControl;
+  readonly actions: BundleRowActions;
+  readonly canReply: boolean;
+  readonly sending: boolean;
+  readonly hasLoadedOnce: boolean;
   readonly isExpanded: boolean;
+  readonly isCommenting: boolean;
+  readonly rowWidth: number;
   readonly onScrollToQuestion?: ((mailId: MailId, questionId: string) => void) | undefined;
   readonly onRegisterQuestionNode: (
     mailId: MailId,
@@ -193,16 +284,27 @@ function BundleItemRowContent(props: {
   const { fontScale } = useWindowDimensions();
   const setSpokenWordsAside = useSetSpokenWordsAside();
   const commentInputRef = useRef<TextInputInstance>(null);
-  const [containerWidth, setContainerWidth] = useState(0);
   const [showOriginal, setShowOriginal] = useState(false);
 
-  const { row, icon, control, isExpanded, onScrollToQuestion, onRegisterQuestionNode } = props;
+  const {
+    environmentId,
+    row,
+    icon,
+    actions,
+    canReply,
+    sending,
+    hasLoadedOnce,
+    isExpanded,
+    isCommenting,
+    rowWidth,
+    onScrollToQuestion,
+    onRegisterQuestionNode,
+  } = props;
   const mailId = row.summary.id;
-  const isCommenting = control.commentingMailIds.has(mailId);
   const sendPending = useMailVoice()?.sendPending === true;
-  const locked = !control.canReply || control.sending;
+  const locked = !canReply || sending;
   const disabled = locked || sendPending || !row.usersTurn;
-  const { presentation } = useEnvironmentPresentation(control.environmentId);
+  const { presentation } = useEnvironmentPresentation(environmentId);
   const maxUploadBytes =
     presentation?.serverConfig?.environment.capabilities.fileAttachments?.maxUploadBytes ??
     PROVIDER_SEND_TURN_MAX_FILE_BYTES;
@@ -245,14 +347,14 @@ function BundleItemRowContent(props: {
   const titleDir = textDirection(title);
   const mailTitleDir = textDirection(mailTitle);
   const showNote = row.note !== "" || isCommenting;
-  const noteDisabled = disabled || !control.hasLoadedOnce || row.detail === null;
+  const noteDisabled = disabled || !hasLoadedOnce || row.detail === null;
   const attachDisabled = disabled || row.detail === null;
   const attachLabel = gt`Attach file for ${{ agent: row.agent }}`;
   const hasRowNoteOrComments = row.note !== "" || row.draft.comments.length > 0;
   const hasRowFiles = filesWithoutMarkedCopies(row.draft).length > 0 || row.uploads.length > 0;
   const policyAgentLabel = gt`Policy agent`;
   const stackControls =
-    (containerWidth > 0 && containerWidth < (inlineQuestion !== null ? 420 : 300)) ||
+    (rowWidth > 0 && rowWidth < (inlineQuestion !== null ? 420 : 300)) ||
     fontScale >= 1.3 ||
     (inlineCard !== undefined && inlineQuestion !== null);
 
@@ -263,13 +365,13 @@ function BundleItemRowContent(props: {
       existingCount: row.draft.files.length + row.uploads.length,
       maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
       onSelectionPicked: () => {
-        releasePrep = beginMailUploadPrep({ environmentId: control.environmentId, mailId });
+        releasePrep = beginMailUploadPrep({ environmentId, mailId });
       },
     })
       .then((picked) => {
         const ready = toUploadFiles(picked.attachments);
-        if (ready.length > 0) control.addRowFiles(mailId, ready, picked.error);
-        else if (picked.error) control.setNoticeError(picked.error);
+        if (ready.length > 0) actions.addRowFiles(mailId, ready, picked.error);
+        else if (picked.error) actions.setNoticeError(picked.error);
       })
       .finally(() => {
         releasePrep?.();
@@ -282,13 +384,13 @@ function BundleItemRowContent(props: {
       existingCount: row.draft.files.length + row.uploads.length,
       maxBytes: maxUploadBytes,
       onSelectionPicked: () => {
-        releasePrep = beginMailUploadPrep({ environmentId: control.environmentId, mailId });
+        releasePrep = beginMailUploadPrep({ environmentId, mailId });
       },
     })
       .then((picked) => {
         const ready = toUploadFiles(picked.files);
-        if (ready.length > 0) control.addRowFiles(mailId, ready, picked.error);
-        else if (picked.error) control.setNoticeError(picked.error);
+        if (ready.length > 0) actions.addRowFiles(mailId, ready, picked.error);
+        else if (picked.error) actions.setNoticeError(picked.error);
       })
       .finally(() => {
         releasePrep?.();
@@ -305,7 +407,7 @@ function BundleItemRowContent(props: {
   const laterMessages = row.shownMessages.slice(1);
 
   return (
-    <View onLayout={(event) => setContainerWidth(event.nativeEvent.layout.width)}>
+    <View>
       <View
         className={cn(
           "px-4 py-3",
@@ -324,7 +426,7 @@ function BundleItemRowContent(props: {
             accessibilityRole="button"
             accessibilityLabel={`${title}, ${row.agent}`}
             accessibilityState={{ expanded: isExpanded }}
-            onPress={() => control.toggleExpanded(mailId)}
+            onPress={() => actions.toggleExpanded(mailId)}
             className="min-w-0 flex-1 gap-0.5 py-0.5 active:opacity-75"
           >
             <View className="flex-row items-center gap-1.5">
@@ -373,7 +475,7 @@ function BundleItemRowContent(props: {
               accessible
               accessibilityRole="progressbar"
               accessibilityLabel={gt`Loading`}
-              className="h-8 w-20 rounded-xl bg-subtle-strong"
+              className="h-9 w-20 rounded-xl bg-subtle-strong"
             />
           ) : row.hasError ? (
             <View className="flex-row items-center gap-2">
@@ -384,7 +486,7 @@ function BundleItemRowContent(props: {
                 label={gt`Retry`}
                 size="compact"
                 tone="secondary"
-                onPress={() => control.refreshMail(mailId)}
+                onPress={() => actions.refreshMail(mailId)}
               />
             </View>
           ) : (
@@ -409,7 +511,7 @@ function BundleItemRowContent(props: {
                     commentInputRef.current?.focus();
                     return;
                   }
-                  control.setCommenting(mailId, !isCommenting);
+                  actions.setCommenting(mailId, !isCommenting);
                 }}
                 className={cn(
                   "size-9 items-center justify-center rounded-xl border",
@@ -475,7 +577,7 @@ function BundleItemRowContent(props: {
                         accessibilityState={{ selected, disabled: choiceDisabled }}
                         disabled={choiceDisabled}
                         onPress={() =>
-                          control.setRowAnswer(
+                          actions.setRowAnswer(
                             mailId,
                             inlineQuestion.id,
                             selected ? null : { picked: [value] },
@@ -519,7 +621,7 @@ function BundleItemRowContent(props: {
           {deliveryWaits.map(({ id, wait, forPolicyAgent }) => (
             <DeliveryWaitLine
               key={`${id}:${forPolicyAgent ? "policy" : "agent"}`}
-              environmentId={control.environmentId}
+              environmentId={environmentId}
               wait={wait}
               forPolicyAgent={forPolicyAgent}
               align="start"
@@ -543,7 +645,7 @@ function BundleItemRowContent(props: {
               cursorColorClassName="accent-focus"
               selectionHandleColorClassName="accent-focus"
               value={row.note}
-              onChangeText={(value) => control.setRowNote(mailId, value)}
+              onChangeText={(value) => actions.setRowNote(mailId, value)}
               className={cn(
                 "min-h-[40px] flex-1 rounded-xl border border-border bg-screen px-3 py-2 text-sm text-foreground",
                 noteDisabled && "opacity-60",
@@ -557,8 +659,8 @@ function BundleItemRowContent(props: {
                 disabled={noteDisabled}
                 hitSlop={6}
                 onPress={() => {
-                  control.setRowNote(mailId, "");
-                  control.setCommenting(mailId, false);
+                  actions.setRowNote(mailId, "");
+                  actions.setCommenting(mailId, false);
                 }}
                 className="size-8 items-center justify-center rounded-full active:bg-subtle"
               >
@@ -607,14 +709,14 @@ function BundleItemRowContent(props: {
                     const message = messageForQuestion(questionId);
                     if (question !== undefined && message !== undefined) {
                       setSpokenWordsAside({
-                        mailRef: { environmentId: control.environmentId, mailId },
+                        mailRef: { environmentId, mailId },
                         mailTitle,
                         seq: message.seq,
                         question,
                       });
                     }
                   }
-                  control.toggleRowCombined(mailId, answers);
+                  actions.toggleRowCombined(mailId, answers);
                 }}
                 className={cn(
                   "min-h-[34px] justify-center rounded-xl border px-3 py-1.5 active:opacity-75",
@@ -652,7 +754,7 @@ function BundleItemRowContent(props: {
                 className={index > 0 ? "border-border" : undefined}
               >
                 <QuestionSection
-                  environmentId={control.environmentId}
+                  environmentId={environmentId}
                   mailId={mailId}
                   message={message}
                   question={question}
@@ -664,14 +766,14 @@ function BundleItemRowContent(props: {
                 >
                   <OpenQuestion
                     asked={{
-                      mailRef: { environmentId: control.environmentId, mailId },
+                      mailRef: { environmentId, mailId },
                       mailTitle,
                       seq: message.seq,
                       question,
                     }}
                     answer={row.draft.answers[question.id]}
                     disabled={isQuestionDisabled(question)}
-                    setAnswer={(next) => control.setRowAnswer(mailId, question.id, next)}
+                    setAnswer={(next) => actions.setRowAnswer(mailId, question.id, next)}
                     onReveal={
                       onScrollToQuestion ? () => onScrollToQuestion(mailId, question.id) : undefined
                     }
@@ -714,7 +816,7 @@ function BundleItemRowContent(props: {
                 className="border-border"
               >
                 <QuestionSection
-                  environmentId={control.environmentId}
+                  environmentId={environmentId}
                   mailId={mailId}
                   message={message}
                   question={question}
@@ -725,14 +827,14 @@ function BundleItemRowContent(props: {
                 >
                   <OpenQuestion
                     asked={{
-                      mailRef: { environmentId: control.environmentId, mailId },
+                      mailRef: { environmentId, mailId },
                       mailTitle,
                       seq: message.seq,
                       question,
                     }}
                     answer={row.draft.answers[question.id]}
                     disabled={isQuestionDisabled(question)}
-                    setAnswer={(next) => control.setRowAnswer(mailId, question.id, next)}
+                    setAnswer={(next) => actions.setRowAnswer(mailId, question.id, next)}
                     onReveal={
                       onScrollToQuestion ? () => onScrollToQuestion(mailId, question.id) : undefined
                     }
@@ -756,7 +858,7 @@ function BundleItemRowContent(props: {
                 accessibilityState={{ selected, disabled }}
                 disabled={disabled}
                 onPress={() =>
-                  control.setRowAction(
+                  actions.setRowAction(
                     mailId,
                     selected ? undefined : { id: action.id, label: action.label },
                   )
@@ -875,10 +977,10 @@ function BundleItemRowContent(props: {
                       className="border-border pt-3"
                     >
                       <MailUserMessage
-                        mailRef={{ environmentId: control.environmentId, mailId }}
+                        mailRef={{ environmentId, mailId }}
                         messages={row.shownMessages}
                         agent={row.agent}
-                        canReply={control.canReply}
+                        canReply={canReply}
                         message={message}
                         machine={mailMachine(detail.origin)}
                         canUndo={false}
@@ -893,7 +995,7 @@ function BundleItemRowContent(props: {
                       label={gt`${{ agent: row.agent }} wrote`}
                       size="compact"
                       tone="secondary"
-                      onPress={() => control.showRowWaiting(mailId)}
+                      onPress={() => actions.showRowWaiting(mailId)}
                     />
                   </View>
                 ) : null}
@@ -932,9 +1034,10 @@ function InlineCardChip(props: {
 function RowCommentBridge(props: {
   readonly mailId: MailId;
   readonly isExpanded: boolean;
-  readonly control: MailBundleControl;
+  readonly pendingComment: MailComment | null;
+  readonly actions: BundleRowActions;
 }) {
-  const { mailId, isExpanded, control } = props;
+  const { mailId, isExpanded, pendingComment, actions } = props;
   const settlement = useMailCommentSettlement();
   const pins = useMailPins();
   const textComments = useMailTextComments();
@@ -956,7 +1059,7 @@ function RowCommentBridge(props: {
   });
 
   const register = useStableCallback((present: boolean) => {
-    control.registerRowBridge(
+    actions.registerRowBridge(
       mailId,
       present
         ? {
@@ -970,12 +1073,12 @@ function RowCommentBridge(props: {
   });
 
   const syncPending = useStableCallback(() => {
-    control.syncPendingRowComment();
+    actions.syncPendingRowComment();
   });
 
   const consumePending = useStableCallback(() => {
     if (!isExpanded) return;
-    const comment = control.consumePendingRowComment(mailId);
+    const comment = actions.consumePendingRowComment(mailId);
     if (comment === null) return;
     if (openCardComment(comment)) return;
     if (comment.on.what === "text") {
@@ -993,7 +1096,7 @@ function RowCommentBridge(props: {
   useEffect(syncPending, [syncPending, settlement.hasPendingComment]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens a pending text comment once the row expands and mounts its text blocks
-  useEffect(consumePending, [consumePending, control.pendingRowComment, isExpanded]);
+  useEffect(consumePending, [consumePending, pendingComment, isExpanded]);
 
   return null;
 }

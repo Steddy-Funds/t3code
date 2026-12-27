@@ -342,6 +342,7 @@ function MailPage(props: {
   const composerBottomInset = useComposerBottomInset();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const contentRef = useRef<ViewInstance>(null);
+  const lastContentSizeRef = useRef({ width: 0, height: 0 });
   const [composerHeight, setComposerHeight] = useState(110);
   const [composerFocused, setComposerFocused] = useState(false);
   const [pullRefreshing, setPullRefreshing] = useState(false);
@@ -527,7 +528,16 @@ function MailPage(props: {
                           setViewportHeight(nextHeight);
                         }
                       }}
-                      onContentSizeChange={() => setLayoutVersion((version) => version + 1)}
+                      onContentSizeChange={(width, height) => {
+                        if (
+                          Math.abs(width - lastContentSizeRef.current.width) < 1 &&
+                          Math.abs(height - lastContentSizeRef.current.height) < 1
+                        ) {
+                          return;
+                        }
+                        lastContentSizeRef.current = { width, height };
+                        setLayoutVersion((version) => version + 1);
+                      }}
                       onScroll={(event) => {
                         const nextBand =
                           Math.floor(
@@ -590,7 +600,12 @@ function MailPage(props: {
                     <View
                       pointerEvents="box-none"
                       style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
-                      onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}
+                      onLayout={(event) => {
+                        const nextHeight = event.nativeEvent.layout.height;
+                        setComposerHeight((current) =>
+                          Math.abs(current - nextHeight) < 1 ? current : nextHeight,
+                        );
+                      }}
                     >
                       <View
                         pointerEvents="box-none"

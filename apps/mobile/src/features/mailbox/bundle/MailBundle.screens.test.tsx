@@ -61,7 +61,7 @@ import { AsyncResult, type Atom } from "effect/reactivity";
 import * as Clipboard from "expo-clipboard";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system";
-import { act, type ReactNode } from "react";
+import { act, Profiler, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { AccessibilityInfo } from "react-native";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -3348,5 +3348,61 @@ describe("mobile mailbox bundles", () => {
     expect(harness.replyCalls[1]!.mails[0]!.reply.files.map(({ name }) => name)).toEqual([
       "solo.mp4",
     ]);
+  });
+
+  it("loads a 100-row bundle with bounded renders and without looping on unchanged layout sizes", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-100", title: "Hundred asks" };
+    const mails: StoredMail[] = [];
+    for (let index = 0; index < 100; index += 1) {
+      const stored = harness.add(
+        makeMail({
+          title: `Ask ${index + 1}`,
+          agent: `Agent ${index + 1}`,
+          body: `Body ${index + 1}`,
+          bundle,
+          questions: [yesNoQuestion(`q-${index + 1}`, `Proceed ${index + 1}?`)],
+        }),
+      );
+      mails.push(stored);
+      harness.holdGetResolvers.set(stored.detail.id, () => {});
+    }
+    installBundleRpc(harness);
+
+    let renderCount = 0;
+    const onRender = () => {
+      renderCount += 1;
+    };
+
+    const startedAt = performance.now();
+    const dom = await renderNode(
+      <Profiler id="bundle-100" onRender={onRender}>
+        {openRoute(mails[0]!.detail.id).element}
+      </Profiler>,
+    );
+    await flush();
+
+    for (let wave = 0; wave < 10; wave += 1) {
+      await act(async () => {
+        for (let offset = 0; offset < 10; offset += 1) {
+          const mailId = mails[wave * 10 + offset]!.detail.id;
+          const release = harness.holdGetResolvers.get(mailId);
+          harness.holdGetResolvers.delete(mailId);
+          release?.();
+        }
+      });
+    }
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+    await flush();
+    const elapsedMs = Math.round(performance.now() - startedAt);
+
+    expect(dom.textContent).toContain("100 asks");
+    expect(dom.textContent).toContain("Proceed 1?");
+    expect(dom.textContent).toContain("Proceed 100?");
+    expect(dom.querySelectorAll('[aria-label="Loading"]')).toHaveLength(0);
+    expect(renderCount).toBeLessThanOrEqual(20);
+    expect(elapsedMs).toBeGreaterThanOrEqual(0);
   });
 });

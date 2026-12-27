@@ -71,13 +71,14 @@ export function OpenMailBundle(props: {
   const { layout, showInspector } = useAdaptiveWorkspaceLayout();
   const listVisible = useIsMailboxListVisible();
   const deviceType = useDeviceType();
-  const { height: windowHeight } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const contentTopInset = useContentTopInset();
   const composerBottomInset = useComposerBottomInset();
 
   const scrollRef = useRef<ScrollViewInstance>(null);
   const contentRef = useRef<ViewInstance>(null);
   const blockerRef = useRef<ViewInstance>(null);
+  const lastContentSizeRef = useRef({ width: 0, height: 0 });
   const rowNodesRef = useRef<Map<MailId, ViewInstance>>(new Map());
   const questionNodesRef = useRef<Map<string, ViewInstance>>(new Map());
   const [composerHeight, setComposerHeight] = useState(140);
@@ -218,6 +219,10 @@ export function OpenMailBundle(props: {
   };
 
   const contentMaxWidth = layout.usesSplitView ? BUNDLE_CONTENT_MAX_WIDTH : undefined;
+  const rowWidth = Math.max(
+    0,
+    Math.min(windowWidth - 32, contentMaxWidth ?? windowWidth - 32),
+  );
   const ScrollComponent = Platform.OS === "ios" ? NativeScrollView : ScrollView;
   const viewport = {
     top: Math.max(0, scrollBand - BUNDLE_VIEWPORT_BUFFER_PX),
@@ -275,7 +280,18 @@ export function OpenMailBundle(props: {
                   setViewportHeight(nextHeight);
                 }
               }}
-              onContentSizeChange={() => setLayoutVersion((version) => version + 1)}
+              onContentSizeChange={(width, height) => {
+                if (
+                  Math.abs(width - lastContentSizeRef.current.width) < 1 &&
+                  Math.abs(height - lastContentSizeRef.current.height) < 1
+                ) {
+                  return;
+                }
+                lastContentSizeRef.current = { width, height };
+                if (control.expandedMailIds.size > 0) {
+                  setLayoutVersion((version) => version + 1);
+                }
+              }}
               onScroll={(event) => {
                 const nextBand =
                   Math.floor(
@@ -422,13 +438,25 @@ export function OpenMailBundle(props: {
                       className={index > 0 ? "border-border" : undefined}
                     >
                       <MailBundleItemRow
+                        environmentId={environmentId}
                         row={row}
                         icon={
                           row.detail?.icon ??
                           (row.summary.iconId === undefined ? null : icons[row.summary.iconId])
                         }
-                        control={control}
+                        actions={control.rowActions}
+                        canReply={control.canReply}
+                        sending={control.sending}
+                        hasLoadedOnce={control.hasLoadedOnce}
+                        isExpanded={control.expandedMailIds.has(row.summary.id)}
+                        isCommenting={control.commentingMailIds.has(row.summary.id)}
                         isBlockerRow={control.blocker?.mailIds.includes(row.summary.id) ?? false}
+                        pendingComment={
+                          control.pendingRowComment?.mailId === row.summary.id
+                            ? control.pendingRowComment.comment
+                            : null
+                        }
+                        rowWidth={rowWidth}
                         scrollToElement={scrollToElement}
                         onScrollToQuestion={scrollToQuestion}
                         onRegisterNode={registerRowNode}
@@ -450,7 +478,12 @@ export function OpenMailBundle(props: {
             <View
               pointerEvents="box-none"
               style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
-              onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}
+              onLayout={(event) => {
+                const nextHeight = event.nativeEvent.layout.height;
+                setComposerHeight((current) =>
+                  Math.abs(current - nextHeight) < 1 ? current : nextHeight,
+                );
+              }}
             >
               <View
                 pointerEvents="box-none"

@@ -314,7 +314,7 @@ export function SettingsVoiceRouteScreen() {
           <SettingsSection
             footer={
               fireEnvironmentId
-                ? gt`If this machine is offline, new notes go to another connected machine.`
+                ? gt`If this machine is unavailable, new notes go to another connected machine.`
                 : undefined
             }
           >

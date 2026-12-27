@@ -18,6 +18,10 @@ const fire = { environmentId: first, method: "fire.send" } as const;
 const other = { environmentId: second, method: "fire.send" } as const;
 const scratch = { environmentId: legacy, method: "scratch" } as const;
 const recent = () => [second, legacy, first];
+const connected = (
+  targets: readonly FireQueueTarget[],
+  preferred: EnvironmentId | null = null,
+) => ({ targets, preferred, ready: true });
 const siri = {
   id: "one",
   commandId: "fire:one",
@@ -33,12 +37,25 @@ const decodeFireInput = Schema.decodeUnknownSync(FireInput);
 
 it("routes new notes to the chosen connected server, a capable server, then the most recent scratch server", () => {
   const targets = [scratch, fire, other];
-  expect(resolveFireTarget(targets, second, undefined, recent)).toEqual(other);
-  expect(resolveFireTarget(targets, legacy, undefined, recent)).toEqual(scratch);
-  expect(resolveFireTarget(targets, null, undefined, recent)).toEqual(fire);
+  expect(resolveFireTarget(connected(targets, second), undefined, recent)).toEqual(other);
+  expect(resolveFireTarget(connected(targets, legacy), undefined, recent)).toEqual(scratch);
+  expect(resolveFireTarget(connected(targets), undefined, recent)).toEqual(fire);
   const fallback: FireQueueTarget = { environmentId: second, method: "scratch" };
-  expect(resolveFireTarget([scratch, fallback], null, undefined, recent)).toEqual(fallback);
-  expect(resolveFireTarget([], null, undefined, recent)).toBeNull();
+  expect(resolveFireTarget(connected([scratch, fallback]), undefined, recent)).toEqual(fallback);
+  expect(resolveFireTarget(connected([]))).toBe("offline");
+});
+
+it("waits for a preferred machine to load and falls back only for new notes when it cannot accept a note", () => {
+  const loading = { environmentId: first, method: "loading" } as const;
+  const unavailable = { environmentId: first, method: "unavailable" } as const;
+  const chosen = { ready: true, preferred: first, targets: [unavailable, scratch, other] };
+  expect(resolveFireTarget({ ...chosen, ready: false })).toBe("loading");
+  expect(resolveFireTarget({ ...chosen, targets: [loading, other] })).toBe("loading");
+  expect(resolveFireTarget({ ...chosen, targets: [unavailable] })).toBe("unavailable");
+  expect(resolveFireTarget(chosen)).toEqual(other);
+  expect(resolveFireTarget(chosen, fire)).toBe("unavailable");
+  expect(resolveFireTarget(connected([other], first))).toEqual(other);
+  expect(resolveFireTarget(connected([other], first), fire)).toBe("offline");
 });
 
 it("recovers a legacy Siri entry and replays a lost reply only on its original server and protocol", () => {
@@ -46,13 +63,14 @@ it("recovers a legacy Siri entry and replays a lost reply only on its original s
   const firstTry = fireSubmission(item, fire, siri.text);
   const pending = restart(firstTry.sending);
   expect(pending.status).toBe("pending");
-  expect(resolveFireTarget([other, scratch], second, pending.target, recent)).toBeNull();
-  expect(
-    resolveFireTarget([{ ...fire, method: "scratch" }], null, pending.target, recent),
-  ).toBeNull();
-  const retry = resolveFireTarget([other, fire], second, pending.target, recent);
+  expect(resolveFireTarget(connected([other, scratch], second), pending.target)).toBe("offline");
+  expect(resolveFireTarget(connected([{ ...fire, method: "scratch" }]), pending.target)).toBe(
+    "unavailable",
+  );
+  const retry = resolveFireTarget(connected([other, fire], second), pending.target);
   expect(retry).toEqual(fire);
-  expect(fireSubmission(pending, retry!, pending.text!).input).toEqual(
+  if (typeof retry === "string") throw new Error(retry);
+  expect(fireSubmission(pending, retry, pending.text!).input).toEqual(
     decodeFireInput({
       commandId: siri.commandId,
       threadId: siri.threadId,

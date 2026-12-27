@@ -22,11 +22,14 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { projectEnvironment } from "../../state/projects";
 import { environmentServerConfigsAtom } from "../../state/server";
 import { enqueueThreadOutboxMessage } from "../../state/thread-outbox";
+import { workspaceConnections } from "../../state/workspace";
 import { voiceRouteAtom } from "../voice-input/voiceDestination";
 import { fireTargetsAtom, pickFireTarget, sendFire } from "./fireEnvironment";
 import {
   fireSubmission,
   fireQueueFailure,
+  fireTargetStatus,
+  fireWaitReason,
   sortFireQueueItems,
   type FireQueueItem,
   type FireQueueTarget,
@@ -149,6 +152,29 @@ export function reloadFireQueueFromDisk(): Promise<ReadonlyArray<FireQueueItem>>
   });
 }
 
+async function showQueuedNote(recorded: boolean) {
+  const m = await getMessages();
+  const status = fireTargetStatus(appAtomRegistry.get(fireTargetsAtom));
+  if (status === "offline") {
+    showFireToast({
+      message: recorded ? m(msg("Saved voice note offline")) : m(msg("Saved note offline")),
+      description: m(msg("Stored on device. Will send when back online.")),
+      tone: "warning",
+    });
+  } else if (status === "ready") {
+    showFireToast({
+      message: recorded ? m(msg("Voice note queued")) : m(msg("Sending note")),
+      description: recorded ? m(msg("Transcribing with the best available model.")) : undefined,
+    });
+  } else {
+    showFireToast({
+      message: recorded ? m(msg("Voice note queued")) : m(msg("Note queued")),
+      description: fireWaitReason(status, m),
+      tone: status === "unavailable" ? "warning" : "default",
+    });
+  }
+}
+
 export async function enqueueFireVoiceNote(input: {
   readonly recordingUri: string;
   readonly durationMs: number;
@@ -169,15 +195,7 @@ export async function enqueueFireVoiceNote(input: {
     updateItemInAtom(saved);
     return saved;
   });
-  const online = pickFireTarget() !== null;
-  const m = await getMessages();
-  showFireToast({
-    message: online ? m(msg("Voice note queued")) : m(msg("Saved voice note offline")),
-    description: online
-      ? m(msg("Transcribing with the best available model."))
-      : m(msg("Stored on device. Will send when back online.")),
-    tone: online ? "default" : "warning",
-  });
+  await showQueuedNote(true);
   void drainFireQueue();
   return item;
 }
@@ -197,13 +215,7 @@ export async function enqueueFireTextNote(text: string): Promise<FireQueueItem |
     text: trimmed,
   };
   await saveItem(item);
-  const online = pickFireTarget() !== null;
-  const m = await getMessages();
-  showFireToast({
-    message: online ? m(msg("Sending note")) : m(msg("Saved note offline")),
-    description: online ? undefined : m(msg("Stored on device. Will send when back online.")),
-    tone: online ? "default" : "warning",
-  });
+  await showQueuedNote(false);
   void drainFireQueue();
   return item;
 }
@@ -224,7 +236,7 @@ export async function retryFireQueueItem(id: string): Promise<void> {
 }
 
 export function canDeleteFireItem(item: FireQueueItem) {
-  return item.status === "failed" || (item.status === "pending" && !item.target);
+  return item.status === "failed" || item.status === "pending";
 }
 
 export async function deleteFireQueueItem(id: string): Promise<void> {
@@ -343,8 +355,11 @@ async function processSingleItem(item: FireQueueItem, initial: FireQueueTarget) 
         { environmentId: target.environmentId, threadId: input.threadId },
       ]);
     } else {
+      const machine = appAtomRegistry
+        .get(workspaceConnections.environmentsAtom)
+        .find(({ environmentId }) => environmentId === target.environmentId)?.environmentLabel;
       showFireToast({
-        message: m(msg("Note queued")),
+        message: machine ? m(msg`Note queued on ${{ machine }}`) : m(msg("Note queued")),
         description: text.length > 72 ? `${text.slice(0, 72)}…` : text,
         deepLink: `/threads/${encodeURIComponent(target.environmentId)}/${encodeURIComponent(input.threadId)}`,
       });

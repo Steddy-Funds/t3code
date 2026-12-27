@@ -40,30 +40,76 @@ export interface FireQueueItem {
   readonly error?: string;
 }
 
+export type FireMachine =
+  | FireQueueTarget
+  | { readonly environmentId: EnvironmentId; readonly method: "loading" | "unavailable" };
+
+export interface FireTargets {
+  readonly ready: boolean;
+  readonly preferred: EnvironmentId | null;
+  readonly targets: ReadonlyArray<FireMachine>;
+}
+
+function canSend(machine: FireMachine): machine is FireQueueTarget {
+  return machine.method === WS_METHODS.fireSend || machine.method === "scratch";
+}
+
 export function resolveFireTarget(
-  targets: ReadonlyArray<FireQueueTarget>,
-  preferred: EnvironmentId | null,
-  pinned: FireQueueTarget | undefined,
-  recent: () => ReadonlyArray<EnvironmentId>,
-): FireQueueTarget | null {
+  { targets, preferred, ready }: FireTargets,
+  pinned?: FireQueueTarget,
+  recent?: () => ReadonlyArray<EnvironmentId>,
+): FireQueueTarget | "offline" | "loading" | "unavailable" {
   if (pinned) {
-    return (
-      targets.find(
-        (target) =>
-          target.environmentId === pinned.environmentId && target.method === pinned.method,
-      ) ?? null
-    );
+    const original = targets.find(({ environmentId }) => environmentId === pinned.environmentId);
+    if (!original) return "offline";
+    if (original.method === "loading") return "loading";
+    return original.method === pinned.method ? pinned : "unavailable";
   }
-  if (preferred !== null) {
-    return targets.find((target) => target.environmentId === preferred) ?? null;
+  if (targets.length === 0) return "offline";
+  if (!ready) return "loading";
+  const selected = targets.find(({ environmentId }) => environmentId === preferred);
+  if (selected?.method === "loading") return "loading";
+  if (selected && canSend(selected)) return selected;
+  const available = targets.filter(canSend);
+  if (!available.length) {
+    return targets.some(({ method }) => method === "loading") ? "loading" : "unavailable";
   }
-  const capable = targets.find(({ method }) => method === WS_METHODS.fireSend);
-  if (capable || targets.length < 2) return capable ?? targets[0] ?? null;
+  const capable = available.find(({ method }) => method === WS_METHODS.fireSend);
+  if (capable || available.length === 1 || !recent) return capable ?? available[0]!;
   const fallback = promptLinkScratchEnvironmentId(
     recent(),
-    targets.map(({ environmentId }) => environmentId),
+    available.map(({ environmentId }) => environmentId),
   );
-  return targets.find(({ environmentId }) => environmentId === fallback) ?? null;
+  return available.find(({ environmentId }) => environmentId === fallback) ?? available[0]!;
+}
+
+export function fireTargetStatus(targets: FireTargets, pinned?: FireQueueTarget) {
+  const choice = resolveFireTarget(targets, pinned);
+  return typeof choice === "string" ? choice : "ready";
+}
+
+export function fireWaitReason(status: "loading" | "unavailable", resolve: M) {
+  return status === "loading"
+    ? resolve(msg("Checking available machines…"))
+    : resolve(msg("No connected machine can accept this note."));
+}
+
+export function fireQueueStatusLabel(
+  item: FireQueueItem,
+  status: ReturnType<typeof fireTargetStatus>,
+  machine: string | undefined,
+  resolve: M,
+) {
+  if (item.status === "transcribing") return resolve(msg("Transcribing…"));
+  if (item.status === "sending") return resolve(msg("Sending…"));
+  if (item.status === "failed") return resolve(msg("Failed"));
+  if (status === "ready")
+    return item.target ? resolve(msg("Awaiting confirmation")) : resolve(msg("Queued"));
+  if (item.target)
+    return machine
+      ? resolve(msg`Waiting for ${{ title: machine }}`)
+      : resolve(msg("Waiting for the original machine"));
+  return status === "offline" ? resolve(msg("Saved offline")) : fireWaitReason(status, resolve);
 }
 
 export function fireSubmission(item: FireQueueItem, target: FireQueueTarget, text: string) {

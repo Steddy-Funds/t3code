@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { AudioModule, RecordingPresets } from "expo-audio";
 import { File } from "expo-file-system";
 import * as Haptics from "expo-haptics";
-import { part, plural, useGT } from "gt-react-native";
+import { part, plural, useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { AppState, Modal, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -34,7 +34,13 @@ import {
 } from "./fireAndForgetRuntime";
 import { FireResultToast } from "./FireDelivery";
 import { fireTargetsAtom } from "./fireEnvironment";
-import { formatFireDuration, type FireQueueItem } from "./fireQueueModel";
+import {
+  fireQueueStatusLabel,
+  fireTargetStatus,
+  fireWaitReason,
+  formatFireDuration,
+  type FireQueueItem,
+} from "./fireQueueModel";
 
 const { ios: IOS_RECORDING_OPTIONS, android: ANDROID_RECORDING_OPTIONS } =
   RecordingPresets.HIGH_QUALITY;
@@ -153,11 +159,14 @@ function FireVoiceRecorderModal() {
   );
   const [errorText, setErrorText] = useState<string | null>(null);
   const [typedText, setTypedText] = useState("");
-  const isOnline = useAtomValue(
-    fireTargetsAtom,
-    ({ ready, targets, preferred }) =>
-      ready && targets.some(({ environmentId }) => !preferred || environmentId === preferred),
-  );
+  const m = useMessages();
+  const status = useAtomValue(fireTargetsAtom, (targets) => fireTargetStatus(targets));
+  const saveLabel =
+    status === "ready"
+      ? gt({ context: "verb, send a note" })`Fire`
+      : status === "offline"
+        ? gt`Save offline`
+        : gt`Save`;
 
   const recorderRef = useRef<InstanceType<typeof AudioModule.AudioRecorder> | null>(null);
   const audioTokenRef = useRef<ReturnType<typeof acquireAudioSession> | null>(null);
@@ -318,7 +327,11 @@ function FireVoiceRecorderModal() {
               </AppText>
             </View>
             <AppText className="font-t3-medium text-xs text-foreground-muted">
-              {isOnline ? gt`Online · best model` : gt`Offline · saving on device`}
+              {status === "ready"
+                ? gt`Online · best model`
+                : status === "offline"
+                  ? gt`Offline · saving on device`
+                  : gt`Saving on device`}
             </AppText>
           </View>
 
@@ -337,7 +350,7 @@ function FireVoiceRecorderModal() {
               <View className="flex-row flex-wrap items-center justify-between gap-3">
                 <Button label={gt`Cancel`} tone="secondary" onPress={() => void handleCancel()} />
                 <Button
-                  label={isOnline ? gt({ context: "verb, send a note" })`Fire` : gt`Save offline`}
+                  label={saveLabel}
                   icon="arrow.up.circle"
                   tone="primary"
                   disabled={typedText.trim().length === 0}
@@ -378,9 +391,11 @@ function FireVoiceRecorderModal() {
               <AppText className="text-center text-xs text-foreground-muted">
                 {phase === "saving"
                   ? gt`Saving voice note…`
-                  : isOnline
+                  : status === "ready"
                     ? gt`The best available model transcribes your voice note.`
-                    : gt`No network needed · stored on device until you reconnect`}
+                    : status === "offline"
+                      ? gt`No network needed · stored on device until you reconnect`
+                      : fireWaitReason(status, m)}
               </AppText>
               <View className="mt-2 w-full flex-row flex-wrap items-center justify-between gap-2">
                 <Button
@@ -398,7 +413,7 @@ function FireVoiceRecorderModal() {
                   onPress={() => void switchToTyping()}
                 />
                 <Button
-                  label={isOnline ? gt({ context: "verb, send a note" })`Fire` : gt`Save offline`}
+                  label={saveLabel}
                   icon="arrow.up.circle"
                   tone="primary"
                   loading={phase === "saving"}
@@ -421,7 +436,8 @@ function FireQueueSheetModal(props: {
 }) {
   const gt = useGT();
   const insets = useSafeAreaInsets();
-  const { targets, preferred, ready } = useAtomValue(fireTargetsAtom);
+  const targets = useAtomValue(fireTargetsAtom);
+  const m = useMessages();
   const labels = useSavedEnvironmentLabels();
 
   return (
@@ -448,14 +464,7 @@ function FireQueueSheetModal(props: {
           <ScrollView className="max-h-[380px]" contentContainerClassName="gap-2.5 pb-4">
             {props.items.map((item) => {
               const machine = item.target && labels.get(item.target.environmentId);
-              const online = item.target
-                ? targets.some(
-                    (target) =>
-                      target.environmentId === item.target?.environmentId &&
-                      target.method === item.target.method,
-                  )
-                : ready &&
-                  targets.some(({ environmentId }) => !preferred || environmentId === preferred);
+              const status = fireTargetStatus(targets, item.target);
               return (
                 <View key={item.id} className="rounded-2xl border border-border bg-screen p-3.5">
                   <View className="flex-row flex-wrap items-center justify-between gap-2">
@@ -474,19 +483,7 @@ function FireQueueSheetModal(props: {
                       </AppText>
                     </View>
                     <AppText className="shrink text-xs text-foreground-muted">
-                      {item.status === "transcribing"
-                        ? gt`Transcribing…`
-                        : item.status === "sending"
-                          ? gt`Sending…`
-                          : item.status === "failed"
-                            ? gt`Failed`
-                            : !online
-                              ? machine
-                                ? gt`Waiting for ${{ title: machine }}`
-                                : gt`Saved offline`
-                              : item.target
-                                ? gt`Awaiting confirmation`
-                                : gt`Queued`}
+                      {fireQueueStatusLabel(item, status, machine, m)}
                     </AppText>
                   </View>
 
@@ -500,9 +497,9 @@ function FireQueueSheetModal(props: {
                     <AppText className="mt-1 text-sm text-danger-foreground">{item.error}</AppText>
                   ) : null}
 
-                  {item.status === "failed" || item.status === "pending" ? (
+                  {canDeleteFireItem(item) ? (
                     <View className="mt-2.5 flex-row items-center justify-end gap-2">
-                      {item.status === "failed" || online ? (
+                      {item.status === "failed" || status === "ready" ? (
                         <Button
                           label={gt`Retry`}
                           size="compact"
@@ -514,18 +511,20 @@ function FireQueueSheetModal(props: {
                           }
                         />
                       ) : null}
-                      {canDeleteFireItem(item) ? (
-                        <Button
-                          label={gt`Delete`}
-                          size="compact"
-                          tone="danger"
-                          onPress={() =>
-                            void deleteFireQueueItem(item.id).catch(() =>
-                              Dialog.alert(gt`Could not delete the note.`),
-                            )
-                          }
-                        />
-                      ) : null}
+                      <Button
+                        label={
+                          item.target && item.status === "pending"
+                            ? gt`Remove from queue`
+                            : gt`Delete`
+                        }
+                        size="compact"
+                        tone="danger"
+                        onPress={() =>
+                          void deleteFireQueueItem(item.id).catch(() =>
+                            Dialog.alert(gt`Could not delete the note.`),
+                          )
+                        }
+                      />
                     </View>
                   ) : null}
                 </View>

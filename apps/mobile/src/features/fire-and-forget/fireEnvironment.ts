@@ -7,11 +7,17 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom } from "../../state/preferences";
-import { environmentServerConfigsAtom } from "../../state/server";
+import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
+import { environmentSession } from "../../state/session";
 import { environmentThreadShells } from "../../state/threads";
 import { workspaceConnections } from "../../state/workspace";
 import { latestThreadEnvironmentIds } from "../prompt-links/prompt-link-model";
-import { resolveFireTarget, type FireQueueTarget } from "./fireQueueModel";
+import {
+  resolveFireTarget,
+  type FireMachine,
+  type FireQueueTarget,
+  type FireTargets,
+} from "./fireQueueModel";
 
 export const sendFire = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "mobile:fire-and-forget:send",
@@ -29,32 +35,41 @@ export const moveFire = createEnvironmentRpcCommand(connectionAtomRuntime, {
     ),
 });
 
-interface FireTargets {
-  readonly ready: boolean;
-  readonly preferred: EnvironmentId | null;
-  readonly targets: ReadonlyArray<FireQueueTarget>;
-}
-
 export const fireTargetsAtom = Atom.make((get) => {
   const preferences = get(mobilePreferencesAtom);
   const serverConfigs = get(environmentServerConfigsAtom);
-  const connected = get(workspaceConnections.environmentsAtom).filter(
-    (environment) => environment.connectionState === "connected",
-  );
-  const targets: FireQueueTarget[] = [];
-  for (const { environmentId, connectionState } of connected) {
+  const targets: FireMachine[] = [];
+  for (const { environmentId, connectionState } of get(workspaceConnections.environmentsAtom)) {
+    if (connectionState !== "connected") continue;
     const config = serverConfigs.get(environmentId);
-    if (!config || !get(sendFire.permissionAtom(environmentId))) continue;
-    if (config.environment.capabilities.fire === true) {
-      targets.push({ environmentId, method: WS_METHODS.fireSend });
-    } else if (availableScratchWorkspaceRoot(connectionState, config) !== null) {
-      targets.push({ environmentId, method: "scratch" });
+    const session = get(environmentSession.sessionStateAtom(environmentId));
+    const allowed = get(sendFire.permissionAtom(environmentId));
+    const configFailed =
+      !config &&
+      (AsyncResult.isFailure(
+        get(serverEnvironment.configProjection({ environmentId, input: {} })),
+      ) ||
+        AsyncResult.isFailure(get(environmentSession.initialConfigAtom(environmentId))));
+    const fire = config?.environment.capabilities.fire === true;
+    if (
+      configFailed ||
+      AsyncResult.isFailure(session) ||
+      (AsyncResult.isSuccess(session) && !session.waiting && !allowed) ||
+      (config && !fire && availableScratchWorkspaceRoot(connectionState, config) === null)
+    ) {
+      targets.push({ environmentId, method: "unavailable" });
+    } else if (!config || !allowed || AsyncResult.isInitial(session)) {
+      targets.push({ environmentId, method: "loading" });
+    } else {
+      targets.push({ environmentId, method: fire ? WS_METHODS.fireSend : "scratch" });
     }
   }
   const ready = AsyncResult.isSuccess(preferences) && !preferences.waiting;
-  const preferred = ready ? preferences.value.fireEnvironmentId : null;
-  const preferredConnected = connected.find(({ environmentId }) => environmentId === preferred);
-  return { targets, ready, preferred: preferredConnected?.environmentId ?? null };
+  return {
+    targets,
+    ready,
+    preferred: ready ? (preferences.value.fireEnvironmentId ?? null) : null,
+  };
 }).pipe(
   Atom.withEquality<FireTargets>(
     (a, b) =>
@@ -71,9 +86,8 @@ export const fireTargetsAtom = Atom.make((get) => {
 );
 
 export function pickFireTarget(pinned?: FireQueueTarget): FireQueueTarget | null {
-  const { targets, ready, preferred } = appAtomRegistry.get(fireTargetsAtom);
-  if (!ready && !pinned) return null;
-  return resolveFireTarget(targets, preferred, pinned, () =>
+  const choice = resolveFireTarget(appAtomRegistry.get(fireTargetsAtom), pinned, () =>
     latestThreadEnvironmentIds(appAtomRegistry.get(environmentThreadShells.threadShellsAtom)),
   );
+  return typeof choice === "string" ? null : choice;
 }

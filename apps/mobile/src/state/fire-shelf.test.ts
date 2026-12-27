@@ -122,6 +122,10 @@ it("requests only fired history and advances past the last id on an equally time
 
 it("hides an empty shelf and keeps cached notes accessible while other machines are unreachable", () => {
   expect(fireShelfItems([], [history], 0)).toEqual([]);
+  expect(fireShelfItems([], [{ ...history, state: "loading" }], 0)).toEqual([]);
+  expect(fireShelfItems([], [{ ...history, state: "loading" }], 25).at(-1)).toMatchObject({
+    state: "loading",
+  });
   const live = [
     { environmentId, source: note("first") },
     { environmentId, source: note("second") },

@@ -21,6 +21,7 @@ import { useLinkedEnvironments } from "../../state/peerLinks";
 import { environmentPresentations } from "../../state/presentation";
 import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
 import type { OpenThread } from "../home/HostPressurePill";
 import { linkedThreadRouteParams } from "../threads/linkedThreadRoute";
 import { dismissFireResult, pendingFireResultsAtom } from "./fireAndForgetRuntime";
@@ -36,9 +37,11 @@ import {
 function FireMoveButton({
   origin,
   delivery,
+  onMovingChange,
 }: {
   readonly origin: ScopedThreadRef;
   readonly delivery: FireDelivery;
+  readonly onMovingChange?: (moving: boolean) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -50,11 +53,13 @@ function FireMoveButton({
   );
   const move = useAtomCommand(moveFire, { reportFailure: false });
   const [moving, setMoving] = useState(false);
+  const finish = () => onMovingChange?.(false);
   const choose = async (to: ThreadPlace) => {
     if (moving) return;
     setMoving(true);
     const result = await move(fireMoveRequest(origin, delivery, to));
     setMoving(false);
+    finish();
     if (result._tag === "Failure") {
       if (isAtomCommandOutcomeUnknown(result)) {
         Dialog.alert(gt`Could not confirm the move. Check Fire and forget.`);
@@ -76,15 +81,21 @@ function FireMoveButton({
       disabled={!connected}
       accessibilityHint={connected ? undefined : gt`Reconnect to move this note.`}
       loading={moving}
-      onPress={() =>
-        void Dialog.choose(
+      onPress={() => {
+        onMovingChange?.(true);
+        Dialog.alert(
           gt`Move to`,
-          candidates.map((candidate) => ({
-            text: candidate.title || gt`Untitled thread`,
-            onPress: () => void choose(candidate),
-          })),
-        )
-      }
+          undefined,
+          [
+            ...candidates.map((candidate) => ({
+              text: candidate.title || gt`Untitled thread`,
+              onPress: () => void choose(candidate),
+            })),
+            { text: gt`Cancel`, style: "cancel", onPress: finish },
+          ],
+          { cancelable: true, onDismiss: finish },
+        );
+      }}
     />
   );
 }
@@ -133,6 +144,7 @@ export function FireDeliveryRow(props: {
   readonly onOpenThread: OpenThread;
   readonly sidebar?: boolean;
   readonly onDismiss?: () => void;
+  readonly onMovingChange?: (moving: boolean) => void;
 }) {
   const gt = useGT();
   const { label, open, movable } = props.destination;
@@ -161,7 +173,13 @@ export function FireDeliveryRow(props: {
               onPress={openDestination}
             />
           ) : null}
-          {movable ? <FireMoveButton origin={props.origin} delivery={movable} /> : null}
+          {movable ? (
+            <FireMoveButton
+              origin={props.origin}
+              delivery={movable}
+              onMovingChange={props.onMovingChange}
+            />
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -184,12 +202,14 @@ export function FireResultToast(props: { readonly onOpen: (deepLink: string) => 
   const result = useAtomValue(nextFireResultAtom);
   const active = useAppActive();
   const origin = result?.origin;
+  const labels = useSavedEnvironmentLabels();
+  const [movingOrigin, setMovingOrigin] = useState<ScopedThreadRef | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- give each result time on screen while the app is in the foreground
   useEffect(() => {
-    if (!result || !active) return;
+    if (!result || !active || result.origin === movingOrigin) return;
     const timer = setTimeout(() => dismissFireResult(result.origin), 8_000);
     return () => clearTimeout(timer);
-  }, [active, result]);
+  }, [active, result, movingOrigin]);
   const rows = fireDestinations(result?.deliveries ?? [], m);
   const dismiss = () => origin && dismissFireResult(origin);
   const onOpenThread: OpenThread = (target) => {
@@ -200,6 +220,7 @@ export function FireResultToast(props: { readonly onOpen: (deepLink: string) => 
   const single = rows.length === 1 ? rows[0] : undefined;
   const openDestination = useOpenFireDestination(origin, single?.open, onOpenThread, dismiss);
   if (!origin || !result || !active) return null;
+  const onMovingChange = (moving: boolean) => setMovingOrigin(moving ? origin : null);
   const delivered =
     result.deliveries.some(({ state }) => state === "sent") &&
     result.deliveries.every(({ state }) => state === "sent" || state === "moved");
@@ -209,14 +230,24 @@ export function FireResultToast(props: { readonly onOpen: (deepLink: string) => 
         single?.label ??
         (rows.length === 0 ? fireRoutingStatus(result.thread, m) : gt`Fire and forget`)
       }
+      description={labels.get(origin.environmentId)}
       tone={delivered ? "success" : "warning"}
       dismissMode="swipe"
       onDismiss={dismiss}
-      action={rows.length <= 1 ? { label: gt`Open`, onPress: openDestination } : undefined}
+      action={
+        rows.length <= 1 || rows.some((row) => !row.open)
+          ? { label: gt`Open`, onPress: openDestination }
+          : undefined
+      }
       expanded
     >
       {single?.movable ? (
-        <FireMoveButton key={single.id} origin={origin} delivery={single.movable} />
+        <FireMoveButton
+          key={single.id}
+          origin={origin}
+          delivery={single.movable}
+          onMovingChange={onMovingChange}
+        />
       ) : rows.length > 1 ? (
         <ScrollView style={{ maxHeight: 224 }} contentContainerClassName="gap-2">
           {rows.map((destination) => (
@@ -226,6 +257,7 @@ export function FireResultToast(props: { readonly onOpen: (deepLink: string) => 
               destination={destination}
               onOpenThread={onOpenThread}
               onDismiss={dismiss}
+              onMovingChange={onMovingChange}
             />
           ))}
         </ScrollView>

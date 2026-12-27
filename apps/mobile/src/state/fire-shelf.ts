@@ -140,7 +140,7 @@ export function fireShelfItems(
       state = history.state;
     }
   }
-  if (count === 0 && state === "ready") return [];
+  if (count === 0 && (state === "ready" || (!expanded && state === "loading"))) return [];
   const items: FireShelfItem[] = [
     {
       type: "list-fire-shelf",

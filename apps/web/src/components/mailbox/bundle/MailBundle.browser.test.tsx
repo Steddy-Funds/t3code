@@ -6065,4 +6065,90 @@ describe("mailbox bundles", () => {
       )
       .toHaveAttribute("aria-pressed", "true");
   });
+
+  it("points to a failed recording in another mail instead of deleting it when starting a mic", async () => {
+    const { m1, m2 } = makeCaseIds(65);
+    using env = controller.start([
+      makeStoredMail({
+        id: m1,
+        title: "Deploy API",
+        agent: "API bot",
+        body: "First mail.",
+        queuedAt: "2026-12-26T10:02:00.000Z",
+        questions: [typedQuestion("proceed", "Deploy API?")],
+      }),
+      makeStoredMail({
+        id: m2,
+        title: "Run CI",
+        agent: "CI bot",
+        body: "Second mail.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+      }),
+    ]);
+    chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+    using _microphone = stubMicrophone();
+    await using opened = await openBundleScreen(`/mailbox/${m1}`, true);
+    const { screen } = opened;
+    const queue = screen.getByRole("list", { name: "Mail waiting for you" });
+
+    const failing = Promise.withResolvers<string>();
+    void failing.promise.catch(() => undefined);
+    env.setVoiceTranscript(failing.promise);
+    await screen.getByRole("button", { name: "Start voice input: Deploy API?" }).click();
+    await screen.getByRole("button", { name: "Stop voice input: Deploy API?" }).click();
+    failing.reject(new Error("offline"));
+    await expect.element(screen.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+
+    await queue.getByText("Run CI").click();
+    await expect.element(screen.getByRole("textbox", { name: "Reply to CI bot" })).toBeVisible();
+
+    await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+    await expect
+      .element(page.getByText('Finish or discard the recording in "Deploy API" first'))
+      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Discard recording" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Stop voice input", exact: true }).query()).toBeNull();
+
+    const retryWords = speak(env);
+    await page.getByRole("button", { name: "Retry transcription" }).click();
+    retryWords("Recovered for mail A");
+    await expect
+      .element(page.getByText('Finish or discard the recording in "Deploy API" first'))
+      .not.toBeInTheDocument();
+    await expect.element(screen.getByRole("textbox", { name: "Reply to CI bot" })).toHaveValue("");
+
+    await queue.getByText("Deploy API").click();
+    await expect
+      .element(screen.getByRole("textbox", { name: 'Your answer to "Deploy API?"' }))
+      .toHaveValue("Recovered for mail A");
+
+    const failingAgain = Promise.withResolvers<string>();
+    void failingAgain.promise.catch(() => undefined);
+    env.setVoiceTranscript(failingAgain.promise);
+    await screen.getByRole("button", { name: "Start voice input: Deploy API?" }).click();
+    await screen.getByRole("button", { name: "Stop voice input: Deploy API?" }).click();
+    failingAgain.reject(new Error("offline again"));
+    await expect.element(screen.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+
+    await queue.getByText("Run CI").click();
+    await expect.element(screen.getByRole("textbox", { name: "Reply to CI bot" })).toBeVisible();
+    await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+    await expect
+      .element(page.getByText('Finish or discard the recording in "Deploy API" first'))
+      .toBeVisible();
+
+    await page.getByRole("button", { name: "Discard recording" }).click();
+    await expect
+      .element(page.getByText('Finish or discard the recording in "Deploy API" first'))
+      .not.toBeInTheDocument();
+
+    const finishMailB = speak(env);
+    await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+    await screen.getByRole("button", { name: "Stop voice input", exact: true }).click();
+    finishMailB("Fresh for mail B");
+    await expect
+      .element(screen.getByRole("textbox", { name: "Reply to CI bot" }))
+      .toHaveValue("Fresh for mail B");
+  });
 });

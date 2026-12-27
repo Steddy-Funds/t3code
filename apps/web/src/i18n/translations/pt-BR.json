@@ -2,6 +2,7 @@
   "0e4b2d3b2f5a4cd8": "Opção mantida. Tente novamente para obter suas palavras ou feche para descartar.",
   "a412efdadf33bfca": "Este modelo aceita áudio. Você pode ativar o áudio original nas configurações de voz.",
   "86e2b95d33827ca8": "Configurações de voz",
+  "bf9d7a6c162c2b33": ["Conclua ou descarte primeiro a gravação em \"", ["label"], "\""],
   "fb3692e31c480e22": "Gravar áudio",
   "e5b62c3f63ffccc9": "Anexe a gravação sem transcrevê-la quando o modelo aceitar áudio.",
   "50b334d6f70f8d11": "Áudio original",

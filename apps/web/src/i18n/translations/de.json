@@ -2,6 +2,7 @@
   "0e4b2d3b2f5a4cd8": "Auswahl behalten. Erneut versuchen, um deine Worte zu erhalten, oder schließen zum Verwerfen.",
   "a412efdadf33bfca": "Dieses Modell unterstützt Audio. Du kannst Originalaudio in den Spracheinstellungen aktivieren.",
   "86e2b95d33827ca8": "Spracheinstellungen",
+  "bf9d7a6c162c2b33": ["Schließe oder verwirf zuerst die Aufnahme in „", ["label"], "“"],
   "fb3692e31c480e22": "Audio aufnehmen",
   "e5b62c3f63ffccc9": "Wenn das Modell Audio unterstützt, wird die Aufnahme angehängt statt transkribiert.",
   "50b334d6f70f8d11": "Originalaudio",

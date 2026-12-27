@@ -2,6 +2,7 @@
   "0e4b2d3b2f5a4cd8": "Option conservée. Réessayez pour récupérer vos mots, ou fermez pour l'ignorer.",
   "a412efdadf33bfca": "Ce modèle accepte les fichiers audio. Vous pouvez activer l’audio brut dans les paramètres vocaux.",
   "86e2b95d33827ca8": "Paramètres vocaux",
+  "bf9d7a6c162c2b33": ["Terminez ou supprimez d'abord l'enregistrement dans « ", ["label"], " »"],
   "fb3692e31c480e22": "Enregistrer un son",
   "e5b62c3f63ffccc9": "Joignez un enregistrement sans le transcrire si le modèle accepte les fichiers audio.",
   "50b334d6f70f8d11": "Audio brut",

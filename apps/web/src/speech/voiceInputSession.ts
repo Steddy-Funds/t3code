@@ -105,6 +105,7 @@ export type VoiceInputSessionSnapshot = {
   readonly nextOwnerKey: string | null;
   readonly hasRecordingToRetry: boolean;
   readonly wordsSetAside: boolean;
+  readonly waitingRecordingPromptCount: number;
 };
 
 export type VoiceInputSessionActivity = {
@@ -131,6 +132,7 @@ const IDLE_SNAPSHOT: VoiceInputSessionSnapshot = {
   nextOwnerKey: null,
   hasRecordingToRetry: false,
   wordsSetAside: false,
+  waitingRecordingPromptCount: 0,
 };
 const SILENT_ACTIVITY: VoiceInputSessionActivity = { level: 0, levels: 0, preview: null };
 /** More levels than any meter draws at once, newest last. */
@@ -368,6 +370,7 @@ export class VoiceInputSession {
             sendPending: false,
             hasRecordingToRetry: true,
             wordsSetAside: true,
+            waitingRecordingPromptCount: this.snapshot.waitingRecordingPromptCount,
           });
           this.publishActivity(SILENT_ACTIVITY);
           this.settleNext(false);
@@ -396,6 +399,10 @@ export class VoiceInputSession {
           sendPending: voiceInputBlocksSubmission(state) && this.pendingSubmission !== null,
           hasRecordingToRetry: this.controller.hasRecordingToRetry,
           wordsSetAside: this.areWordsSetAside,
+          waitingRecordingPromptCount:
+            state.phase === "error" && this.controller.hasRecordingToRetry
+              ? this.snapshot.waitingRecordingPromptCount
+              : 0,
         });
         if (
           state.phase === "post-processing" &&
@@ -497,9 +504,20 @@ export class VoiceInputSession {
       this.settleNext(false);
       this.pendingSubmission = null;
       this.onSpeechStatus = onSpeechStatus;
+      this.publish({ ...this.snapshot, waitingRecordingPromptCount: 0 });
       return this.controller.start();
     }
-    if (this.target?.ownerKey !== target.ownerKey && this.revealRecordingToRetry(target.group)) {
+    if (
+      this.target?.ownerKey !== target.ownerKey &&
+      this.target?.group != null &&
+      this.controller.hasRecordingToRetry
+    ) {
+      if (!this.revealField()) {
+        this.publish({
+          ...this.snapshot,
+          waitingRecordingPromptCount: this.snapshot.waitingRecordingPromptCount + 1,
+        });
+      }
       return Promise.resolve();
     }
     this.settleNext(false);
@@ -512,7 +530,7 @@ export class VoiceInputSession {
     for (const listener of this.levelListeners) listener();
     this.publishActivity(SILENT_ACTIVITY);
     const draftHadText = (target.readDraft()?.text.trim().length ?? 0) > 0;
-    this.publish({ ...this.snapshot, target, draftHadText });
+    this.publish({ ...this.snapshot, target, draftHadText, waitingRecordingPromptCount: 0 });
     return this.controller.start();
   }
 

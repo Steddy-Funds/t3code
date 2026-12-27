@@ -669,7 +669,15 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       (session && !isSiblingBusy && voiceInputBlocksSubmission(session.state))
     )
       return;
-    if (session !== destinationSession && session?.state.phase === "error") session.cancel();
+    const sessionSnapshot = session?.getSnapshot() ?? null;
+    const hasProtectedMailRetry =
+      sessionSnapshot?.target?.group != null && sessionSnapshot.hasRecordingToRetry;
+    if (session && hasProtectedMailRetry && session.ownerKey !== latestRef.current.input.ownerKey) {
+      await session.start(createTarget());
+      return;
+    }
+    if (session !== destinationSession && session?.state.phase === "error" && !hasProtectedMailRetry)
+      session.cancel();
     if (rawAudio) {
       if (destinationSession) await destinationSession.start(createTarget());
       return;

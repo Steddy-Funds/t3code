@@ -227,7 +227,7 @@ const NamedMailId = Schema.String.pipe(Schema.decodeTo(MailId));
 const MailTool = Tool.make("t3_mail", {
   ...shared,
   description:
-    "This thread's mail. reply: always answer their questions here. Work first. One reply on this topic for a requested result, action or news needed now. No receipt or progress. `questions`, `combined`, `actions` replace, `[]` clears, omitted stay. Give new questions unused ids. list: newest first. read: `picked: []` means none, missing means blank. withdraw: take back wrong or needless mail.",
+    "This thread's mail. reply: answer questions they need answered here. Work first. One reply on this topic for a requested result, action or news needed now. No receipt or progress. `questions`, `combined`, `actions` replace, `[]` clears, omitted stay. Give new questions unused ids. list: newest first. read: `picked: []` means none, missing means blank. withdraw: take back wrong or needless mail.",
   parameters: Schema.Struct({
     action: Schema.Literals([...MAIL_READ_ACTIONS, "reply", "withdraw"]),
     mailId: Schema.optional(NamedMailId),

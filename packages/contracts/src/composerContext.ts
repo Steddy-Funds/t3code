@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { SnapShotSource } from "./chatAttachment.ts";
@@ -5,11 +6,13 @@ import { SnapShotSource } from "./chatAttachment.ts";
 import { AssistantCitation } from "./assistantCitations.ts";
 import {
   EnvironmentId,
+  FireDeliveryId,
   ForwardCompatibleArray,
   ForwardCompatibleOptional,
   GuestMessageId,
   GuestShareId,
   MailId,
+  MessageId,
   NonNegativeInt,
   PositiveInt,
   ThreadId,
@@ -17,9 +20,8 @@ import {
   TurnItemId,
 } from "./baseSchemas.ts";
 import { QuickActionTaken } from "./composerAction.ts";
-import { QuoteFired } from "./fire.ts";
 import { GUEST_MESSAGE_MAX_LENGTH, GUEST_NAME_MAX_LENGTH } from "./guestShare.ts";
-import { Quote, QuoteRequest } from "./signedMessage.ts";
+import { Quote, QuoteRequest, SignedFileRef } from "./signedMessage.ts";
 import { MailFileName } from "./mailFile.ts";
 
 /** Image and file records reference `ChatAttachment` ids, never bytes. */
@@ -37,6 +39,7 @@ export const COMPOSER_CONTEXT_KINDS = [
   "environment",
   "response",
   "quote",
+  "view",
 ] as const;
 export type KnownComposerContextKind = (typeof COMPOSER_CONTEXT_KINDS)[number];
 
@@ -321,6 +324,24 @@ export const ResponseContextRecord = Schema.Struct({
 });
 export type ResponseContextRecord = typeof ResponseContextRecord.Type;
 
+export const ThreadPlace = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  title: Schema.String,
+});
+export type ThreadPlace = typeof ThreadPlace.Type;
+
+export const QuoteFired = Schema.Struct({
+  by: ThreadPlace,
+  deliveryId: FireDeliveryId,
+  leftOut: ForwardCompatibleOptional(Schema.Array(SignedFileRef)),
+  screenshots: ForwardCompatibleOptional(
+    Schema.Struct({ passed: NonNegativeInt, of: NonNegativeInt }),
+  ),
+  note: Schema.optional(Schema.String),
+});
+export type QuoteFired = typeof QuoteFired.Type;
+
 export const QuoteContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("quote"),
@@ -333,21 +354,99 @@ export type QuoteContextRecord = typeof QuoteContextRecord.Type;
 
 const isJson = Schema.is(Schema.Json);
 
+const JsonPayload = Schema.Unknown.check(
+  Schema.makeFilter((payload) => {
+    let encoded: string | undefined;
+    try {
+      encoded = JSON.stringify(payload);
+    } catch {
+      return false;
+    }
+    return encoded !== undefined && encoded.length <= 64_000 && isJson(payload);
+  }),
+);
+
+export const ViewContextRecord = Schema.Struct({
+  ...recordBase,
+  kind: Schema.Literal("view"),
+  payload: JsonPayload,
+});
+export type ViewContextRecord = typeof ViewContextRecord.Type;
+
+export const FireClientSurface = Schema.Literals(["desktop", "web", "mobile"]);
+
+const ViewFields = Schema.Struct({
+  takenAt: ForwardCompatibleOptional(Schema.String),
+  client: ForwardCompatibleOptional(FireClientSurface),
+  inFront: ForwardCompatibleOptional(Schema.Boolean),
+  page: ForwardCompatibleOptional(Schema.String),
+  focus: ForwardCompatibleOptional(
+    Schema.NullOr(
+      Schema.Literals(["composer", "timeline", "side", "terminal", "sidebar", "other"]),
+    ),
+  ),
+  thread: ForwardCompatibleOptional(
+    Schema.NullOr(
+      Schema.Struct({
+        ...ThreadPlace.fields,
+        atEnd: Schema.Boolean,
+        messageIds: Schema.Array(MessageId),
+        startsWith: Schema.String,
+      }),
+    ),
+  ),
+  mail: ForwardCompatibleOptional(
+    Schema.NullOr(
+      Schema.Struct({
+        mailId: MailId,
+        title: Schema.String,
+        from: ForwardCompatibleOptional(ThreadPlace),
+      }),
+    ),
+  ),
+  threadsInView: ForwardCompatibleOptional(
+    ForwardCompatibleArray(
+      Schema.Struct({
+        ...ThreadPlace.fields,
+        where: Schema.Literals(["main", "side", "window", "sidebar"]),
+      }),
+    ),
+  ),
+  side: ForwardCompatibleOptional(
+    Schema.NullOr(
+      Schema.Struct({
+        focused: Schema.Boolean,
+        fullScreen: Schema.Boolean,
+        showing: Schema.String,
+      }),
+    ),
+  ),
+  terminal: ForwardCompatibleOptional(Schema.NullOr(Schema.Struct({ focused: Schema.Boolean }))),
+  lastLink: ForwardCompatibleOptional(
+    Schema.NullOr(
+      Schema.Struct({
+        url: Schema.String,
+        at: Schema.String,
+        in: ForwardCompatibleOptional(
+          Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId }),
+        ),
+      }),
+    ),
+  ),
+  leftOut: ForwardCompatibleOptional(ForwardCompatibleArray(Schema.String)),
+});
+export type FireView = typeof ViewFields.Type;
+
+const decodeView = Schema.decodeUnknownOption(ViewFields);
+export function readView(payload: unknown): FireView {
+  return Option.getOrElse(decodeView(payload), () => ({}));
+}
+
 /** Excludes known discriminators so malformed known records fail their own schema. */
 export const UnknownContextRecord = Schema.Struct({
   ...recordBase,
   kind: ComposerContextKind.check(Schema.isPattern(KNOWN_KIND_PATTERN)),
-  payload: Schema.Unknown.check(
-    Schema.makeFilter((payload) => {
-      let encoded: string | undefined;
-      try {
-        encoded = JSON.stringify(payload);
-      } catch {
-        return false;
-      }
-      return encoded !== undefined && encoded.length <= 64_000 && isJson(payload);
-    }),
-  ),
+  payload: JsonPayload,
 });
 export type UnknownContextRecord = typeof UnknownContextRecord.Type;
 
@@ -364,6 +463,7 @@ export const KnownComposerContextRecord = Schema.Union([
   EnvironmentContextRecord,
   ResponseContextRecord,
   QuoteContextRecord,
+  ViewContextRecord,
 ]);
 export type KnownComposerContextRecord = typeof KnownComposerContextRecord.Type;
 

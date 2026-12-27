@@ -6,7 +6,7 @@ import {
   type ComposerContextRecord,
   type ElementContextDetails,
   type EnvironmentId,
-  type KnownComposerContextRecord,
+  readView,
   type ScopedThreadRef,
   type EnvironmentContextRecord,
   type ThreadContextRecord,
@@ -472,9 +472,12 @@ interface ProviderProjectionOptions {
 }
 
 function formatComposerContextProviderPayload(
-  record: KnownComposerContextRecord,
+  record: ComposerContextRecord,
   options: ProviderProjectionOptions,
 ): string {
+  if ("payload" in record) {
+    return JSON.stringify(record.kind === "view" ? readView(record.payload) : record.payload);
+  }
   switch (record.kind) {
     case "image":
     case "file":
@@ -773,10 +776,7 @@ function formatEnvelopeEntry(
 ): string {
   const open = `<${CONTEXT_ENTRY_TAG} kind="${escapeAttribute(kind)}" id="${escapeAttribute(contextId)}"`;
   if (!record) return `${open} unavailable="true"/>`;
-  const body =
-    "payload" in record
-      ? JSON.stringify(record.payload)
-      : formatComposerContextProviderPayload(record, options);
+  const body = formatComposerContextProviderPayload(record, options);
   return `${open}>\n${escapeComposerContextPayloadText(body)}\n</${CONTEXT_ENTRY_TAG}>`;
 }
 

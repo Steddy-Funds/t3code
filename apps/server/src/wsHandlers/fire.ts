@@ -19,5 +19,14 @@ export const fireHandlers = Effect.fn("ws.fireHandlers")(function* (session: Aut
   return handlerGroup<`fire.${string}`>()({
     [WS_METHODS.fireSend]: (input) => userOnly(fire.send(input)),
     [WS_METHODS.fireMove]: (input) => userOnly(fire.move(input)),
+    [WS_METHODS.fireRemind]: () =>
+      userOnly(
+        Effect.fail(
+          new FireError({
+            reason: "unavailable",
+            detail: "Draft reminders are not available yet.",
+          }),
+        ),
+      ),
   });
 });

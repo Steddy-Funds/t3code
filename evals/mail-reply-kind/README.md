@@ -1,6 +1,6 @@
 # Mail reply kind
 
-Does the human want to keep talking in this mail (`chat`), or have they settled it for now (`answer`)? A question for the agent to answer here keeps the mail open even alongside a choice. A request to go do work and bring back the result is an answer, even when phrased as a question.
+Does the human want to keep talking in this mail (`chat`), or have they settled it for now (`answer`)? A question for the agent to answer here keeps the mail open even alongside a choice. A request to do work and bring back the result is an answer. So is permission to proceed if a condition holds, even when the person expresses a worry as a question.
 
 The eval runs [the product prompt](../../packages/provider-core/src/server/textGenerationPrompts.ts) on 94 invented replies. Twenty also have an earlier draft. All 114 inputs are graded separately. A mistaken dismissal hides a conversation that still needs a response, so the report counts it separately from an answer left open.
 

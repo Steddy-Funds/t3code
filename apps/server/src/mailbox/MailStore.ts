@@ -227,6 +227,7 @@ export class MailStore extends Context.Service<
         record: MailRecord,
         reply: AgentReply,
         now: IsoDateTime,
+        options?: { readonly announces: boolean },
       ) => Rows<{
         readonly record: MailRecord;
         readonly seq: number;
@@ -561,7 +562,7 @@ const make = Effect.gen(function* () {
   });
 
   const postReply: MailStore["Service"]["postReply"] = Effect.fn("MailStore.postReply")(
-    function* (record, reply, now) {
+    function* (record, reply, now, options) {
       const standing = afterAgentMessage(record.standing, reply);
       const { deliverAt, ...content } = reply;
       const seq = nextSeq(record);
@@ -580,11 +581,13 @@ const make = Effect.gen(function* () {
           standing,
           waitingReply: null,
           ...(quiet ? {} : { opened: false }),
-          ...(standing.state === "open" && record.standing.state !== "open"
+          ...(standing.state === "open" &&
+          (record.standing.state !== "open" || deliverAt !== undefined)
             ? { queuedAt: now }
             : {}),
         },
         now,
+        options,
       );
       yield* event(record.id, "written_back", now, { messageId: message.id });
       return { record: updated, seq, disposition: quiet ? "quiet" : standing.state };

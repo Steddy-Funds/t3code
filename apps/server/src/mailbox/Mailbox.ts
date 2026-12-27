@@ -238,7 +238,12 @@ const make = Effect.gen(function* () {
 
   const snapshotOf = Effect.fn("Mailbox.snapshot")(function* (sentIcons: Set<string>) {
     const now = yield* nowIso;
-    const { mails, closedRevision, newIcons, stuck } = yield* Effect.gen(function* () {
+    const {
+      mails: all,
+      closedRevision,
+      newIcons,
+      stuck,
+    } = yield* Effect.gen(function* () {
       const rows = yield* store.inQueue;
       const wanted = new Set(rows.mails.flatMap(({ iconId }) => iconId ?? []));
       const missing = [...wanted].filter((iconId) => !sentIcons.has(iconId));
@@ -249,11 +254,14 @@ const make = Effect.gen(function* () {
       };
     }).pipe(store.read("mailbox.changes"));
     for (const iconId of Object.keys(newIcons)) sentIcons.add(iconId);
+    const mails = all.filter(({ status }) => status.state !== "closed");
+    const closedWithWaitingReply = all.filter(({ status }) => status.state === "closed");
     const counted = (state: MailboxSnapshot["mails"][number]["status"]["state"]) =>
       mails.filter(({ status }) => status.state === state).length;
     return {
       now,
       mails,
+      ...(closedWithWaitingReply.length === 0 ? {} : { closedWithWaitingReply }),
       newIcons,
       counts: { open: counted("open"), incoming: counted("incoming") },
       closedRevision,
@@ -455,7 +463,7 @@ const make = Effect.gen(function* () {
     const record = yield* shown(mailId, now);
     if (waitingReplyId !== undefined && until === null) {
       if (record.waitingReply?.id === waitingReplyId) {
-        yield* store.postReply(record, record.waitingReply, now);
+        yield* store.postReply(record, record.waitingReply, now, { announces: false });
       }
       return;
     }

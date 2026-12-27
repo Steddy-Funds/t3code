@@ -971,6 +971,7 @@ export const mailDesktopActive = ({ devices }: MailNotifications): boolean =>
 export const MailboxSnapshot = Schema.Struct({
   now: IsoDateTime,
   mails: Schema.Array(MailSummary),
+  closedWithWaitingReply: Schema.optionalKey(Schema.Array(MailSummary)),
   newIcons: MailIcons,
   counts: Schema.Struct({ open: NonNegativeInt, incoming: NonNegativeInt }),
   closedRevision: NonNegativeInt,

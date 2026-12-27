@@ -1,7 +1,6 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   type MailboxView,
-  mailQueue,
   mailDelayed,
   mailDelayedCount,
   mailRowTime,
@@ -28,7 +27,13 @@ import {
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { BringBackMailButton, MailReturnTime } from "./MailDelay";
-import { LoadingRows, MailRow, moveBetweenRows, useOpenMailId } from "./MailQueue";
+import {
+  LoadingRows,
+  MailRow,
+  moveBetweenRows,
+  useMailQueueSections,
+  useOpenMailId,
+} from "./MailQueue";
 import { mailQueueRows } from "@t3tools/client-runtime/state/mailBundle";
 
 const INITIAL_CURSORS: ReadonlyArray<string | undefined> = [undefined];
@@ -37,16 +42,31 @@ type MailList = "queue" | "answered" | "delayed";
 
 const useMailListMode = create<{
   readonly list: MailList;
+  readonly workingExpanded: boolean;
   readonly pagination: {
     readonly key: string | null;
     readonly cursors: ReadonlyArray<string | undefined>;
   };
 }>(() => ({
   list: "queue",
+  workingExpanded: true,
   pagination: { key: null, cursors: INITIAL_CURSORS },
 }));
 
 const useMailList = () => useMailListMode((state) => state.list);
+
+export const useMailWorkingExpanded = () => useMailListMode((state) => state.workingExpanded);
+
+export const toggleMailWorkingExpanded = () => {
+  useMailListMode.setState((state) => ({ workingExpanded: !state.workingExpanded }));
+};
+
+const returnToMailQueue = () => {
+  useMailListMode.setState({
+    list: "queue",
+    pagination: { key: null, cursors: INITIAL_CURSORS },
+  });
+};
 
 export function useEffectiveMailList(mailbox: MailboxState): MailList {
   const list = useMailList();
@@ -59,7 +79,7 @@ export function useEffectiveMailList(mailbox: MailboxState): MailList {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resets the stored sublist once the last delayed mail wakes or the mailbox changes
   useEffect(() => {
-    if (leaveDelayed) showMailQueue();
+    if (leaveDelayed) returnToMailQueue();
   }, [leaveDelayed]);
 
   return leaveDelayed ? "queue" : list;
@@ -68,6 +88,7 @@ export function useEffectiveMailList(mailbox: MailboxState): MailList {
 export const showMailQueue = () => {
   useMailListMode.setState({
     list: "queue",
+    workingExpanded: true,
     pagination: { key: null, cursors: INITIAL_CURSORS },
   });
 };
@@ -158,7 +179,14 @@ function useClosedMails(
 
 export function useVisibleMailIds(mailbox: MailboxState): ReadonlyArray<MailId> {
   const list = useEffectiveMailList(mailbox);
+  const workingExpanded = useMailWorkingExpanded();
+  const openMailId = useOpenMailId();
   const ready = mailbox.state === "ready" ? mailbox : null;
+  const sections = useMailQueueSections(
+    list === "queue" ? (ready?.environmentId ?? null) : null,
+    list === "queue" ? (ready?.view ?? null) : null,
+    openMailId,
+  );
   const closed = useClosedMails(
     ready?.environmentId ?? null,
     ready?.view ?? null,
@@ -167,7 +195,8 @@ export function useVisibleMailIds(mailbox: MailboxState): ReadonlyArray<MailId> 
   if (ready === null) return [];
   if (list === "answered") return closed.mails.map(({ id }) => id);
   if (list === "delayed") return mailDelayed(ready.view.mails).map(({ id }) => id);
-  return mailQueueRows(mailQueue(ready.view.mails)).map(({ leadMailId }) => leadMailId);
+  const topIds = mailQueueRows(sections.queue).map(({ leadMailId }) => leadMailId);
+  return workingExpanded ? [...topIds, ...sections.working.map(({ id }) => id)] : topIds;
 }
 
 function switchListAndFocus(origin: HTMLElement, update: () => void, selector: string) {
@@ -247,7 +276,7 @@ export function MailSublist({
   view: MailboxView;
 }) {
   const leave = (origin: HTMLElement) => {
-    switchListAndFocus(origin, showMailQueue, `[data-mail-list="${list}"]`);
+    switchListAndFocus(origin, returnToMailQueue, `[data-mail-list="${list}"]`);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {

@@ -3,7 +3,9 @@ import { useSyncExternalStore } from "react";
 
 import type { MailRef } from "./mailStorage";
 
-let current: MailRef | null = null;
+type WaitingInView = MailRef & { readonly waitingAt: string | null };
+
+let current: WaitingInView | null = null;
 const listeners = new Set<() => void>();
 
 const notify = () => {
@@ -17,15 +19,17 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-const matches = (chat: MailRef | null, environmentId: EnvironmentId, mailId: string | null) =>
+const matches = (chat: WaitingInView | null, environmentId: EnvironmentId, mailId: string | null) =>
   chat?.environmentId === environmentId && chat.mailId === mailId ? chat : null;
 
 export const isAgentClosed = (status: MailSummary["status"]) =>
   status.state === "closed" && status.outcome === "answered" && status.closedBy === "agent";
 
-export function rememberWaiting(ref: MailRef) {
-  if (matches(current, ref.environmentId, ref.mailId) !== null) return;
-  current = ref;
+export function rememberWaiting(ref: MailRef, waitingAt?: string) {
+  const existing = matches(current, ref.environmentId, ref.mailId);
+  const nextWaitingAt = waitingAt ?? existing?.waitingAt ?? null;
+  if (existing !== null && existing.waitingAt === nextWaitingAt) return;
+  current = { ...ref, waitingAt: nextWaitingAt };
   notify();
 }
 
@@ -42,5 +46,5 @@ export const useWaitingInView = (environmentId: EnvironmentId, mailId: string | 
     () => null,
   );
 
-export const agentClosedInView = (mail: MailDetail, waiting: MailRef | null) =>
+export const agentClosedInView = (mail: MailDetail, waiting: WaitingInView | null) =>
   waiting !== null && isAgentClosed(mail.status);

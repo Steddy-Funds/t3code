@@ -3,7 +3,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   chosenMailbox,
+  compareWorkingMails,
   isMailDelayed,
+  isMailWaitingForUser,
+  isMailWorking,
   machinesToTell,
   machinesWithAnotherMailbox,
   mailboxAwayTarget,
@@ -13,6 +16,7 @@ import {
   mailQueue,
   mailRowTime,
   mailToOpenNextFrom,
+  mailWorking,
   mergeClosedMailPages,
   nextMailboxView,
   replyBringingMailBack,
@@ -268,4 +272,70 @@ it("classifies ready mailbox connection phases and targets away states", () => {
     environmentId: server,
     away: "reconnecting",
   });
+});
+
+it("keeps waiting-on-agent mails out of the top queue", () => {
+  const waitingForUser = summary(
+    "00000000-0000-4000-8000-000000000031",
+    { state: "open" },
+    "2026-12-25T11:30:00.000Z",
+  );
+  const incoming = summary(
+    "00000000-0000-4000-8000-000000000032",
+    { state: "incoming", waitsFor: "writer" },
+    "2026-12-25T11:20:00.000Z",
+  );
+  const workingNewer = summary(
+    "00000000-0000-4000-8000-000000000033",
+    { state: "open", waitingOnAgent: "2026-12-25T12:05:00.000Z" },
+    "2026-12-25T11:00:00.000Z",
+  );
+  const workingOlder = summary(
+    "00000000-0000-4000-8000-000000000034",
+    { state: "open", waitingOnAgent: "2026-12-25T11:55:00.000Z" },
+    "2026-12-25T11:40:00.000Z",
+  );
+  const delayed = summary("00000000-0000-4000-8000-000000000035", {
+    state: "delayed",
+    until: "2026-12-26T09:00:00.000Z",
+  });
+  const workingTieOlder = summary(
+    "00000000-0000-4000-8000-000000000036",
+    { state: "open", waitingOnAgent: "2026-12-25T11:55:00.000Z" },
+    "2026-12-25T11:10:00.000Z",
+  );
+  const mails = [workingTieOlder, workingOlder, delayed, incoming, workingNewer, waitingForUser];
+
+  expect(isMailWaitingForUser(waitingForUser)).toBe(true);
+  expect(isMailWaitingForUser(incoming)).toBe(true);
+  expect(isMailWaitingForUser(workingNewer)).toBe(false);
+  expect(isMailWorking(workingNewer)).toBe(true);
+  expect(isMailWorking(waitingForUser)).toBe(false);
+  expect(isMailWorking(delayed)).toBe(false);
+  expect(mailQueue(mails).map(({ id }) => id)).toEqual([waitingForUser.id, incoming.id]);
+  expect(mailWorking(mails).map(({ id }) => id)).toEqual([
+    workingNewer.id,
+    workingOlder.id,
+    workingTieOlder.id,
+  ]);
+  const closedOlder = summary(
+    workingOlder.id,
+    {
+      state: "closed",
+      outcome: "answered",
+      closedAt: "2026-12-25T12:20:00.000Z",
+      closedBy: "agent",
+    },
+    "2026-12-25T11:40:00.000Z",
+  );
+  const keptOrder = [closedOlder, workingNewer, workingTieOlder].sort((left, right) =>
+    compareWorkingMails(left, right, (mail) =>
+      mail.id === closedOlder.id ? "2026-12-25T11:55:00.000Z" : mailRowTime(mail),
+    ),
+  );
+  expect(keptOrder.map(({ id }) => id)).toEqual([
+    workingNewer.id,
+    closedOlder.id,
+    workingTieOlder.id,
+  ]);
 });

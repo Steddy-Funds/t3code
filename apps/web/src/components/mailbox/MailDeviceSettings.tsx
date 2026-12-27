@@ -122,10 +122,7 @@ function DeviceRow({
   return (
     <li className="flex min-w-0 items-center gap-2 py-2 text-sm">
       <DeviceIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-      <SharedTooltipTrigger
-        label={name}
-        render={<span className="min-w-0 truncate">{name}</span>}
-      />
+      <span className="min-w-0 wrap-anywhere">{name}</span>
       {device.enabled && device.kind === "iphone" && (!hasKey || !device.hasToken) ? (
         <Badge variant="warning">{!hasKey ? gt`Needs a key` : gt`Reconnect iPhone`}</Badge>
       ) : null}

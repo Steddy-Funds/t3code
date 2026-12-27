@@ -92,7 +92,7 @@ class TestNotification extends EventTarget {
   }
 }
 
-function sessionFor(access: DesktopMailAccess): AsyncResult.AsyncResult<AuthSessionState, unknown> {
+function sessionFor(access: DesktopMailAccess): AsyncResult.AsyncResult<AuthSessionState, never> {
   if (access === "pending") return AsyncResult.initial(true);
   const scopes =
     access === "allowed" ? [AuthOrchestrationOperateScope] : [AuthOrchestrationReadScope];

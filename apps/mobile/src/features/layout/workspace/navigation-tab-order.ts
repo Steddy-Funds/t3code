@@ -1,6 +1,6 @@
 import { msg, type Msg } from "gt-react-native";
 
-export const NAVIGATION_TAB_ORDER = ["threads", "pullRequests", "issues", "usage"] as const;
+export const NAVIGATION_TAB_ORDER = ["mail", "threads", "pullRequests", "issues", "usage"] as const;
 /** Built, but left out of the tab bar while workflows are a soft launch on web. */
 type UnlistedTab = "workflows";
 export type NavigationTab = (typeof NAVIGATION_TAB_ORDER)[number] | UnlistedTab;
@@ -42,6 +42,7 @@ export function navigationCustomizationAvailable(
 }
 
 export const NAVIGATION_TAB_LABELS: Readonly<Record<NavigationTab, string | Msg>> = {
+  mail: msg({ context: "navigation tab, human mailbox" })`Mail`,
   threads: msg({ context: "navigation tab, list of chat threads" })`Threads`,
   pullRequests: msg({ context: "navigation tab, pull requests" })`Pulls`,
   issues: msg({ context: "navigation tab, issues from an issue tracker" })`Issues`,

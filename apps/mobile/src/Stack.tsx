@@ -45,6 +45,7 @@ import { IssueEditScreen } from "./features/issues/IssueEditScreen";
 import { IssueLabelsScreen } from "./features/issues/IssueLabelsScreen";
 import { IssueFilterSearchScreen } from "./features/issues/IssueFilterSearchScreen";
 import { IssueRouteScreen } from "./features/issues/IssueRouteScreen";
+import { MailRouteScreen } from "./features/mailbox/MailRouteScreen";
 import {
   RenderErrorBoundary,
   RenderFailureView,
@@ -739,6 +740,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
     IssueFilterSearch: createNativeStackScreen({
       screen: IssueFilterSearchScreen,
       options: SEARCH_SHEET_ROUTE,
+    }),
+    Mail: createNativeStackScreen({
+      screen: MailRouteScreen,
+      linking: "mailbox/:environmentId?/:mailId",
+      options: pageRoute({ duoMinimize: "never" }),
     }),
     Thread: createNativeStackScreen({
       screen: ThreadRouteScreen,

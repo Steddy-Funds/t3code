@@ -51,6 +51,10 @@ export function Pressable(props: HostProps) {
   );
 }
 
+export function Modal(props: { readonly visible?: boolean; readonly children?: ReactNode }) {
+  return props.visible === false ? null : <div>{props.children}</div>;
+}
+
 const Nothing = () => null;
 const Children = ({ children }: { readonly children?: ReactNode }) => children;
 

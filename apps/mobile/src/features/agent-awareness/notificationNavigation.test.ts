@@ -8,6 +8,7 @@ import { consumeLastAgentNotificationResponse } from "./notificationResponseCons
 
 import {
   extractAgentNotificationDeepLink,
+  mailDeepLinkOnScreen,
   routeAgentNotificationResponseOnce,
 } from "./notificationPayload";
 
@@ -69,6 +70,26 @@ describe("extractAgentNotificationDeepLink", () => {
         }),
       ),
     ).toBe("/threads/env%201/thread%2F2");
+  });
+
+  it("extracts explicit and fallback mailbox deep links", () => {
+    expect(
+      extractAgentNotificationDeepLink(
+        responseWithData({
+          deepLink: "/mailbox/env%201/mail%2F9",
+        }),
+      ),
+    ).toBe("/mailbox/env%201/mail%2F9");
+    expect(
+      extractAgentNotificationDeepLink(
+        responseWithData({
+          environmentId: "env 1",
+          mailId: "mail/9",
+        }),
+      ),
+    ).toBe("/mailbox/env%201/mail%2F9");
+    expect(mailDeepLinkOnScreen("/mailbox/env-1/mail-2")).toBe("/mailbox/env-1/mail-2");
+    expect(mailDeepLinkOnScreen("/threads/env-1/thread-2")).toBeNull();
   });
 
   it("ignores malformed or external links", () => {

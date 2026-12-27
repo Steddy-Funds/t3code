@@ -1,0 +1,79 @@
+import { mailDraftReply } from "@t3tools/client-runtime/state/mailReply";
+import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { MailDetail, MailMessageId, MailReply } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { AsyncResult } from "effect/reactivity";
+import { useSyncExternalStore } from "react";
+import { AppState } from "react-native";
+
+import { appAtomRegistry } from "../../state/atom-registry";
+import { mailboxEnvironment } from "./mailboxState";
+import { createMailDraftStore, StoredMailDraftSchema } from "./mailDraftCore";
+import { createKeptPerMail, documentMailBacking, type MailRef } from "./mailStorage";
+
+export type { MailRef };
+
+const store = createMailDraftStore({
+  kept: createKeptPerMail(documentMailBacking("mailbox-drafts-v1.json"), StoredMailDraftSchema),
+  readMail: ({ environmentId, mailId }) =>
+    Option.getOrNull(
+      AsyncResult.value(
+        appAtomRegistry.get(mailboxEnvironment.mail({ environmentId, input: { mailId } })),
+      ),
+    ),
+  saveDraft: async (ref, input) => {
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      mailboxEnvironment.saveDraft,
+      { environmentId: ref.environmentId, input: { mailId: ref.mailId, ...input } },
+      { reportFailure: false, reportDefect: false },
+    );
+    return result._tag === "Success"
+      ? { _tag: "Success" }
+      : { _tag: "Failure", error: squashAtomCommandFailure(result) };
+  },
+});
+
+let hydrated = false;
+
+export function installMailDraftPersistence(): () => void {
+  if (!hydrated) {
+    hydrated = true;
+    void store.hydrate();
+  }
+  const subscription = AppState.addEventListener("change", (state) => {
+    if (state !== "active") store.flushAllMailDrafts();
+  });
+  return () => {
+    subscription.remove();
+    store.dispose();
+  };
+}
+
+export const saveMailDraft = (ref: MailRef): Promise<void> => store.saveMailDraft(ref);
+
+export const flushAllMailDrafts = (): void => store.flushAllMailDrafts();
+
+export const changeMailDraft = (ref: MailRef, change: (reply: MailReply) => MailReply): void =>
+  store.changeMailDraft(ref, change);
+
+export const resumeMailDraft = (ref: MailRef): void => store.resumeMailDraft(ref);
+
+export const readMailDraft = (ref: MailRef): MailReply => store.readMailDraft(ref);
+
+export const clearSentMailDraft = (ref: MailRef, mail: MailDetail): void =>
+  store.clearSentMailDraft(ref, mail);
+
+export const putBackUndoneMail = (
+  ref: MailRef,
+  undone: { readonly messageId: MailMessageId; readonly reply: MailReply },
+): void => store.putBackUndoneMail(ref, undone);
+
+export function useMailDraft(ref: MailRef, mail: MailDetail): MailReply {
+  const local = useSyncExternalStore(
+    store.subscribe,
+    () => store.getLocal(ref),
+    () => store.getLocal(ref),
+  );
+  return mailDraftReply(local, mail);
+}

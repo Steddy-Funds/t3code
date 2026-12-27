@@ -59,8 +59,14 @@ export function WorkspaceToolbar(props: {
   // The Settings list takes the selected tab's place, so search follows it.
   const selectedTab = workspace.settingsOpen ? "settings" : workspace.state.selectedTab;
   const tab = workspace.state.tabs[selectedTab];
+  const hasSearch =
+    selectedTab !== "mail" && selectedTab !== "usage" && selectedTab !== "workflows";
   const searchLabel = m(
-    SEARCH_LABELS[selectedTab === "usage" || selectedTab === "workflows" ? "threads" : selectedTab],
+    SEARCH_LABELS[
+      selectedTab === "mail" || selectedTab === "usage" || selectedTab === "workflows"
+        ? "threads"
+        : selectedTab
+    ],
   );
   const { isTabActive: isListTabActive } = workspace;
   // A retained tab slot stays mounted while another is shown.
@@ -70,9 +76,11 @@ export function WorkspaceToolbar(props: {
   const primaryColumn = use(NativePrimaryColumnContext);
   // UIKit hosts integrated search outside the sidebar's sliding content.
   // Mount it after native appearance so it cannot precede the pane's reveal.
-  const searchVisible = foldedSearch
-    ? tab.searchMode !== "resting"
-    : deviceType !== "duo-unfolded" || primaryColumn?.presented !== false;
+  const searchVisible =
+    hasSearch &&
+    (foldedSearch
+      ? tab.searchMode !== "resting"
+      : deviceType !== "duo-unfolded" || primaryColumn?.presented !== false);
   const enterSearch = useCallback(() => {
     workspace.dispatch({
       type: "scroll",
@@ -91,7 +99,7 @@ export function WorkspaceToolbar(props: {
     searchRef.current?.setText(tab.query);
   }, [selectedTab, tab.query]);
   const focusSearch = () => {
-    if (!isTabActive(selectedTab)) return false;
+    if (!hasSearch || !isTabActive(selectedTab)) return false;
     if (duoSearch || !NATIVE_LIQUID_GLASS_SUPPORTED) enterSearch();
     searchRef.current?.focus();
     return true;
@@ -160,6 +168,7 @@ export function WorkspaceToolbar(props: {
   );
   const headerComposeButton =
     compose !== null &&
+    selectedTab !== "mail" &&
     !isDuoDevice(deviceType) &&
     !(deviceType === "pad" && layout.usesSplitView) &&
     sidebarTabs !== "picker" &&
@@ -170,15 +179,16 @@ export function WorkspaceToolbar(props: {
         onPress={compose.onPress}
       />
     ) : null;
-  const searchButton = foldedSearch ? (
-    <Toolbar.Button
-      identifier="workspace-search"
-      accessibilityLabel={searchVisible ? gt`Close search` : searchLabel}
-      icon={searchVisible ? "xmark" : "magnifyingglass"}
-      onPress={searchVisible ? () => searchRef.current?.cancelSearch() : focusSearch}
-      separateBackground
-    />
-  ) : null;
+  const searchButton =
+    hasSearch && foldedSearch ? (
+      <Toolbar.Button
+        identifier="workspace-search"
+        accessibilityLabel={searchVisible ? gt`Close search` : searchLabel}
+        icon={searchVisible ? "xmark" : "magnifyingglass"}
+        onPress={searchVisible ? () => searchRef.current?.cancelSearch() : focusSearch}
+        separateBackground
+      />
+    ) : null;
   return (
     <>
       <NativeStackScreenOptions
@@ -248,7 +258,7 @@ export function WorkspaceToolbar(props: {
           {nativeToolbarCompose && foldedSearch ? <Toolbar.Spacer width={8} /> : null}
           {nativeToolbarCompose ? composeButton : null}
           {headerComposeButton}
-          {NATIVE_LIQUID_GLASS_SUPPORTED ? null : (
+          {NATIVE_LIQUID_GLASS_SUPPORTED || !hasSearch ? null : (
             <Toolbar.Button
               accessibilityLabel={searchLabel}
               icon="magnifyingglass"

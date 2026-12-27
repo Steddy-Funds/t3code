@@ -11,10 +11,10 @@ import {
   withoutPrediction,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
-import * as Fiber from "effect/Fiber";
 
 import { MailReplyClassifier } from "./MailReplyClassifier.ts";
 import {
@@ -91,7 +91,7 @@ const classifyInput = (record: MailRecord, reply: MailReply) => {
 interface DraftGuess {
   readonly savedAt: IsoDateTime;
   readonly newest: number;
-  readonly fiber: Fiber.Fiber<MailReplyKind["is"] | null>;
+  readonly result: Deferred.Deferred<MailReplyKind["is"] | null>;
 }
 
 export const makeReplyKinds = Effect.gen(function* () {
@@ -117,11 +117,16 @@ export const makeReplyKinds = Effect.gen(function* () {
     const saved = { outcome: "saved", draft } satisfies MailSaveDraftResult;
     pending.delete(record.id);
     if (!predict || draft === null || !mailReplyHasWords(draft.reply)) return saved;
-    const fiber = yield* guess(record, draft.reply).pipe(Effect.forkIn(scope));
-    const current = { savedAt: draft.savedAt, newest: newestAgentSeq(record), fiber };
+    const result = yield* Deferred.make<MailReplyKind["is"] | null>();
+    yield* Deferred.complete(result, guess(record, draft.reply)).pipe(Effect.forkIn(scope));
+    const current = { savedAt: draft.savedAt, newest: newestAgentSeq(record), result };
     pending.set(record.id, current);
-    const verdict = yield* Fiber.join(fiber);
-    if (verdict === null || pending.get(record.id) !== current) return saved;
+    const verdict = yield* Deferred.await(result);
+    if (pending.get(record.id) !== current) return saved;
+    if (verdict === null) {
+      pending.delete(record.id);
+      return saved;
+    }
     return { ...saved, verdict };
   });
 
@@ -166,7 +171,7 @@ export const makeReplyKinds = Effect.gen(function* () {
       draft?.savedAt === previous.savedAt &&
       previous.newest === newestAgentSeq(record) &&
       Equal.equals(draft.reply, message.reply)
-        ? Fiber.join(previous.fiber)
+        ? Deferred.await(previous.result)
         : guess(record, message.reply);
     return verdict.pipe(
       Effect.flatMap((kind) => (kind === "answer" ? finish(record.id, message) : Effect.void)),

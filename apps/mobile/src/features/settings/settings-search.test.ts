@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { filterSettingsSections } from "./settings-search";
 
 const SECTIONS = [
-  { rows: [{ id: "usage", label: "Usage" }] },
+  { rows: [{ id: "SettingsUsage", label: "Usage" }] },
   {
     title: "Connections",
     rows: [
@@ -51,6 +51,22 @@ describe("filterSettingsSections", () => {
     { query: "vibration", expected: [["Interface", ["Chat"]]] },
     { query: "haptics", expected: [["Interface", ["Chat"]]] },
     { query: "read aloud", expected: [["Interface", ["Voice"]]] },
+    {
+      query: "limits",
+      expected: [
+        [null, ["Usage"]],
+        ["Interface", ["Appearance"]],
+      ],
+    },
+    { query: "cost", expected: [[null, ["Usage"]]] },
+    { query: "tokens", expected: [[null, ["Usage"]]] },
+    {
+      query: "usage limits",
+      expected: [
+        [null, ["Usage"]],
+        ["Interface", ["Appearance"]],
+      ],
+    },
     {
       query: "server settings",
       expected: [["Server settings", ["Provider accounts", "Source control & issues"]]],

@@ -233,6 +233,7 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
 
 function useSettingsIndexSections(): SettingsListSection[] {
   const gt = useGT();
+  const m = useMessages();
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
   const noServerTargets = selectedTargets.length === 0;
   const selectedProject = projectGroups.find((group) => group.key === selectedProjectKey);
@@ -300,6 +301,7 @@ function useSettingsIndexSections(): SettingsListSection[] {
     },
     {
       rows: [
+        page("SettingsUsage", NAVIGATION_TAB_ICONS.usage, m(WORKSPACE_TAB_LABELS.usage)),
         serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
         page("SettingsLabs", "flask", gt`Labs`),
         page("SettingsAbout", "info.circle", gt`About`),
@@ -316,7 +318,9 @@ function useOverflowRows(): SettingsListRow[] {
   const hidden = useHiddenNavigationTabs();
   const { layout } = useAdaptiveWorkspaceLayout();
   const capacity = Platform.OS === "android" && layout.usesSplitView ? 5 : 4;
-  const tabs = settingsNavigationTabs(order, userHidden, hidden, capacity);
+  const tabs = settingsNavigationTabs(order, userHidden, hidden, capacity).filter(
+    (tab) => tab !== "usage",
+  );
   const selectTab = useSelectWorkspaceTab();
   return tabs.map((tab) => ({
     id: tab,

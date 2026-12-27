@@ -1958,10 +1958,15 @@ export const directMessages = (messages: ReadonlyArray<ApiMessage>): Array<Block
               type: "message",
               role: message.role,
               content: [
-                {
-                  type: message.role === "user" ? "input_text" : "output_text",
-                  text: valueText(block.text),
-                },
+                block.type === "image" && isRecord(block.source)
+                  ? {
+                      type: "input_image",
+                      image_url: `data:image/png;base64,${valueText(block.source.data)}`,
+                    }
+                  : {
+                      type: message.role === "user" ? "input_text" : "output_text",
+                      text: valueText(block.text),
+                    },
               ],
             },
     ),

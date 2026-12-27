@@ -1499,6 +1499,7 @@ it("a composer panel in an open mail only fills the visible reply", async () => 
   await editor.fill("Keep the backup.");
   await (await openPanel("Schedule")).getByRole("button", { name: "Monday" }).click();
   await expect.element(editor).toHaveValue("Keep the backup.\n\nMonday");
+  await editor.click();
   await editor.fill("Keep the backup.\n\nMonday after 9");
   expect(livePanel()).toBeNull();
   await (await openPanel("Schedule")).getByRole("button", { name: "Tuesday" }).click();
@@ -1506,6 +1507,7 @@ it("a composer panel in an open mail only fills the visible reply", async () => 
   await editor.click();
   await (await openPanel("Schedule")).getByRole("button", { name: "Friday" }).click();
   await expect.element(editor).toHaveValue("Keep the backup.\n\nMonday after 9\n\nFriday");
+  await editor.click();
   await editor.fill("Keep the backup.\n\nFriday");
   await (await openPanel("Schedule")).getByRole("button", { name: "09:00" }).click();
   await expect.element(editor).toHaveValue("Keep the backup.\n\nFriday at 09:00");
@@ -2372,6 +2374,7 @@ it("a composer panel fill in an open mail stays plain text, handles refusals, an
   await expect.element(editor).toHaveValue("Assign to Kim please");
 
   const nearLimit = "a".repeat(MAIL_REPLY_MAX_CHARS - 10);
+  await editor.click();
   await editor.fill(nearLimit);
   await expect.element(editor).toHaveValue(nearLimit);
   picker = await openPanel("Picker");
@@ -2385,6 +2388,7 @@ it("a composer panel fill in an open mail stays plain text, handles refusals, an
   await expect.element(refusedNotice).not.toBeInTheDocument();
   await expect.element(editor).toHaveValue(`${nearLimit}\n\nShort ok`);
 
+  await editor.click();
   await userEvent.clear(editor);
   await expect.element(editor).toHaveValue("");
   picker = await openPanel("Picker");

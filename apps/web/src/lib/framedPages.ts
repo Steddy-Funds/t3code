@@ -1,6 +1,9 @@
 import { asksForFileWindow, PAGE_ENTERED_MESSAGE } from "@t3tools/shared/htmlRender";
 import { flushSync } from "react-dom";
 
+import { postMessageFrom } from "./postMessageFrom";
+import { typingPlace } from "./typingPlace";
+
 const FOCUS_CHECK_MS = 150;
 const AWAY_AFTER_MS = 100;
 const NEVER_FOCUSED_AFTER_MS = 1_500;
@@ -99,6 +102,7 @@ function focusedElement(document: Document) {
 
 function createGuard(view: Window) {
   const { document } = view;
+  const typing = typingPlace(view);
   const pages = new Set<PageEntry>();
   const loadingFrames = new Set<Element>();
   let lastFocused: HTMLElement | null = null;
@@ -172,6 +176,7 @@ function createGuard(view: Window) {
 
   const resume = (page: PageEntry) => {
     page.wasEntered = true;
+    typing.userIsInFrame();
     if (page.state.waits) flushSync(() => setState(page, { ...page.state, waits: false }));
   };
 
@@ -280,8 +285,9 @@ function createGuard(view: Window) {
     }
   };
 
-  const tellEntered = (frame: HTMLIFrameElement) =>
-    frame.contentWindow?.postMessage(PAGE_ENTERED_MESSAGE, "*");
+  const tellEntered = ({ contentWindow }: HTMLIFrameElement) => {
+    if (contentWindow !== null) postMessageFrom(view, contentWindow, PAGE_ENTERED_MESSAGE);
+  };
 
   const focusFrame = (frame: HTMLIFrameElement) => {
     entering = true;
@@ -329,6 +335,10 @@ function createGuard(view: Window) {
     focusSite(site);
     return document.activeElement === site;
   };
+
+  typing.onDropped(() => {
+    if (!isInLivePage()) leaveAllBut(controlledBy(document.activeElement));
+  });
 
   view.addEventListener("blur", () => {
     if (usersMove === "tab" && isInLivePage()) {
@@ -403,8 +413,19 @@ function createGuard(view: Window) {
       if (page.state === LEFT_BY_POINTER) setState(page, STILL);
     }
   };
+  const isAgentsPress = (site: HTMLElement) => {
+    const presses = view.__t3PreviewFocus?.presses ?? [];
+    if (presses.length === 0) return false;
+    try {
+      return presses.includes((site as HTMLElementTagNameMap["webview"]).getWebContentsId());
+    } catch {
+      return true;
+    }
+  };
   const leaveForSite = (site: HTMLElement) => {
-    if (view.__t3PreviewFocus?.presses.length) return;
+    if (isAgentsPress(site)) return;
+    const active = document.activeElement;
+    if (active === site || !active?.matches(TYPING_PLACE)) typing.userPressedSite();
     if (pressedSite?.element !== site) pressedSite = undefined;
     const sinceFocusTaken = view.performance.now() - tookFocusAt;
     const mayLackFocus =
@@ -467,7 +488,10 @@ function createGuard(view: Window) {
       let seen = false;
       const observer = new (document.defaultView ?? window).IntersectionObserver((entries) => {
         const isShown = entries.at(-1)?.isIntersecting === true;
-        if (seen && !isShown && page.state.live) setState(page, STILL);
+        if (seen && !isShown && page.state.live) {
+          if (page.wasEntered) typing.frameLeftView();
+          setState(page, STILL);
+        }
         seen = isShown;
       });
       observer.observe(frame);
@@ -554,5 +578,11 @@ function createGuard(view: Window) {
     };
   };
 
-  return { createPage, noteUsersMove: () => noteUsersMove("other") };
+  return {
+    createPage,
+    noteUsersMove: () => {
+      pressedSite = undefined;
+      noteUsersMove("other");
+    },
+  };
 }

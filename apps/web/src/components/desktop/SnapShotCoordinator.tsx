@@ -43,6 +43,7 @@ import {
 import { resizeSnapShotSource } from "../../lib/snapShotSource";
 import { playSnapShotSound } from "../../lib/snapShotSound";
 import { dispatchSnapShotComposerFocus, getDesktopSnapShotBridge } from "../../lib/desktopSnapShot";
+import { typingPlace } from "../../lib/typingPlace";
 import {
   countQuestionRequestAttachments,
   openQuestionAttachmentDraft,
@@ -240,6 +241,7 @@ export async function deliverSnapShot(
     await afterNextPaint();
   }
   await bridge.acknowledgeSnapShot(capture.id);
+  typingPlace(window).userIsHere();
   dispatchSnapShotComposerFocus();
 }
 

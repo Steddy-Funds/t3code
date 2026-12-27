@@ -5,6 +5,7 @@ import { useMessages } from "gt-react";
 import { useEffect } from "react";
 
 import { startBackgroundThreadAnnouncements } from "./components/BackgroundThreadAnnouncer";
+import { startDroppedTypingNotice } from "./components/DroppedTypingNotice";
 import { startHostFreezeToasts } from "./components/HostFreezeToastCoordinator";
 import { startLegacyThreadMigrationToast } from "./components/LegacyThreadMigrationToast";
 import { startMachineStressNotifications } from "./components/MachineStressNotificationCoordinator";
@@ -30,6 +31,7 @@ function AppNotifications({ router }: { readonly router: AppRouter }) {
       installChatRouteCommands(router, m),
       installCommandPaletteCommands(router, { messages: m }),
       startBackgroundThreadAnnouncements(appAtomRegistry, router, m),
+      startDroppedTypingNotice(m),
       startHostFreezeToasts(m),
       startMachineStressNotifications(router, m),
       startLegacyThreadMigrationToast(m),

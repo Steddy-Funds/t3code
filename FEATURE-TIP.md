@@ -241,6 +241,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Agents' updates after Done stay quietly under Answered, and a reply can wait for its time ("ask me Monday") under Delayed, with Bring back now (builds on #464)                                                                                                            | #474                                                             | b57e69e |
 | Fire and forget, desktop floating panel: shared-renderer non-activating `ElectronNSPanel`, main-frame sender-validated panel IPC, native `NSWorkspace` frontmost check, hidden-on-close survival, and pre-capture/Wayland hooks (builds on #457, #471)                         | #476                                                             | 8ddf4d9 |
 | Spoken answers in mail keep every word: a waiting Send delivers what stood there at the click, and a failed recording stays until you retry or discard it (builds on #456)                                                                                                     | #477                                                             | f1c1e94 |
+| Fire and forget, desktop server intake & daily draft reminders: signed image/view intake, numbered screenshot selection & `show` routing with Gate 11 evals, and threadless `MailFromT3` daily reminders with sender-scoped sleep-safe superseding (builds on #457, #462, #471) | #478                                                             | 4e29d71 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

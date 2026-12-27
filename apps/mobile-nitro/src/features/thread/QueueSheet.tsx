@@ -51,6 +51,7 @@ import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import { firedMessageWords } from "./FiredMessage.tsx";
 import { useMissingWorkspace } from "./useThreadWorkspace.ts";
 
 type QueueTarget = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
@@ -247,9 +248,12 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
         const canEdit =
           !busy && !isEditing && context?.guest === undefined && editBlockedReason === null;
         const presentation = message ? resolveUserMessagePresentation(message) : null;
-        const attribution = presentation?.attribution ?? null;
+        const fired = presentation?.fired;
+        const attribution = fired ? null : (presentation?.attribution ?? null);
         const displayText = queuedDisplayText(
-          withoutVoiceReferences(presentation?.text ?? text, context, attachments),
+          fired
+            ? firedMessageWords(fired.text)
+            : withoutVoiceReferences(presentation?.text ?? text, context, attachments),
         );
         const title =
           displayText ||
@@ -270,7 +274,14 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
                 }}
               >
                 <View layout={{ flex: 1, gap: 2 }}>
-                  {attribution === "automation" ? (
+                  {fired ? (
+                    <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                      <Icon name="paperplane" size={11} color={theme.muted} />
+                      <Text fontSize={11} fontWeight="medium" color={theme.muted}>
+                        {m(msg("Fire and forget"))}
+                      </Text>
+                    </View>
+                  ) : attribution === "automation" ? (
                     <QueuedAutomationSender
                       environmentId={target.environmentId}
                       scheduledTaskId={presentation?.scheduledTaskId}

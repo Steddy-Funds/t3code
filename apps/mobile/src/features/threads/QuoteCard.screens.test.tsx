@@ -20,7 +20,6 @@ import * as Cause from "effect/Cause";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { Alert } from "react-native";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { identityEnvironment, serverEnvironment } from "../../state/server";
@@ -180,7 +179,6 @@ it("discloses the fired time, forwarding thread and note without treating the wr
   using _overrides = vi
     .spyOn(identityEnvironment, "overridesValue")
     .mockReturnValue(Atom.make(null));
-  using alert = vi.spyOn(Alert, "alert");
   try {
     await act(async () => {
       root.render(
@@ -197,12 +195,16 @@ it("discloses the fired time, forwarding thread and note without treating the wr
     expect(container.querySelector('[aria-label="Not signed"]')).not.toBeNull();
     const button = container.querySelector('[aria-label="Fire and forget"]');
     await act(async () => button!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    expect(alert).toHaveBeenCalledWith(
-      "Fire and forget",
-      expect.stringMatching(
-        /Fired .*2026[\s\S]*Passed on by Original topic[\s\S]*The project matches\./,
-      ),
-    );
+    const sheet = container.querySelector("[data-form-sheet]");
+    expect(sheet).not.toBeNull();
+    expect(sheet!.textContent).toContain("Fired");
+    expect(sheet!.textContent).toContain("2026");
+    expect(sheet!.textContent).toContain("Passed on by");
+    expect(sheet!.textContent).toContain("Original topic");
+    expect(sheet!.textContent).toContain("Signed");
+    expect(sheet!.textContent).toContain("Unsigned");
+    expect(sheet!.textContent).toContain("Agent’s note");
+    expect(sheet!.textContent).toContain("The project matches.");
   } finally {
     await act(async () => root.unmount());
     registry.dispose();

@@ -24,14 +24,14 @@ export const makeRemind = Effect.gen(function* () {
         detail: "Choose a reminder time with a time zone.",
       });
     }
-    const questions = drafts.map(({ id, rev, text, pictures, apps }, index): MailQuestion => {
+    const questions = drafts.map(({ id, rev, text, pictures, apps }): MailQuestion => {
       const words = text.trim();
       const summary = [`${pictures} picture${pictures === 1 ? "" : "s"}`, apps.join(", ")]
         .filter(Boolean)
         .join(" · ");
       return {
         id: JSON.stringify(["fire", device, id, rev]),
-        header: words && pictures ? summary : `Draft ${index + 1}`,
+        header: words && pictures ? summary : words || summary,
         question: words || summary,
         options: [{ label: words ? "Fire" : "Open" }, { label: "Keep" }, { label: "Delete" }],
         required: false,

@@ -30,6 +30,8 @@ import type * as React from "react";
 import { AppState, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { FiredViewChip } from "../fire-and-forget/FiredViewChip";
+import { firedMessageWords } from "../fire-and-forget/firedMessage";
 import { FiredMessageDetails } from "./MessageStandingMark";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -192,15 +194,26 @@ function LinkedThreadEntry(props: {
   if (entry.type !== "message") return null;
   const { fired } = resolveUserMessagePresentation(entry.message);
   if (fired) {
+    const words = firedMessageWords(fired.text);
+    const pictureCount =
+      entry.message.attachments?.filter((attachment) => attachment.type === "image").length ?? 0;
     return (
       <View className="max-w-[88%] self-end gap-1">
-        <View className="rounded-2xl bg-user-bubble px-3.5 py-2.5">
-          <Text selectable className="text-sm text-user-bubble-foreground">
-            {fired.text}
-          </Text>
-        </View>
+        {words.trim().length > 0 ? (
+          <View className="rounded-2xl bg-user-bubble px-3.5 py-2.5">
+            <Text selectable className="text-sm text-user-bubble-foreground">
+              {words}
+            </Text>
+          </View>
+        ) : null}
+        <FiredViewChip records={entry.message.context?.records} summaries={fired.quote.chips} />
         <View className="flex-row flex-wrap items-center justify-end gap-1">
-          <FiredMessageDetails environmentId={props.target.environmentId} fired={fired} />
+          <FiredMessageDetails
+            environmentId={props.target.environmentId}
+            viaEnvironmentId={props.target.viaEnvironmentId}
+            fired={fired}
+            pictureCount={pictureCount}
+          />
         </View>
       </View>
     );

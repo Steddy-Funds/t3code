@@ -136,7 +136,7 @@ function makeReminderDetail(options: {
   readonly undoUntil?: string;
 }): MailDetail {
   const { mailId, device, questions, answers, undoUntil } = options;
-  const mailQuestions = questions.map((item, index) => {
+  const mailQuestions = questions.map((item) => {
     const words = item.text.trim();
     const count = item.pictures ?? 0;
     const summary = [
@@ -147,7 +147,7 @@ function makeReminderDetail(options: {
       .join(" · ");
     return {
       id: JSON.stringify(["fire", device, item.draftId, item.rev]),
-      header: words && count > 0 ? summary : `Draft ${index + 1}`,
+      header: words && count > 0 ? summary : words || summary,
       question: words || summary,
       options: [{ label: words ? "Fire" : "Open" }, { label: "Keep" }, { label: "Delete" }],
       required: false,
@@ -624,6 +624,11 @@ it("syncs daily fire.remind safely, executes Fire/Keep/Delete/Open with strict r
   await expect
     .element(screen.getByText("Left unsent: edited after this mail", { exact: true }))
     .toBeVisible();
+  expect(screen.container.textContent).not.toContain("Draft 1");
+  expect(screen.container.textContent).not.toContain("Draft 2");
+  expect(
+    screen.getByText("Try a darker crust on the logo", { exact: true }).elements(),
+  ).toHaveLength(1);
 
   __resetFireReminderOutcomesForTests();
   localStorage.setItem(FIRE_DEVICE_STORAGE_KEY, "phone");
@@ -815,7 +820,7 @@ it("protects review invariants: atomic discard, repeated silence, open-draft hol
     entries: store,
     captures: { discard: async (id) => void discarded.push(id) },
     isOpen: () => false,
-    now: now + 25 * 60 * 60_000,
+    now: Date.parse(orphan.updatedAt) + 25 * 60 * 60_000,
   });
   expect(store.record(orphan.id)).toBeUndefined();
   expect(discarded).toContain("shot-orphan");

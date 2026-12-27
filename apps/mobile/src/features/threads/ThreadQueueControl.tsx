@@ -65,6 +65,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { beginQueuedRunEdit, useQueuedRunEdit } from "../../state/queued-run-edit";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { firedMessageWords } from "../fire-and-forget/firedMessage";
 import {
   REMOVE_QUEUED_MESSAGE_ACCESSIBILITY_LABEL,
   buildCancelQueuedRunCommand,
@@ -115,7 +116,7 @@ function QueuedRunSender(props: {
       : null,
   );
   const sender = fired
-    ? { icon: null, label: gt`Fire and forget` }
+    ? { icon: { ios: "paperplane", android: "bolt" } as const, label: gt`Fire and forget` }
     : attribution === "automation"
       ? {
           icon: "calendar.badge.clock" as const,
@@ -375,7 +376,9 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
           editBlocked: editBlockedReason !== null,
           isEditing: editing?.runId === run.id,
           isGuestMessage: context?.guest !== undefined,
-          text: fired?.text ?? withoutVoiceReferences(text, context, attachments),
+          text: fired
+            ? firedMessageWords(fired.text)
+            : withoutVoiceReferences(text, context, attachments),
         });
         const title =
           controls.displayText || (attachments.length > 0 ? gt`Attachments` : gt`Queued message`);

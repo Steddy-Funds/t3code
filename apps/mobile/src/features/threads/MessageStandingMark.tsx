@@ -35,7 +35,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import * as Dialog from "../../components/ui/Dialog";
 import {
   confirmMobileMessage,
   isTrustedPersonKey,
@@ -61,8 +60,11 @@ import {
 } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useThreadOutboxMessages } from "../../state/use-thread-outbox";
+import { useLinkedEnvironments } from "../../state/peerLinks";
+import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
 import { Sheet } from "../../components/ui/Sheet";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
+import { firedScreenshotsLeftOut } from "../fire-and-forget/firedMessage";
 import { useOpenThreadLink } from "./useOpenThreadLink";
 
 export interface ProofOverrideSummary {
@@ -688,29 +690,22 @@ type FiredMessage = NonNullable<ReturnType<typeof resolveUserMessagePresentation
 
 export function FiredMessageDetails({
   environmentId,
+  viaEnvironmentId = environmentId,
   fired,
+  pictureCount = 0,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly viaEnvironmentId?: EnvironmentId | undefined;
   readonly fired: FiredMessage;
+  readonly pictureCount?: number | undefined;
 }) {
   const gt = useGT();
-  const locale = useLocale();
+  const [open, setOpen] = useState(false);
   const { quote } = fired;
   const roster = useEnvironmentRoster(environmentId);
   const overrides = useEnvironmentOverrides(quote.source.environmentId);
   const liveOverride = overrides ? findOverrideForMessage(overrides.overrides, quote.source) : null;
   const { display, removedKey } = resolveQuoteProofDisplay(quote, roster, { liveOverride });
-  const showDetails = () => {
-    const time = formatIsoTime(fired.firedAt, locale) ?? fired.firedAt;
-    const title = fired.from.title || gt`Untitled thread`;
-    const details = [
-      gt`Fired ${{ time }}`,
-      gt`Passed on by ${{ title }}`,
-      display.visible ? standingAccessibilityLabel(display, gt) : null,
-      fired.note ? `${gt`Agent’s note`}\n${fired.note}` : null,
-    ];
-    Dialog.alert(gt`Fire and forget`, details.filter(Boolean).join("\n\n"));
-  };
 
   return (
     <>
@@ -719,13 +714,27 @@ export function FiredMessageDetails({
         accessibilityLabel={gt`Fire and forget`}
         hitSlop={6}
         className="min-h-7 shrink flex-row items-center gap-1 rounded-md px-1 active:opacity-60"
-        onPress={showDetails}
+        onPress={() => setOpen(true)}
       >
+        <SymbolView
+          name={{ ios: "paperplane", android: "bolt" }}
+          size={12}
+          tintColorClassName="accent-foreground-secondary"
+        />
         <Text className="shrink font-t3-medium text-xs text-foreground-secondary">
           <T>Fire and forget</T>
         </Text>
-        <SymbolView name="info.circle" size={12} tintColorClassName="accent-foreground-muted" />
       </Pressable>
+      {open ? (
+        <FiredDetailsSheet
+          environmentId={environmentId}
+          viaEnvironmentId={viaEnvironmentId}
+          fired={fired}
+          pictureCount={pictureCount}
+          display={display}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
       <ProofMark
         environmentId={environmentId}
         display={display}
@@ -735,6 +744,108 @@ export function FiredMessageDetails({
         removedKey={removedKey}
       />
     </>
+  );
+}
+
+function FiredDetailsSheet({
+  environmentId,
+  viaEnvironmentId,
+  fired,
+  pictureCount,
+  display,
+  onClose,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly viaEnvironmentId: EnvironmentId;
+  readonly fired: FiredMessage;
+  readonly pictureCount: number;
+  readonly display: MessageStandingDisplay;
+  readonly onClose: () => void;
+}) {
+  const gt = useGT();
+  const locale = useLocale();
+  const insets = useSafeAreaInsets();
+  const openThreadLink = useOpenThreadLink(viaEnvironmentId);
+  const savedLabels = useSavedEnvironmentLabels();
+  const via = fired.from.environmentId !== viaEnvironmentId ? viaEnvironmentId : null;
+  const linkedLabels = useLinkedEnvironments(via, via ? [fired.from.environmentId] : []);
+  const machine =
+    savedLabels.get(fired.from.environmentId) ??
+    linkedLabels.get(fired.from.environmentId) ??
+    (fired.from.environmentId === environmentId ? savedLabels.get(environmentId) : undefined);
+  const time = formatIsoTime(fired.firedAt, locale) ?? fired.firedAt;
+  const { quote, from } = fired;
+  const { leftOut, total } = firedScreenshotsLeftOut(fired, pictureCount);
+  const person = display.rosterKey?.person ?? quote.signer?.person;
+  const signed =
+    display.effectiveStanding === "bad_signature"
+      ? gt`Bad signature`
+      : display.isUnknownKey
+        ? gt`Unknown key`
+        : display.effectiveStanding === "person"
+          ? (person ?? gt`Signed message`)
+          : quote.signature
+            ? gt`Not checked`
+            : gt`Unsigned`;
+
+  return (
+    <Sheet title={gt`Fire and forget`} onClose={onClose}>
+      <ScrollView
+        className="flex-1"
+        contentContainerClassName="gap-3.5 px-4 pt-3"
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 16 }}
+      >
+        <View className="gap-0.5">
+          <Text className="text-xs text-foreground-muted">
+            <T>Fired</T>
+          </Text>
+          <Text className="text-sm tabular-nums text-foreground">
+            {machine ? gt`${{ time }} on ${{ machine }}` : time}
+          </Text>
+        </View>
+        <View className="gap-0.5">
+          <Text className="text-xs text-foreground-muted">
+            <T>Passed on by</T>
+          </Text>
+          <Text className="text-sm text-foreground">{from.title || gt`Untitled thread`}</Text>
+        </View>
+        <View className="gap-0.5">
+          <Text className="text-xs text-foreground-muted">
+            <T>Signed</T>
+          </Text>
+          <Text className="text-sm text-foreground">{signed}</Text>
+        </View>
+        {fired.note ? (
+          <View className="gap-1 border-t border-border pt-3">
+            <Text className="text-xs text-foreground-muted">
+              <T>Agent’s note</T>
+            </Text>
+            <Text selectable className="text-sm text-foreground">
+              {fired.note}
+            </Text>
+          </View>
+        ) : null}
+        {leftOut > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              onClose();
+              openThreadLink(
+                scopeThreadRef(from.environmentId, from.threadId),
+                from.title || null,
+                quote.source.messageId,
+              );
+            }}
+            className="flex-row items-center justify-between gap-2 rounded-xl border border-border px-3 py-2.5 active:opacity-70"
+          >
+            <Text className="min-w-0 flex-1 font-t3-medium text-sm text-accent">
+              {gt`Screenshots: ${{ leftOut }} of ${{ total }} left out`}
+            </Text>
+            <SymbolView name="arrow.up.right" size={14} tintColorClassName="accent-accent" />
+          </Pressable>
+        ) : null}
+      </ScrollView>
+    </Sheet>
   );
 }
 

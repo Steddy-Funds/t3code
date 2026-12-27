@@ -409,7 +409,9 @@ function QuestionSection({
       : minSelections > 1
         ? gt`Select at least ${{ count: minSelections }}`
         : gt`Select all that apply`;
-  const heading = omitHeader ? howMany : howMany === null ? header : `${header} · ${howMany}`;
+  const redundantHeader = header.trim() === question.question.trim();
+  const heading =
+    omitHeader || redundantHeader ? howMany : howMany === null ? header : `${header} · ${howMany}`;
   const showMeta = heading !== null || place !== null;
   const card = question.card === undefined ? undefined : mailCardOf(message.cards, question.card);
   const promptContent = (

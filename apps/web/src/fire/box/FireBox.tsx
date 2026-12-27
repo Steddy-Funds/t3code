@@ -85,11 +85,13 @@ export function FireBox(props: FireBoxProps) {
         else props.onEscape();
       }}
     >
-      <header className="flex h-12 shrink-0 items-center gap-2 px-3.5">
-        <SendIcon className="size-4 shrink-0" />
-        <h2 className="min-w-0 truncate text-sm font-medium">
-          <T>Fire and forget</T>
-        </h2>
+      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 px-3.5 py-2">
+        <div className="flex shrink-0 items-center gap-2">
+          <SendIcon className="size-4 shrink-0" />
+          <h2 className="text-sm font-medium whitespace-nowrap">
+            <T>Fire and forget</T>
+          </h2>
+        </div>
         <span className="min-w-0 flex-1" />
         {recording ? (
           <div className="flex shrink-0 items-center gap-2">
@@ -105,22 +107,8 @@ export function FireBox(props: FireBoxProps) {
               <SquareIcon className="size-3 fill-current" />
             </button>
           </div>
-        ) : entry.state === "transcribing" ? (
-          <span role="status" className="text-xs whitespace-nowrap text-muted-foreground">
-            <T>Transcribing…</T>
-          </span>
-        ) : entry.state === "untranscribed" && props.onRetryTranscription ? (
-          <span
-            role="status"
-            className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-destructive-foreground"
-          >
-            <T>Transcription failed</T>
-            <Button size="xs" variant="outline" type="button" onClick={props.onRetryTranscription}>
-              <T>Retry</T>
-            </Button>
-          </span>
         ) : null}
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-0.5 @min-[28rem]:order-3">
           {props.newAction}
           <Button
             size="icon-sm"
@@ -141,6 +129,24 @@ export function FireBox(props: FireBoxProps) {
             <XIcon />
           </Button>
         </div>
+        {!recording && entry.state === "transcribing" ? (
+          <span
+            role="status"
+            className="flex basis-full items-center justify-end text-xs whitespace-nowrap text-muted-foreground @min-[28rem]:order-2 @min-[28rem]:basis-auto"
+          >
+            <T>Transcribing…</T>
+          </span>
+        ) : !recording && entry.state === "untranscribed" && props.onRetryTranscription ? (
+          <span
+            role="status"
+            className="flex basis-full items-center justify-end gap-1.5 text-xs whitespace-nowrap text-destructive-foreground @min-[28rem]:order-2 @min-[28rem]:basis-auto"
+          >
+            <T>Transcription failed</T>
+            <Button size="xs" variant="outline" type="button" onClick={props.onRetryTranscription}>
+              <T>Retry</T>
+            </Button>
+          </span>
+        ) : null}
       </header>
       <div
         className={cn(

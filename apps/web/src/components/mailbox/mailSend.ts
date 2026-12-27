@@ -351,8 +351,10 @@ function clearUnclearSend(key: string, isSingleMail: boolean): void {
   if (isSingleMail) unclearSendsV1.write(key, null);
 }
 
-const useSendingMails = create<{ readonly mails: ReadonlySet<string> }>(() => ({
-  mails: new Set(),
+type MailChange = "answer" | "delay";
+
+const useSendingMails = create<{ readonly mails: ReadonlyMap<string, MailChange> }>(() => ({
+  mails: new Map(),
 }));
 
 export const useIsMailSending = (ref: MailRef): boolean =>
@@ -360,6 +362,9 @@ export const useIsMailSending = (ref: MailRef): boolean =>
 
 export const isMailSending = (ref: MailRef): boolean =>
   useSendingMails.getState().mails.has(mailKey(ref));
+
+export const isMailBeingAnswered = (ref: MailRef): boolean =>
+  useSendingMails.getState().mails.get(mailKey(ref)) === "answer";
 
 export const useIsAnyMailSending = (
   environmentId: EnvironmentId,
@@ -403,6 +408,7 @@ export type MailUndoResult =
   | { readonly state: "refused"; readonly why: Marked };
 
 async function oneAtATime<T>(
+  change: MailChange,
   refs: ReadonlyArray<MailRef>,
   busy: T,
   send: () => Promise<T>,
@@ -410,13 +416,15 @@ async function oneAtATime<T>(
   const keys = refs.map(mailKey);
   const { mails } = useSendingMails.getState();
   if (keys.some((key) => mails.has(key))) return busy;
-  useSendingMails.setState({ mails: new Set([...mails, ...keys]) });
+  useSendingMails.setState({
+    mails: new Map([...mails, ...keys.map((key) => [key, change] as const)]),
+  });
   try {
     return await send();
   } finally {
     const remove = new Set(keys);
     useSendingMails.setState((state) => ({
-      mails: new Set([...state.mails].filter((each) => !remove.has(each))),
+      mails: new Map([...state.mails].filter(([key]) => !remove.has(key))),
     }));
   }
 }
@@ -494,7 +502,7 @@ export function sendMailBatch({
   const isSingleMail = bundleId === undefined && entries.length === 1;
   const key =
     bundleId === undefined ? mailKey(firstRef) : bundleStorageKey(environmentId, bundleId);
-  return oneAtATime<MailSendResult>(refs, { state: "sending" }, async () => {
+  return oneAtATime<MailSendResult>("answer", refs, { state: "sending" }, async () => {
     const typed = entries.map(({ mail, lastSeen, reply }) => ({
       mailId: mail.id,
       lastSeen,
@@ -631,7 +639,7 @@ export function finishMailBatch({
     });
   }
   const refs = mails.map(({ mailId }) => ({ environmentId, mailId }));
-  return oneAtATime<MailSendResult>(refs, { state: "sending" }, async () => {
+  return oneAtATime<MailSendResult>("answer", refs, { state: "sending" }, async () => {
     for (const { mailId, lastSeen } of mails) sendsHere(doneId(mailId, lastSeen));
     const result = await runAtomCommand(
       appAtomRegistry,
@@ -684,7 +692,7 @@ export function delayMailBatch({
 }): Promise<MailDelayResult> {
   const [first, ...rest] = mailIds;
   const refs = mailIds.map((mailId) => ({ environmentId, mailId }));
-  return oneAtATime<MailDelayResult>(refs, { state: "sending" }, async () => {
+  return oneAtATime<MailDelayResult>("delay", refs, { state: "sending" }, async () => {
     const result = await runAtomCommand(
       appAtomRegistry,
       mailboxEnvironment.delay,
@@ -740,17 +748,39 @@ const TERMINAL_UNDO_ERRORS: ReadonlySet<string | null> = new Set([
 export function undoMail(held: UndoableMail): Promise<MailUndoResult> {
   const ids = heldMailIdsOf(held);
   const refs = ids.map((mailId) => ({ environmentId: held.environmentId, mailId }));
-  return oneAtATime<MailUndoResult>(refs, { state: "busy" }, async () => {
-    if (held.kind === "delay") {
-      const [first, ...rest] = ids;
+  return oneAtATime<MailUndoResult>(
+    held.kind === "delay" ? "delay" : "answer",
+    refs,
+    { state: "busy" },
+    async () => {
+      if (held.kind === "delay") {
+        const [first, ...rest] = ids;
+        if (first === undefined) return { state: "undone" };
+        const result = await runAtomCommand(
+          appAtomRegistry,
+          mailboxEnvironment.delay,
+          {
+            environmentId: held.environmentId,
+            input: { mailIds: [first, ...rest], until: held.previousUntil },
+          },
+          { reportFailure: false },
+        );
+        if (isAtomCommandOutcomeUnknown(result)) return { state: "unclear" };
+        if (result._tag === "Failure") {
+          const error = squashAtomCommandFailure(result);
+          if (TERMINAL_UNDO_ERRORS.has(tagOf(error))) letGo(held);
+          return { state: "refused", why: mailProblem(error) };
+        }
+        letGo(held);
+        return { state: "undone" };
+      }
+      const items = heldItemsOf(held);
+      const [first, ...rest] = items.map(({ mailId, messageId }) => ({ mailId, messageId }));
       if (first === undefined) return { state: "undone" };
       const result = await runAtomCommand(
         appAtomRegistry,
-        mailboxEnvironment.delay,
-        {
-          environmentId: held.environmentId,
-          input: { mailIds: [first, ...rest], until: held.previousUntil },
-        },
+        mailboxEnvironment.undo,
+        { environmentId: held.environmentId, input: { mails: [first, ...rest] } },
         { reportFailure: false },
       );
       if (isAtomCommandOutcomeUnknown(result)) return { state: "unclear" };
@@ -760,34 +790,17 @@ export function undoMail(held: UndoableMail): Promise<MailUndoResult> {
         return { state: "refused", why: mailProblem(error) };
       }
       letGo(held);
-      return { state: "undone" };
-    }
-    const items = heldItemsOf(held);
-    const [first, ...rest] = items.map(({ mailId, messageId }) => ({ mailId, messageId }));
-    if (first === undefined) return { state: "undone" };
-    const result = await runAtomCommand(
-      appAtomRegistry,
-      mailboxEnvironment.undo,
-      { environmentId: held.environmentId, input: { mails: [first, ...rest] } },
-      { reportFailure: false },
-    );
-    if (isAtomCommandOutcomeUnknown(result)) return { state: "unclear" };
-    if (result._tag === "Failure") {
-      const error = squashAtomCommandFailure(result);
-      if (TERMINAL_UNDO_ERRORS.has(tagOf(error))) letGo(held);
-      return { state: "refused", why: mailProblem(error) };
-    }
-    letGo(held);
-    for (const { mailId, messageId, reply } of items) {
-      if (messageId !== null && reply !== null) {
-        putBackUndoneMail({ environmentId: held.environmentId, mailId }, { messageId, reply });
+      for (const { mailId, messageId, reply } of items) {
+        if (messageId !== null && reply !== null) {
+          putBackUndoneMail({ environmentId: held.environmentId, mailId }, { messageId, reply });
+        }
       }
-    }
-    if (held.kind === "reply" && held.bundleId !== undefined) {
-      restoreBundleRowActions(held.environmentId, held.bundleId, items);
-    }
-    return { state: "undone" };
-  });
+      if (held.kind === "reply" && held.bundleId !== undefined) {
+        restoreBundleRowActions(held.environmentId, held.bundleId, items);
+      }
+      return { state: "undone" };
+    },
+  );
 }
 
 const tagOf = (error: unknown): string | null =>

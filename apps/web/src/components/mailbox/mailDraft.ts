@@ -50,7 +50,7 @@ const useLocalDrafts = create<{ readonly drafts: LocalDrafts }>(() => ({
 const readLocal = (ref: MailRef): LocalMailDraft | undefined =>
   useLocalDrafts.getState().drafts[mailKey(ref)];
 
-const readMail = ({ environmentId, mailId }: MailRef): MailDetail | null =>
+export const readLoadedMail = ({ environmentId, mailId }: MailRef): MailDetail | null =>
   Option.getOrNull(
     AsyncResult.value(
       appAtomRegistry.get(mailboxEnvironment.mail({ environmentId, input: { mailId } })),
@@ -87,7 +87,7 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
   timers.delete(key);
   const unsaved = readLocal(ref);
   if (!unsaved?.unsaved || saving.has(key)) return;
-  const mail = readMail(ref);
+  const mail = readLoadedMail(ref);
   if (mail !== null && !localMailDraftStands(unsaved, mail)) {
     writeLocal(ref, null);
     return;
@@ -134,7 +134,7 @@ const isMailGone = (error: unknown) =>
   error._tag === "MailNotFoundError";
 
 export function changeMailDraft(ref: MailRef, change: (reply: MailReply) => MailReply): void {
-  writeLocal(ref, editedMailDraft(readLocal(ref), readMail(ref), change));
+  writeLocal(ref, editedMailDraft(readLocal(ref), readLoadedMail(ref), change));
   saveIn(ref, SAVE_AFTER_MS);
 }
 
@@ -145,8 +145,10 @@ export function resumeMailDraft(ref: MailRef): void {
   else changeMailDraft(ref, (reply) => reply);
 }
 
-export const readMailDraft = (ref: MailRef, mail: MailDetail | null = readMail(ref)): MailReply =>
-  mailDraftReply(readLocal(ref), mail);
+export const readMailDraft = (
+  ref: MailRef,
+  mail: MailDetail | null = readLoadedMail(ref),
+): MailReply => mailDraftReply(readLocal(ref), mail);
 
 export function clearSentMailDraft(ref: MailRef, mail: MailDetail): void {
   clearTimeout(timers.get(mailKey(ref)));
@@ -157,7 +159,7 @@ export function putBackUndoneMail(
   ref: MailRef,
   undone: { readonly messageId: MailMessageId; readonly reply: MailReply },
 ): void {
-  const mail = readMail(ref);
+  const mail = readLoadedMail(ref);
   const local = readLocal(ref);
   if (mail === null && (local === undefined || isMailReplyEmpty(local.reply))) return;
   writeLocal(ref, undoneMailDraft(local, mail, undone));

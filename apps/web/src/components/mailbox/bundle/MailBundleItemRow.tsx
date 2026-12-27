@@ -12,7 +12,6 @@ import {
 } from "@t3tools/client-runtime/state/mailQuestions";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import {
-  MAIL_COMMENT_MAX_CHARS,
   MAIL_REPLY_MAX_CHARS,
   type MailAnswer,
   mailCardOf,
@@ -57,6 +56,8 @@ import {
   useOptionalMailCards,
 } from "../cards/MailCardsContext";
 import { DeliveryWaitLine, mailDeliveryWaits, MailUserMessage } from "../MailConversation";
+import { MailAnswerField } from "../MailAnswerField";
+import { type AskedInMail, useSetSpokenWordsAside } from "../mailDictation";
 import { MailIcon } from "../MailIcon";
 import { MailPinsProvider, useMailPins } from "../MailPins";
 import { mailQuestionAnchor } from "../MailQuestionCount";
@@ -91,6 +92,7 @@ export function MailBundleItemRow({
   readonly isBlockerRow: boolean;
 }) {
   const gt = useGT();
+  const setSpokenWordsAside = useSetSpokenWordsAside();
   const m = useMessages();
   const now = useNowMinuteMs();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -128,6 +130,13 @@ export function MailBundleItemRow({
         message.by === "agent" &&
         message.questions?.some((question) => question.id === questionId) === true,
     );
+
+  const askedOf = (question: OpenMailQuestion): AskedInMail => ({
+    mailRef: { environmentId: control.environmentId, mailId },
+    mailTitle: row.summary.title,
+    seq: messageForQuestion(question.id)?.seq ?? 0,
+    question,
+  });
 
   const inlineMessage = inlineQuestion === null ? undefined : messageForQuestion(inlineQuestion.id);
   const inlineCard =
@@ -350,7 +359,12 @@ export function MailBundleItemRow({
                 variant={selected ? "primary-outline" : "outline"}
                 disabled={disabled}
                 aria-pressed={selected}
-                onClick={() => control.toggleRowCombined(mailId, answers)}
+                onClick={() => {
+                  for (const question of row.openQuestions) {
+                    if (question.id in answers) setSpokenWordsAside(askedOf(question));
+                  }
+                  control.toggleRowCombined(mailId, answers);
+                }}
               >
                 {choice.label}
               </Button>
@@ -364,9 +378,8 @@ export function MailBundleItemRow({
           {complexAgentQuestions.map((question, index) => (
             <BundleComplexQuestion
               key={question.id}
-              environmentId={control.environmentId}
+              asked={askedOf(question)}
               message={messageForQuestion(question.id)}
-              question={question}
               place={
                 complexAgentQuestions.length > 1
                   ? `${index + 1}/${complexAgentQuestions.length}`
@@ -397,9 +410,8 @@ export function MailBundleItemRow({
           {policyQuestions.map((question, index) => (
             <BundleComplexQuestion
               key={question.id}
-              environmentId={control.environmentId}
+              asked={askedOf(question)}
               message={messageForQuestion(question.id)}
-              question={question}
               place={policyQuestions.length > 1 ? `${index + 1}/${policyQuestions.length}` : null}
               omitHeader={isPolicyAgentHeading(question.header, policyAgentLabel)}
               answer={row.draft.answers[question.id]}
@@ -733,18 +745,16 @@ function BundleRowNoteField({
 }
 
 function BundleComplexQuestion({
-  environmentId,
+  asked,
   message,
-  question,
   place,
   omitHeader = false,
   answer,
   disabled,
   setAnswer,
 }: {
-  readonly environmentId: MailBundleControl["environmentId"];
+  readonly asked: AskedInMail;
   readonly message: AgentMailMessage | undefined;
-  readonly question: OpenMailQuestion;
   readonly place: string | null;
   readonly omitHeader?: boolean;
   readonly answer: MailAnswer | undefined;
@@ -752,6 +762,8 @@ function BundleComplexQuestion({
   readonly setAnswer: (answer: MailAnswer | null) => void;
 }) {
   const gt = useGT();
+  const setSpokenWordsAside = useSetSpokenWordsAside();
+  const { question, mailRef } = asked;
   const { header, multiSelect, minSelections = 1 } = question;
   const howMany =
     multiSelect !== true
@@ -833,7 +845,10 @@ function BundleComplexQuestion({
                 type="button"
                 aria-pressed={isChosen}
                 disabled={disabled}
-                onClick={() => setAnswer(toggled())}
+                onClick={() => {
+                  setSpokenWordsAside(asked);
+                  setAnswer(toggled());
+                }}
                 className={cn(
                   "flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-start outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25 enabled:cursor-pointer enabled:hover:bg-muted/30 disabled:opacity-50",
                   isChosen ? "text-foreground" : "text-foreground/70",
@@ -864,7 +879,7 @@ function BundleComplexQuestion({
                 <ChatMarkdown
                   text={preview}
                   cwd={undefined}
-                  environmentId={environmentId}
+                  environmentId={mailRef.environmentId}
                   lineBreaks
                   className="ps-8.5 pe-2 pb-1.5 text-xs text-foreground/70"
                 />
@@ -879,17 +894,7 @@ function BundleComplexQuestion({
         </p>
       ) : null}
       {question.allowCustomAnswer === true ? (
-        <div className="mt-2">
-          <Textarea
-            rows={1}
-            maxLength={MAIL_COMMENT_MAX_CHARS}
-            disabled={disabled}
-            aria-label={gt`Your answer to "${{ question: question.question }}"`}
-            placeholder={choices.length > 0 ? gt`Or type an answer…` : gt`Type an answer…`}
-            value={answer !== undefined && "typed" in answer ? answer.typed : ""}
-            onChange={({ target: { value } }) => setAnswer(value === "" ? null : { typed: value })}
-          />
-        </div>
+        <MailAnswerField asked={asked} answer={answer} disabled={disabled} setAnswer={setAnswer} />
       ) : null}
     </section>
   );

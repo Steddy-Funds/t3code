@@ -1,4 +1,7 @@
-import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
+import {
+  voiceInputBlocksSubmission,
+  type VoiceInputState,
+} from "@t3tools/client-runtime/voice-input";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import { useEffect, useRef, type RefObject } from "react";
 
@@ -24,6 +27,7 @@ function shouldFinishDictationOnRelease(mode: "auto" | "hold" | "toggle", elapse
 type SpeechActions = {
   available: boolean;
   state: VoiceInputState;
+  isWaitingToStart?: boolean;
   start(): Promise<void>;
   stop(): Promise<void>;
   bindRecording(): { stop(): Promise<void>; cancel(): void };
@@ -40,6 +44,7 @@ type ShortcutInput = {
   keybindings: ResolvedKeybindingsConfig;
   speech: SpeechActions;
   disabled: boolean;
+  group?: string | null | undefined;
   terminalOpen: boolean;
   modelPickerOpen: boolean;
   menuOpen?: boolean;
@@ -57,16 +62,24 @@ type ShortcutInput = {
 type ShortcutTargets = Map<symbol, () => ShortcutInput>;
 const targetsByWindow = new WeakMap<Window, ShortcutTargets>();
 
-function ownsShortcut(targets: ShortcutTargets, id: symbol, view: Window) {
+function ownsShortcut(targets: ShortcutTargets, id: symbol, view: Window, isEscape: boolean) {
   const entries = [...targets];
-  const busy = entries.find(([, read]) => {
-    const phase = read().speech.state.phase;
-    return phase !== "idle" && phase !== "error";
-  });
-  if (busy) return busy[0] === id;
+  const isBusy = (read: () => ShortcutInput) => voiceInputBlocksSubmission(read().speech.state);
+  const waiting = isEscape ? entries.find(([, read]) => read().speech.isWaitingToStart) : undefined;
+  if (waiting) return waiting[0] === id;
+  const busy = entries.find(([, read]) => isBusy(read));
   const focused =
     entries.find(([, read]) => read().ownsFocus?.()) ??
     entries.find(([, read]) => read().targetRef?.current?.contains(view.document.activeElement));
+  if (busy) {
+    const group = busy[1]().group;
+    const takesOver =
+      focused !== undefined &&
+      group != null &&
+      focused[1]().group === group &&
+      (!isEscape || isBusy(focused[1]));
+    return (takesOver ? focused : busy)[0] === id;
+  }
   if (focused) return focused[0] === id;
   return entries.find(([, read]) => !read().targetRef && !read().ownsFocus)?.[0] === id;
 }
@@ -198,7 +211,7 @@ export function useDictationShortcut(input: ShortcutInput) {
     targets.set(id.current, () => current.current);
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!ownsShortcut(targets, id.current, view)) return;
+      if (!ownsShortcut(targets, id.current, view, event.key === "Escape")) return;
       if (event.isComposing || event.keyCode === 229) return;
       const { speech } = current.current;
       if (

@@ -30,7 +30,6 @@ export function VoiceInputErrorPill(props: {
   errorAction: "retry" | "settings" | null;
   errorCode?: VoiceInputErrorCode | undefined;
   disabled?: boolean;
-  cancelShortcutLabel?: string | null;
   size?: "default" | "compact" | undefined;
   onRetry(): void;
   onDismiss(): void;
@@ -66,11 +65,7 @@ export function VoiceInputErrorPill(props: {
             <XIcon />
           </Button>
         }
-        label={
-          props.cancelShortcutLabel
-            ? gt`Dismiss (${{ shortcut: props.cancelShortcutLabel }})`
-            : gt`Dismiss`
-        }
+        label={gt`Dismiss`}
       />
       <SharedTooltipTrigger
         render={

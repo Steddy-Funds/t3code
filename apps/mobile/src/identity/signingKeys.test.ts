@@ -212,12 +212,35 @@ describe("mobile signing keys", () => {
       }),
   );
 
+  it.each([
+    [-25308, "locked"],
+    [-128, "cancelled"],
+  ] as const)("keeps a %s keychain failure distinct during rotation", async (code, expected) => {
+    const { keys, disk, secrets } = device();
+    const key = await keys.createKey(identity);
+    disk.secretError = new Error("Secure storage read failed", { cause: { code } });
+    await expect(
+      keys.startKeyRotation({
+        fingerprint: key.fingerprint,
+        targetEnvironmentIds: [home],
+      }),
+    ).rejects.toMatchObject({ code: expected });
+    expect(secrets.size).toBe(1);
+    expect((await keys.getKeysState()).keys).toEqual([key]);
+  });
+
   it.effect(
     "publishes only verified public metadata and observes key changes without reading private keys",
     () =>
       Effect.gen(function* () {
         const { keys, disk, calls, writes, secrets, secretId, restart } = device();
-        const registry = AtomRegistry.make();
+        const tasks = new Set<() => void>();
+        const registry = AtomRegistry.make({
+          scheduleTask(task) {
+            tasks.add(task);
+            return () => tasks.delete(task);
+          },
+        });
         const unmount = registry.mount(keys.stateAtom);
         const read = () =>
           AtomRegistry.getResult(registry, keys.stateAtom, { suspendOnWaiting: true });
@@ -232,6 +255,19 @@ describe("mobile signing keys", () => {
           );
           const state = yield* read();
           expect(state.keys).toEqual([key]);
+          unmount();
+          for (const task of tasks) {
+            tasks.delete(task);
+            task();
+          }
+          registry.mount(keys.stateAtom);
+          registry.refresh(keys.stateAtom);
+          expect(registry.get(keys.stateAtom)).toMatchObject({
+            _tag: "Success",
+            waiting: true,
+            value: state,
+          });
+          expect(yield* read()).toEqual(state);
           expect(state.defaultFingerprint).toBe(key.fingerprint);
           expect(state.biometricAvailable).toBe(true);
           expect((yield* Effect.promise(() => restart().getKeysState())).keys).toEqual([key]);
@@ -258,7 +294,6 @@ describe("mobile signing keys", () => {
           );
           expect(secrets.size).toBe(0);
         } finally {
-          unmount();
           registry.dispose();
         }
       }),
@@ -305,7 +340,8 @@ describe("mobile signing keys", () => {
           }),
         ).toEqual(first);
         expect(activeMobileSigningKey(state, { environmentId: home, projectId })).toEqual(third);
-        expect(activeMobileSigningKey(state, { environmentId: remote, projectId })).toEqual(first);
+        expect(state.projectKeyOverrides[projectId]).toBeUndefined();
+        expect(activeMobileSigningKey(state, { environmentId: remote, projectId })).toEqual(second);
         expect(activeMobileSigningKey(state)).toEqual(second);
         expect(activeMobileSigningKey({ ...state, defaultFingerprint: null })).toEqual(first);
         const selected = yield* signer.resolveKey({ environmentId: home, projectId });
@@ -327,14 +363,17 @@ describe("mobile signing keys", () => {
         );
         expect(verified.verdict).toEqual({ is: "valid" });
         yield* Effect.promise(() =>
+          keys.setProjectKeyOverride({ projectId, fingerprint: first.fingerprint }),
+        );
+        expect(yield* signer.resolveKey({ environmentId: remote, projectId })).toMatchObject({
+          fingerprint: first.fingerprint,
+        });
+        yield* Effect.promise(() =>
           keys.setProjectKeyOverride({ environmentId: home, projectId, fingerprint: null }),
         );
-        expect(
-          activeMobileSigningKey(yield* Effect.promise(() => keys.getKeysState()), {
-            environmentId: home,
-            projectId,
-          }),
-        ).toEqual(first);
+        const cleared = yield* Effect.promise(() => restart().getKeysState());
+        expect(cleared.projectKeyOverrides).toEqual({});
+        expect(activeMobileSigningKey(cleared, { environmentId: home, projectId })).toEqual(second);
         yield* Effect.promise(() => keys.deleteLocalKey(first.fingerprint));
         yield* Effect.promise(() => keys.deleteLocalKey(second.fingerprint));
         expect(yield* Effect.promise(() => keys.getKeysState())).toMatchObject({

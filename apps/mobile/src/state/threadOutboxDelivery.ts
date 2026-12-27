@@ -47,6 +47,10 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { type M, getMessages, msg, select } from "gt-react-native";
 
 import { AppState } from "react-native";
+import {
+  MOBILE_SIGNING_CANCELLED_MESSAGE,
+  MOBILE_SIGNING_LOCKED_MESSAGE,
+} from "../identity/signingKeys";
 import { createDebugLogger } from "../lib/debugLog";
 import {
   type DraftComposerAttachment,
@@ -759,9 +763,6 @@ const deliveryCommand = <W, A, E>(
       return result;
     }),
   );
-
-const MOBILE_SIGNING_LOCKED_MESSAGE = "Unlock the device to sign this message.";
-const MOBILE_SIGNING_CANCELLED_MESSAGE = "Signing was canceled.";
 
 function sameQueuedSubmission(previous: QueuedThreadMessage, current: QueuedThreadMessage) {
   if (previous === current) return true;

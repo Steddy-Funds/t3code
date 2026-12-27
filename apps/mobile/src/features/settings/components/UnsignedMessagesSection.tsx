@@ -20,8 +20,10 @@ import { SettingsSection } from "./SettingsSection";
 
 export function UnsignedMessagesSection({
   environmentId,
+  hostLabel,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly hostLabel?: string | undefined;
 }) {
   const gt = useGT();
   const offers = useOffersSignedMessages(environmentId);
@@ -29,7 +31,14 @@ export function UnsignedMessagesSection({
   if (!offers || !canRead) return null;
 
   return (
-    <SettingsSection title={gt`Unsigned messages`}>
+    <SettingsSection
+      title={
+        hostLabel === undefined
+          ? gt`Unsigned messages`
+          : // oxlint-disable-next-line t3code/no-em-dash-copy -- Preserve the specified host separator in the Identity heading.
+            gt`Unsigned messages — ${{ host: hostLabel }}`
+      }
+    >
       <UnsignedPage key={environmentId} environmentId={environmentId} />
     </SettingsSection>
   );

@@ -81,12 +81,13 @@ export const mobileSigningKeysStateAtom = mobileSigningKeys.stateAtom;
 
 export function useMobileSigningKeysLoadState() {
   const result = useAtomValue(mobileSigningKeysStateAtom);
-  if (result.waiting || AsyncResult.isInitial(result)) {
+  if (AsyncResult.isSuccess(result)) {
+    return { status: "ready", state: result.value } as const;
+  }
+  if (AsyncResult.isInitial(result) || result.waiting) {
     return { status: "loading", state: null } as const;
   }
-  return AsyncResult.isSuccess(result)
-    ? ({ status: "ready", state: result.value } as const)
-    : ({ status: "error", state: null } as const);
+  return { status: "error", state: null } as const;
 }
 
 export function useMobileSigningKeysState(): MobileSigningKeysState | null {

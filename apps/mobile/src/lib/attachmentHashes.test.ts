@@ -43,7 +43,7 @@ function readable(bytes: Uint8Array) {
   };
 }
 
-const { hashMobileAttachmentBytes, mobileAttachmentHashes } = createMobileAttachmentHasher({
+const hasher = createMobileAttachmentHasher({
   ...native,
   async files() {
     return {
@@ -68,6 +68,8 @@ const { hashMobileAttachmentBytes, mobileAttachmentHashes } = createMobileAttach
     };
   },
 });
+
+const { hashMobileAttachmentBytes, mobileAttachmentHashes, localSetupAttachments } = hasher;
 
 const environmentId = EnvironmentId.make("phone-host");
 const digest = (bytes: string | Uint8Array) =>
@@ -257,6 +259,8 @@ describe("mobile attachment signing", () => {
       uploadEnvironmentId: environmentId,
     };
     const input = { environmentId, draftAttachments: [draft], attachments: [attachment] };
+    await expect(mobileAttachmentHashes({ ...input, requireLocalBytes: true })()).rejects.toThrow();
+    expect(native.refreshAssetUrl).not.toHaveBeenCalled();
     native.fetch.mockResolvedValueOnce(new Response("abc"));
     expect(await mobileAttachmentHashes(input)()).toEqual({ remote: digest("abc") });
     expect(native.fetch).toHaveBeenCalledWith("https://host.test/asset");
@@ -269,6 +273,26 @@ describe("mobile attachment signing", () => {
       ).rejects.toThrow();
     }
     expect(native.fetch).toHaveBeenCalledOnce();
+  });
+
+  it("rehashes setup uploads on the original host before working locally", async () => {
+    const { uploadedAttachments, attachmentHashes } = localSetupAttachments(environmentId, {
+      attachments: [retained],
+      signature: {
+        verdict: { is: "valid" },
+        statement: { files: [{ name: retained.name, sha256: digest("old") }] },
+      },
+    });
+    expect(uploadedAttachments).toEqual([retained]);
+    expect(native.refreshAssetUrl).not.toHaveBeenCalled();
+    native.fetch.mockResolvedValueOnce(new Response("old"));
+    expect(await attachmentHashes?.()).toEqual({ retained: digest("old") });
+    expect(native.refreshAssetUrl).toHaveBeenCalledWith(environmentId, {
+      _tag: "attachment",
+      attachmentId: retained.id,
+    });
+    native.fetch.mockResolvedValueOnce(new Response("new"));
+    await expect(attachmentHashes?.()).rejects.toThrow("The retained attachment has changed.");
   });
 
   it("refuses missing, truncated, changed or unauthorised retained bytes", async () => {

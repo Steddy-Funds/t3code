@@ -1,17 +1,13 @@
 import * as Dialog from "../components/ui/Dialog";
 import { useMessages, msg } from "gt-react-native";
 
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex } from "@noble/hashes/utils.js";
-import * as Base64 from "effect/encoding/Base64";
-import * as Result from "effect/Result";
 import type { ApprovalSigningMetadata } from "@t3tools/client-runtime/operations";
 import {
   atomCommandFailureMessage,
   isAtomCommandInterrupted,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { resolveOwnedComposerAttachmentFileUri } from "../lib/composerAttachmentFiles";
+import { mobileAttachmentHashes } from "../lib/attachmentHashes";
 import { retainComposerAttachmentFileForPreview } from "../lib/composerAttachmentPreviewRetention";
 import {
   isFileBackedComposerAttachment,
@@ -244,41 +240,6 @@ export function approvalSigningMetadata(approval: ThreadPendingApproval): Approv
     pushHooks: approval.pushHooks,
     options: approval.options,
   };
-}
-
-async function questionAttachmentHashes(attachments: readonly DraftComposerAttachment[]) {
-  const hashes = new Map<string, string>();
-  for (const attachment of attachments) {
-    const id = attachment.uploadedAttachmentId;
-    if (!id) throw new Error("Missing uploaded attachment ID");
-    const hash = sha256.create();
-    let size = 0;
-    if (attachment.fileUri !== undefined) {
-      const { File, FileMode, Paths } = await import("expo-file-system");
-      const uri = resolveOwnedComposerAttachmentFileUri(attachment.fileUri, Paths.document.uri);
-      if (!uri) throw new Error("Missing owned attachment");
-      const reader = new File(uri).open(FileMode.ReadOnly);
-      try {
-        while (size <= attachment.sizeBytes) {
-          const bytes = await reader.readBytes(256 * 1024);
-          if (!bytes.length) break;
-          hash.update(bytes);
-          size += bytes.length;
-        }
-      } finally {
-        reader.close();
-      }
-    } else {
-      const data = attachment.type === "image" ? attachment.dataUrl : undefined;
-      if (!data || !/^data:[^,]*;base64,/i.test(data)) throw new Error("Missing attachment bytes");
-      const bytes = Result.getOrThrow(Base64.decode(data.slice(data.indexOf(",") + 1)));
-      hash.update(bytes);
-      size = bytes.length;
-    }
-    if (size !== attachment.sizeBytes) throw new Error("Attachment size changed");
-    hashes.set(id, bytesToHex(hash.digest()));
-  }
-  return Object.fromEntries(hashes);
 }
 
 export function useSelectedThreadRequests(selectedThreadShell: EnvironmentThreadShell | null) {
@@ -550,7 +511,12 @@ export function useSelectedThreadRequests(selectedThreadShell: EnvironmentThread
         ...(attachmentsByQuestionId.size > 0
           ? {
               attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId),
-              attachmentHashes: () => questionAttachmentHashes(draftAttachments),
+              attachmentHashes: mobileAttachmentHashes({
+                environmentId: selectedThreadShell.environmentId,
+                draftAttachments,
+                attachments: [...attachmentsByQuestionId.values()].flat(),
+                requireLocalBytes: true,
+              }),
             }
           : {}),
       },

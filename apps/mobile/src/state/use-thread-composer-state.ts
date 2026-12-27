@@ -643,7 +643,7 @@ export function useThreadComposerState(input: {
       { text, context: draft.context },
       messages,
     );
-    const previousDate = (edit as { previousSignedDate?: string }).previousSignedDate;
+    const previousDate = edit.previousSignedDate;
     const original = messages?.find((message) => message.id === edit.messageId);
     const retainedAttachments = retainedSigningAttachments(keptAttachments, original);
     const finishSave = startQueuedRunEditSave(threadKey);

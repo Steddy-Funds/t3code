@@ -154,14 +154,14 @@ export class MobileSigningKeyError extends Schema.TaggedError<MobileSigningKeyEr
 
 const isMobileSigningKeyError = Schema.is(MobileSigningKeyError);
 
-function nativeSigningMessage(value: unknown) {
-  if (value === -25308 || value === "-25308") return errors.locked;
-  if (value === -128 || value === "-128") return errors.cancelled;
+function nativeSigningCode(value: unknown): "locked" | "cancelled" | undefined {
+  if (value === -25308 || value === "-25308") return "locked";
+  if (value === -128 || value === "-128") return "cancelled";
   if (typeof value !== "string") return undefined;
   if (
     /\b(?:errSecUserCanceled|user cancel(?:l)?ed the (?:operation|authentication))\b/i.test(value)
   ) {
-    return errors.cancelled;
+    return "cancelled";
   }
   if (
     /\b(?:errSecInteractionNotAllowed|user interaction is not allowed|UserNotAuthenticatedException|(?:device|keystore) is locked)\b/i.test(
@@ -169,30 +169,30 @@ function nativeSigningMessage(value: unknown) {
     ) ||
     /cannot display biometric prompt when the app is not in the foreground/i.test(value)
   ) {
-    return errors.locked;
+    return "locked";
   }
   return undefined;
 }
 
-function signingFailureMessage(error: unknown): string {
+function signingFailureCode(error: unknown): keyof typeof errors {
   const seen = new Set<object>();
-  let nativeMessage: string | undefined;
+  let nativeCode: ReturnType<typeof nativeSigningCode>;
   while (typeof error === "object" && error !== null && !seen.has(error)) {
-    if (isMobileSigningKeyError(error)) return errors[error.code];
+    if (isMobileSigningKeyError(error)) return error.code;
     seen.add(error);
-    nativeMessage ??=
-      nativeSigningMessage("code" in error ? error.code : undefined) ??
-      nativeSigningMessage("name" in error ? error.name : undefined) ??
-      nativeSigningMessage("message" in error ? error.message : undefined);
+    nativeCode ??=
+      nativeSigningCode("code" in error ? error.code : undefined) ??
+      nativeSigningCode("name" in error ? error.name : undefined) ??
+      nativeSigningCode("message" in error ? error.message : undefined);
     error = "cause" in error ? error.cause : undefined;
   }
-  return nativeMessage ?? nativeSigningMessage(error) ?? errors.signing;
+  return nativeCode ?? nativeSigningCode(error) ?? "signing";
 }
 
 export function mobileSigningFailure(error: unknown) {
   return {
     is: "failed" as const,
-    message: signingFailureMessage(error),
+    message: errors[signingFailureCode(error)],
   };
 }
 
@@ -302,7 +302,9 @@ function readSecret(storage: MobileSigningKeyStorage, key: KeyRef) {
 }
 
 async function signingSecret(storage: MobileSigningKeyStorage, key: MobileSigningKeyInfo) {
-  const privateKey = await readSecret(storage, key);
+  const privateKey = await readSecret(storage, key).catch((error: unknown) => {
+    throw new MobileSigningKeyError({ code: signingFailureCode(error) });
+  });
   if (!privateKey) throw new MobileSigningKeyError({ code: "signing" });
   return { privateKey, fingerprint: key.fingerprint, github: key.github };
 }
@@ -602,6 +604,7 @@ export function makeMobileSigningKeys(
               [key]: findKey(visibleKeys(index), input.fingerprint).fingerprint,
             };
       if (input.fingerprint === null) delete overrides[key];
+      if (input.environmentId !== undefined) delete overrides[input.projectId];
       return writeIndex(storage, { ...index, projectKeyOverrides: overrides });
     });
   }
@@ -872,7 +875,7 @@ export function makeMobileSigningKeys(
       try: getKeysState,
       catch: () => new MobileSigningKeyError({ code: "storage" }),
     });
-  }).pipe(Atom.withLabel("mobile:signed-messages:keys"));
+  }).pipe(Atom.keepAlive, Atom.withLabel("mobile:signed-messages:keys"));
 
   return {
     getKeysState,

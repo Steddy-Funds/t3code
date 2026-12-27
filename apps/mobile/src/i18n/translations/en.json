@@ -12300,7 +12300,6 @@
   "94085cbbb38a0351": "Make pane wider",
   "d80ba0b64baf79e6": "Make pane narrower",
   "8451b629b604f32b": [["width"], " points wide"],
-  "7b0aa21dde485b57": "Open",
   "bd9f449016e9688c": ["Withdrawn by ", ["agent"]],
   "5cd690ed3dbf0105": "Answered on your phone",
   "1cf3a866e3da00f6": "Answered in the desktop app",
@@ -14157,6 +14156,8 @@
   "3436a02646a56762": "This mail isn't in the mailbox any more",
   "260967cda133a309": "Being summarized. Until then, this is the agent's own message.",
   "31e588b657f61760": "Showing original message",
+  "0db22157fa1b6642": ["Couldn't sign: ", ["detail"]],
+  "ba572b5696b7e408": "Send unsigned",
   "033710539906c37b": "Couldn't undo",
   "2d975d1454c5c380": "Sent",
   "a698bedbffaa97c1": ["Sent \"", ["label"], "\""],
@@ -14405,6 +14406,7 @@
   "5ce9fa24a90f4e04": "That didn't work. Try again.",
   "a342226d493ca101": "This server doesn't take files.",
   "d1a544b5c08bbcdd": "This file is empty.",
+  "3051da625c571e9f": "The file changed before it could be signed.",
   "9f08d187cf69c56d": [["agent"], " wrote first"],
   "b82ebee3ef6fbd2b": "Nothing was sent. Read the new message, then send again.",
   "7e853af046707486": "Lost the connection while sending",
@@ -18137,7 +18139,10 @@
     [
       "count",
       "plural",
-      { "one": ["Preparing ", ["count"], " file"], "other": ["Preparing ", ["count"], " files"] }
+      {
+        "one": ["Preparing ", ["count"], " file"],
+        "other": ["Preparing ", ["count"], " files"]
+      }
     ]
   ],
   "09db2d15c204678b": "Another recording is already in progress."

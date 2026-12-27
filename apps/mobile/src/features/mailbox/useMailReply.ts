@@ -26,8 +26,9 @@ import {
   mailOpenAsks,
   type MailReply,
 } from "@t3tools/contracts";
+import * as Equal from "effect/Equal";
 import { useGT, useMessages } from "gt-react-native";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "../../lib/useStableCallback";
 import {
@@ -111,6 +112,14 @@ export function useMailReply(
 ) {
   const gt = useGT();
   const m = useMessages();
+  const mountedRef = useRef(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks unmount so an in-flight signing failure still alerts the user globally
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const draft = useMailDraft(ref, mail);
   const draftRestored = useIsMailDraftRestored(ref);
   const resume = useStableCallback(() => resumeMailDraft(ref));
@@ -198,25 +207,78 @@ export function useMailReply(
     }
   };
 
-  const send = useStableCallback(async (text: string, atSeen: number, chip?: MailChip) => {
-    const latest = openMailReply(readMailDraft(ref, mail), answerableQuestions);
-    const typed = chip ? replyWithChip({ ...latest, text }, chip) : { ...latest, text };
-    if (
-      !canReply ||
-      awayReason !== null ||
-      isMailSending(ref) ||
-      isMailUploading(ref) ||
-      isMailReplyEmpty(typed)
-    ) {
-      return;
-    }
-    const newest = newestAgentSeq(mail.messages);
-    if (atSeen < newest) return tellMovedOn(newest);
-    setNotice(null);
-    settle(await sendMailReply(ref, mail, atSeen, typed), isPolicyOnlyReply(messages, typed));
-  });
+  const [failed, setFailed] = useState<{
+    readonly message: string;
+    readonly seen: number;
+    readonly chip: MailChip | undefined;
+    readonly draft: MailReply;
+  } | null>(null);
+  if (failed && (uploading || failed.seen !== seen || !Equal.equals(failed.draft, reply))) {
+    setFailed(null);
+  }
+
+  const send = useStableCallback(
+    async (
+      text: string,
+      atSeen: number,
+      chip?: MailChip,
+      retry?: { readonly draft: MailReply; readonly unsigned: boolean },
+    ) => {
+      const latest = openMailReply(readMailDraft(ref, mail), answerableQuestions);
+      if (retry && !Equal.equals(latest, retry.draft)) {
+        setFailed(null);
+        return;
+      }
+      const merged = { ...latest, text };
+      const typed = chip ? replyWithChip(merged, chip) : merged;
+      if (
+        !canReply ||
+        awayReason !== null ||
+        isMailSending(ref) ||
+        isMailUploading(ref) ||
+        isMailReplyEmpty(typed)
+      ) {
+        return;
+      }
+      const newest = newestAgentSeq(mail.messages);
+      if (atSeen < newest) return tellMovedOn(newest);
+      setNotice(null);
+      setFailed(null);
+      const result = await sendMailReply(
+        ref,
+        mail,
+        atSeen,
+        typed,
+        retry?.unsigned ?? false,
+        retry !== undefined && !retry.unsigned,
+      );
+      if (result.state === "signing_failed") {
+        const message = typeof result.message === "string" ? result.message : m(result.message);
+        if (!mountedRef.current) {
+          pushBundleNotice({
+            tone: "danger",
+            title: gt`"${{ mail: mail.title }}": not sent`,
+            description: message,
+          });
+          return;
+        }
+        setFailed({ message, seen: atSeen, chip, draft: merged });
+        return;
+      }
+      settle(result, isPolicyOnlyReply(messages, typed));
+    },
+  );
 
   return {
+    signing: {
+      error: failed?.message,
+      retry: (unsigned: boolean) => {
+        if (failed) {
+          void send(reply.text, failed.seen, failed.chip, { draft: failed.draft, unsigned });
+        }
+      },
+      dismiss: () => setFailed(null),
+    },
     mailRef: ref,
     mail,
     agent,

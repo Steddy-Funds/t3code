@@ -1,3 +1,4 @@
+import { type Marked, translatableError } from "@t3tools/client-runtime/errors";
 import {
   type CommentedMailPicture,
   commentedMailPictures,
@@ -10,6 +11,15 @@ import {
   type MailMessageView,
   type MailReply,
 } from "@t3tools/contracts";
+
+export const mailFileIntegrityError = (text: Marked) =>
+  Object.assign(translatableError(text), { _tag: "MailFileIntegrityError" as const });
+
+export const isMailFileIntegrityError = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  "_tag" in error &&
+  error._tag === "MailFileIntegrityError";
 
 const COPIES_AT_ONCE = 3;
 const IMAGE_NAME_MAX_CHARS = 255;
@@ -79,7 +89,10 @@ export async function attachMobileMarkedCopies(
       const file = name === drawn.name ? drawn : { ...drawn, name };
       await upload(file).then(
         (uploaded) => copies.set(picture, uploaded),
-        () => reserved.delete(size),
+        (error) => {
+          reserved.delete(size);
+          if (isMailFileIntegrityError(error)) throw error;
+        },
       );
     } finally {
       drawn.cleanup?.();
@@ -90,7 +103,9 @@ export async function attachMobileMarkedCopies(
   const work = async () => {
     for (const picture of queue) {
       if (signal.aborted) return;
-      await attach(picture).catch(() => undefined);
+      await attach(picture).catch((error) => {
+        if (isMailFileIntegrityError(error)) throw error;
+      });
     }
   };
   await Promise.race([Promise.all(Array.from({ length: COPIES_AT_ONCE }, work)), aborted(signal)]);

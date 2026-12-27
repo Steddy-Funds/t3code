@@ -22,7 +22,8 @@ import type {
 import { markdownProseDirection } from "@t3tools/shared/textDirection";
 import { useNavigation } from "@react-navigation/native";
 import { Image } from "expo-image";
-import { useGT } from "gt-react-native";
+import { signedOnlyRejectionMessage } from "@t3tools/client-runtime/signed-message-ui";
+import { useGT, useMessages } from "gt-react-native";
 import { useState, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
 
@@ -377,6 +378,7 @@ export function DeliveryWaitLine(props: {
   readonly align?: "start" | "end";
 }) {
   const gt = useGT();
+  const m = useMessages();
   const navigation = useNavigation();
   const openThreadLink = useOpenThreadLink(props.environmentId);
   const { wait, forPolicyAgent = false, align = "end" } = props;
@@ -420,7 +422,9 @@ export function DeliveryWaitLine(props: {
           align === "start" ? "text-left text-foreground-muted" : "text-right text-foreground-muted"
         }
       >
-        {message}
+        {wait.signedOnly && wait.signedOnly.reason !== "unsigned"
+          ? `${message} · ${m(signedOnlyRejectionMessage(wait.signedOnly, { isMobile: true }))}`
+          : message}
       </Text>
       {isInThisApp ? (
         <>

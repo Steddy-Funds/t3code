@@ -1002,6 +1002,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     handsWorkOn,
     nextTurn,
     endTurn,
+    endTurnWith,
     checkpointed,
     endTurnAtItsLimit,
     limitRecovery,
@@ -2573,6 +2574,7 @@ describe("an answer the agent gave only in its thread", () => {
         yield* world.endTurn("I answered your mail.");
         yield* settled();
         assert.deepStrictEqual(yield* answers(id), ["Navy and sky."]);
+        assert.strictEqual((yield* world.reminded).length, 0);
       }),
     ),
   );
@@ -2613,6 +2615,7 @@ describe("an answer the agent gave only in its thread", () => {
         yield* world.endTurn(null);
         yield* settled();
         assert.deepStrictEqual(yield* answers(id), ["Navy and sky."]);
+        assert.strictEqual((yield* world.reminded).length, 0);
       }),
     ),
   );
@@ -2632,6 +2635,7 @@ describe("an answer the agent gave only in its thread", () => {
         yield* world.endTurn("The tests pass.");
         yield* settled();
         assert.deepStrictEqual(yield* answers(id), []);
+        assert.strictEqual((yield* world.reminded).length, 1);
       }),
     ),
   );
@@ -2652,6 +2656,7 @@ describe("an answer the agent gave only in its thread", () => {
         yield* settled();
         assert.deepStrictEqual(yield* answers(door), []);
         assert.deepStrictEqual(yield* answers(gate), []);
+        assert.strictEqual((yield* world.reminded).length, 1);
       }),
     ),
   );
@@ -2669,6 +2674,7 @@ describe("an answer the agent gave only in its thread", () => {
         yield* world.endTurn("The garden is done.");
         yield* settled();
         assert.deepStrictEqual(yield* answers(id), []);
+        assert.strictEqual((yield* world.reminded).length, 1);
       }),
     ),
   );
@@ -2697,6 +2703,7 @@ describe("an answer the agent gave only in its thread", () => {
         yield* world.endTurn("Brick.");
         yield* TestClock.adjust("10 seconds");
         assert.deepStrictEqual(yield* answers(id), []);
+        assert.strictEqual((yield* world.reminded).length, 0);
       }),
     ),
   );
@@ -2716,6 +2723,7 @@ describe("an answer the agent gave only in its thread", () => {
         yield* TestClock.adjust("10 seconds");
         yield* settled();
         assert.deepStrictEqual(yield* answers(id), []);
+        assert.strictEqual((yield* world.reminded).length, 1);
       }),
     ),
   );
@@ -2737,6 +2745,7 @@ describe("an answer the agent gave only in its thread", () => {
         const second = yield* world.start;
         yield* second.settled();
         assert.deepStrictEqual(yield* second.answers(id), []);
+        assert.strictEqual((yield* world.reminded).length, 1);
       }),
     ),
   );
@@ -2755,6 +2764,7 @@ describe("an answer the agent gave only in its thread", () => {
         yield* TestClock.adjust("10 minutes");
         yield* settled();
         assert.deepStrictEqual(yield* answers(id), []);
+        assert.strictEqual((yield* world.reminded).length, 1);
       }),
     ),
   );
@@ -2978,20 +2988,77 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
     ),
   );
 
-  it.effect("isn't sent when the user stopped the turn that ran after it", () =>
+  it.effect("runs one reminder when a completed turn was settled before the mailbox saw it", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
-        const { settled } = yield* steeredIn(world);
-        yield* world.userSays("And the window?", "queue_after_active");
+        const first = yield* world.start;
+        const id = yield* first.send();
+        yield* first.reply(id, "question", words("Which blue do you have?"));
+        yield* first.arrived(id);
+        yield* first.stop;
         yield* world.endTurn("Navy and sky.");
+        yield* world.checkpointed;
+        yield* world.command("thread.settle");
+        assert.isNotNull((yield* world.orchestrator.getThreadShell(threadId))!.settledAt);
+        const second = yield* world.start;
+        yield* second.settled();
+        assert.strictEqual((yield* world.reminded).length, 1);
         yield* world.nextTurn;
-        yield* world.command("thread.stop");
-        yield* world.endTurn(null, "interrupted");
-        yield* TestClock.adjust("10 minutes");
-        yield* settled();
-        assert.deepStrictEqual(yield* world.reminded, []);
+        assert.isNull((yield* world.orchestrator.getThreadShell(threadId))!.settledAt);
+        yield* second.outbox.reply({ caller: agent, mailId: id, said: { body: "Navy and sky." } });
+        yield* world.endTurn("I sent the answer.");
+        assert.deepStrictEqual(yield* second.answers(id), ["Navy and sky."]);
+        assert.strictEqual((yield* world.reminded).length, 1);
       }),
     ),
+  );
+
+  it.effect("does not count a pre-upgrade copy as the agent answering a later question", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { id, outbox, settled } = yield* steeredIn(world);
+        yield* outbox.reply({ caller: agent, mailId: id, said: { body: "The earlier answer." } });
+        yield* world.laptop.sql`
+          UPDATE mailbox_outbox_message SET request_id = 'mail-turn:old'
+          WHERE mail_id = ${id} AND author = 'agent' AND message_id <> mail_id
+        `;
+        yield* world.endTurn("Navy.");
+        yield* settled();
+        assert.strictEqual((yield* world.reminded).length, 1);
+      }),
+    ),
+  );
+
+  it.effect.each(["interrupted", "failed"] as const)(
+    "keeps the first question until the next success when the queued turn is %s",
+    (status) =>
+      inAWorld(
+        Effect.fnUntraced(function* (world) {
+          const { settled, turns } = yield* steeredIn(world);
+          yield* world.userSays("And the window?", "queue_after_active");
+          yield* world.endTurn("Navy and sky.");
+          yield* world.nextTurn;
+          if (status === "interrupted") {
+            yield* world.command("thread.stop");
+            yield* world.endTurn(null, "interrupted");
+          } else {
+            yield* world.endTurnWith(null, {
+              status,
+              failureItemOrdinal: 1,
+              failure: makeProviderFailure({ message: "No answer." }),
+            });
+          }
+          yield* TestClock.adjust("10 minutes");
+          assert.deepStrictEqual(yield* world.reminded, []);
+          assert.strictEqual((yield* turns).length, 1);
+          yield* world.userSays("Try the window again.");
+          yield* world.endTurn("The window is ready.");
+          yield* settled();
+          const [reminder, ...more] = yield* world.reminded;
+          assert.deepStrictEqual(more, []);
+          assert.include(reminder!.text, "Which blue do you have?");
+        }),
+      ),
   );
 
   it.effect.each(["thread.stop", "thread.archive", "thread.settle"] as const)(
@@ -3026,18 +3093,21 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
   it.effect("leaves a thread at its usage limit to its own resume", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
-        const { settled } = yield* steeredIn(world);
+        const { settled, turns } = yield* steeredIn(world);
         const recovers = yield* world.limitRecovery;
         yield* world.userSays("And the window?", "queue_after_active");
         yield* world.endTurn("Navy and sky.");
         yield* world.endTurnAtItsLimit(DateTime.add(yield* DateTime.now, { hours: 1 }));
         yield* recovers;
         yield* TestClock.adjust("10 minutes");
-        yield* settled();
+        assert.strictEqual((yield* turns).length, 1);
         assert.deepStrictEqual(yield* world.reminded, []);
         yield* TestClock.adjust("1 hour");
         yield* recovers;
         assert.strictEqual((yield* world.resumedAfterItsLimit).length, 1);
+        yield* world.endTurn("The window is ready.");
+        yield* settled();
+        assert.strictEqual((yield* world.reminded).length, 1);
       }),
     ),
   );

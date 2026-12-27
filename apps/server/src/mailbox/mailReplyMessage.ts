@@ -74,7 +74,9 @@ export interface MailReplyMessageInput {
   readonly firstMessageSummarized?: boolean;
   readonly timeZone?: string | undefined;
   readonly waitingReply?: { readonly body: string; readonly deliverAt: string } | undefined;
-  readonly earlier: ReadonlyArray<MailAgentMessage | MailUserMessage>;
+  readonly earlier: ReadonlyArray<
+    MailAgentMessage | (MailUserMessage & { readonly answered?: boolean })
+  >;
   readonly message: MailUserMessage;
   readonly originalPath: (seq: number, file: string) => string | undefined;
   readonly attached: ReadonlyMap<string, ChatAttachment>;
@@ -115,15 +117,19 @@ export const quoted = (words: string) => everyLineAfter("  > ", words);
 const agentMessages = (messages: MailReplyMessageInput["earlier"]) =>
   messages.filter((said) => said.by === "agent");
 
-const answerLine = (question: MailQuestion | undefined, id: string, answer: MailAnswer) => {
-  const asked = named(question?.question ?? id);
-  if ("typed" in answer) return `- ${asked}, in their own words:\n${quoted(answer.typed)}`;
-  if (answer.picked.length === 0) return `- ${asked}: none of these`;
-  const labels = answer.picked.map((picked) => {
+const pickedLabels = (question: MailQuestion | undefined, picks: readonly string[]) => {
+  if (picks.length === 0) return "none of these";
+  const labels = picks.map((picked) => {
     const option = question?.options.find(({ label, value }) => (value ?? label) === picked);
     return named(option?.label ?? picked);
   });
-  return `- ${asked}: ${labels.join(", ")}`;
+  return labels.join(", ");
+};
+
+const answerLine = (question: MailQuestion | undefined, id: string, answer: MailAnswer) => {
+  const asked = named(question?.question ?? id);
+  if ("typed" in answer) return `- ${asked}, in their own words:\n${quoted(answer.typed)}`;
+  return `- ${asked}: ${pickedLabels(question, answer.picked)}`;
 };
 
 const sidesOfPairs = (said: MailAgentMessage, name: string) =>
@@ -406,19 +412,27 @@ export const isMailChat = (message: Pick<MailUserMessage, "kind" | "bundle">) =>
   message.bundle === undefined && message.kind?.is === "chat";
 
 export const openChats = (earlier: MailReplyMessageInput["earlier"]) =>
-  earlier
-    .slice(earlier.findLastIndex((each) => each.by === "agent") + 1)
-    .filter((each): each is MailUserMessage => each.by === "user" && isMailChat(each));
+  earlier.filter(
+    (each): each is MailUserMessage => each.by === "user" && !each.answered && isMailChat(each),
+  );
 
-const earlierQuestion = ({ earlier, message, writtenBy, takesNoAnswer }: MailReplyMessageInput) => {
+const earlierQuestion = (
+  { earlier, message, writtenBy, takesNoAnswer }: MailReplyMessageInput,
+  questions: readonly MailQuestion[],
+) => {
   if (writtenBy !== "agent" || takesNoAnswer != null || isMailChat(message)) return [];
   const chats = openChats(earlier);
   if (chats.length === 0) return [];
   const words = chats
     .flatMap(({ reply }) => [
       reply.text,
-      ...Object.values(reply.answers).flatMap((answer) =>
-        "typed" in answer ? [answer.typed] : answer.picked,
+      ...Object.entries(reply.answers).map(([id, answer]) =>
+        "typed" in answer
+          ? answer.typed
+          : pickedLabels(
+              questions.find((question) => question.id === id),
+              answer.picked,
+            ),
       ),
       ...reply.comments.map(({ text }) => text),
       ...reply.files.map(({ name }) => name),
@@ -519,7 +533,7 @@ export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage
 
   const fromT3 = [
     openingOf(input).join("\n"),
-    ...earlierQuestion(input),
+    ...earlierQuestion(input, questions),
     ...(takesNoAnswer === null ? waitingReplyNotice(input.waitingReply, input.timeZone) : []),
     ...(bundle === undefined
       ? []

@@ -2855,6 +2855,69 @@ describe("an answer the agent gave only in its thread", () => {
 });
 
 describe("the reminder of a reply that the agent didn't answer in its mail", () => {
+  it.effect.each(["waiting", "on its way", "cancelled", "refused"] as const)(
+    "counts an agent reply by position when it is %s and has no delivery number",
+    (state) =>
+      inAWorld(
+        Effect.fnUntraced(function* (world) {
+          yield* world.startTurn();
+          const { send, mailbox, arrived, store, outbox, settled } = yield* world.start;
+          const id = yield* send();
+          const ref = { caller: agent, mailId: id };
+          const question = "How long does the paint last?";
+          const write = Effect.fnUntraced(function* (
+            name: string,
+            reply: MailReply,
+            count: number,
+          ) {
+            const [entry] = says(name, reply, 1, id).mails;
+            const kind = { is: count === 1 ? "chat" : "answer", by: "user" } as const;
+            yield* mailbox.reply({ surface: "web", mails: [{ ...entry, kind }] });
+            yield* TestClock.adjust("10 seconds");
+            yield* arrived(id, count);
+          });
+          yield* write("chat", words(question), 1);
+          const timed = state === "waiting" || state === "cancelled";
+          const followUp = Effect.gen(function* () {
+            yield* outbox.reply({
+              ...ref,
+              said: { body: "Ten years.", ...(timed ? { deliverAt: at("17:00:00") } : {}) },
+              waitForMailbox: timed,
+            });
+            const agentReply = (yield* store.said(id).pipe(store.read("test"))).at(-1)!;
+            assert.isTrue(agentReply.by === "agent" && agentReply.seq === null);
+            yield* write("pick", blue(), 2);
+            const picked = (yield* world.inThread).at(-1)!.text;
+            assert.notInclude(picked, "You still owe them an answer");
+            assert.notInclude(picked, question);
+            if (timed) assert.include(picked, "Any new reply replaces it.");
+            const turns = yield* store.awaitedTurns(threadId).pipe(store.read("test"));
+            assert.isFalse(turns.some(({ messageId }) => messageId === messageIdOf("pick")));
+
+            if (state === "cancelled") {
+              assert.strictEqual((yield* outbox.withdraw(ref)).cancelledReplyId, agentReply.id);
+            }
+            if (state === "refused") {
+              const now = DateTime.formatIso(yield* DateTime.now);
+              yield* store.refused(agentReply.id, now).pipe(store.change("test"));
+            }
+            yield* write("thanks", words("Thanks"), 3);
+            const latest = (yield* world.inThread).at(-1)!;
+            yield* world.endTurn("I have the answer.");
+            yield* settled();
+            const [reminder, ...more] = yield* world.reminded;
+            assert.deepStrictEqual(more, []);
+            const owed = state === "cancelled" || state === "refused";
+            for (const { text } of [latest, reminder!]) {
+              assert.strictEqual(text.includes("You still owe them an answer"), owed, text);
+              assert.strictEqual(text.includes(question), owed, text);
+            }
+          });
+          yield* timed ? followUp : store.alone(id, followUp);
+        }),
+      ),
+  );
+
   it.effect.each(["a pick", "thanks"])(
     "keeps an earlier question in the next turn and its reminder after %s",
     (followUp) =>

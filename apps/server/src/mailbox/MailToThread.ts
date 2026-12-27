@@ -1,6 +1,5 @@
 import {
   CommandId,
-  type MailAgentMessage,
   type MailArrival,
   type MailId,
   mailReplyHasWords,
@@ -23,6 +22,7 @@ import {
   isMailChat,
   MAIL_REPLY_ID,
   mailReplyMessage,
+  type MailReplyMessageInput,
   openChats,
 } from "./mailReplyMessage.ts";
 import { mailReturnedMessage } from "./mailReturnedMessage.ts";
@@ -56,8 +56,8 @@ const answersUnknownMessage = (
 
 const saidBefore = (said: ReadonlyArray<OutboxStore.OutboxSaid>, { seq }: MailUserMessage) =>
   said
-    .flatMap<MailAgentMessage | MailUserMessage>((each) => {
-      if (each.by === "user") return [each.message];
+    .flatMap<MailReplyMessageInput["earlier"][number]>((each) => {
+      if (each.by === "user") return [{ ...each.message, answered: each.answered }];
       return each.seq === null ? [] : [{ ...each.message, seq: each.seq }];
     })
     .filter((each) => each.seq < seq);

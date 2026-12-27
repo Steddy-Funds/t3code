@@ -23,6 +23,12 @@ export const proxyConfig = () => {
           "-c",
           `
 import json, os, pathlib, sys, tomllib
+env_key = os.environ.get('CLIPROXYAPI_API_KEY', '').strip()
+env_url = os.environ.get('CLIPROXYAPI_BASE_URL', '').strip()
+if env_url:
+  headers = {'Authorization': 'Bearer ' + env_key} if env_key else {}
+  print(json.dumps({'url': env_url.rstrip('/'), 'headers': headers}))
+  sys.exit()
 home = pathlib.Path(os.environ.get('CODEX_HOME') or pathlib.Path.home() / '.codex')
 def fail(message):
   print(json.dumps({'error': message + ' The GPT evals call models through a CLIProxyAPI server set up as a custom model provider in Codex: set model_provider = "<name>" and add [model_providers.<name>] with base_url and its key.'}))
@@ -39,8 +45,8 @@ p = providers[name]
 if not p.get('base_url'): fail(f'[model_providers.{name}] in {path} has no base_url.')
 h = p.get('http_headers', {}).copy()
 h.update({k: os.environ[v] for k,v in p.get('env_http_headers', {}).items()})
-key = os.environ.get(p['env_key']) if p.get('env_key') else p.get('experimental_bearer_token')
-if p.get('env_key') and not key: fail(f'[model_providers.{name}] in {path} reads its key from {p["env_key"]}, which is not set.')
+key = env_key or (os.environ.get(p['env_key']) if p.get('env_key') else p.get('experimental_bearer_token'))
+if not key and p.get('env_key'): fail(f'[model_providers.{name}] in {path} reads its key from {p["env_key"]}, which is not set.')
 if not key and p.get('requires_openai_auth') and (home / 'auth.json').is_file(): key = json.loads((home / 'auth.json').read_text()).get('OPENAI_API_KEY')
 if not key and p.get('requires_openai_auth'): fail(f'[model_providers.{name}] in {path} sets requires_openai_auth, but {home / "auth.json"} has no OPENAI_API_KEY.')
 if key: h['Authorization'] = 'Bearer ' + key

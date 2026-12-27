@@ -622,6 +622,12 @@ export const MailBundlePlace = Schema.Struct({ mails: PositiveInt, row: Positive
 );
 export type MailBundlePlace = typeof MailBundlePlace.Type;
 
+export const MailReplyKind = Schema.Struct({
+  is: Schema.Literals(["answer", "chat"]),
+  by: Schema.Literals(["user", "t3"]),
+});
+export type MailReplyKind = typeof MailReplyKind.Type;
+
 const replySignatures = {
   signature: Schema.optionalKey(SignedMessageSubmission),
   policySignature: Schema.optionalKey(SignedMessageSubmission),
@@ -635,6 +641,7 @@ const userMessageFields = {
   surface: MailSurface,
   bundle: Schema.optionalKey(MailBundlePlace),
   reply: MailReply,
+  kind: Schema.optionalKey(MailReplyKind),
 };
 
 export const MailUserMessage = Schema.Struct(userMessageFields);
@@ -670,6 +677,11 @@ export const mailOpenAsks = <Question extends AskedQuestion>(
 
 export const mailReplyTakesTurn = ({ action, answers }: MailReply) =>
   action !== undefined || Object.keys(answers).length > 0;
+
+export const mailReplyHasWords = ({ text, comments, answers }: MailReply) =>
+  text.trim() !== "" ||
+  comments.length > 0 ||
+  Object.values(answers).some((answer) => "typed" in answer && answer.typed.trim() !== "");
 
 const answerProblem = (question: AskedQuestion, answer: MailAnswer): string | null => {
   if ("picked" in answer) return pickedProblem(question, answer.picked);
@@ -787,7 +799,10 @@ export const MailStatus = Schema.Union([
     state: Schema.Literal("incoming"),
     waitsFor: Schema.Literals(["writer", "screener"]),
   }),
-  Schema.Struct({ state: Schema.Literal("open") }),
+  Schema.Struct({
+    state: Schema.Literal("open"),
+    waitingOnAgent: Schema.optionalKey(IsoDateTime),
+  }),
   Schema.Struct({ state: Schema.Literal("delayed"), until: IsoDateTime }),
   Schema.Struct({
     state: Schema.Literal("held"),
@@ -803,7 +818,7 @@ export const MailStatus = Schema.Union([
 export type MailStatus = typeof MailStatus.Type;
 
 export const mailNeedsAttention = ({ status }: Pick<MailSummary, "status">) =>
-  status.state === "open";
+  status.state === "open" && status.waitingOnAgent === undefined;
 
 export const MailBundle = Schema.Struct({
   id: TrimmedNonEmptyString,
@@ -894,6 +909,7 @@ export type MailReturnedWith = typeof MailReturnedWith.Type;
 
 export const MailDetail = Schema.Struct({
   ...mailSummaryFields,
+  supportsReplyKind: Schema.optionalKey(Schema.Literal(true)),
   icon: ForwardCompatibleOptional(MailProjectIcon),
   originalTitle: Schema.String,
   policyTarget: Schema.optionalKey(
@@ -1077,6 +1093,7 @@ export const MailReplyInput = Schema.Struct({
       messageId: MailMessageId,
       lastSeen: MailSeq,
       reply: MailReply,
+      kind: Schema.optionalKey(MailReplyKind),
       ...replySignatures,
     }),
   ).check(
@@ -1093,6 +1110,7 @@ export const MailSaveDraftInput = Schema.Struct({
   mailId: MailId,
   newest: MailSeq,
   reply: MailReply,
+  predictKind: Schema.optionalKey(Schema.Literal(true)),
   basedOn: Schema.optionalKey(Schema.NullOr(MailReplyDraft.fields.savedAt)),
 });
 export type MailSaveDraftInput = typeof MailSaveDraftInput.Type;
@@ -1102,6 +1120,12 @@ export const MailSaveDraftResult = Schema.Struct({
   draft: Schema.NullOr(MailReplyDraft),
 });
 export type MailSaveDraftResult = typeof MailSaveDraftResult.Type;
+
+export const MailDraftVerdictInput = Schema.Struct({
+  mailId: MailId,
+  savedAt: MailReplyDraft.fields.savedAt,
+});
+export type MailDraftVerdictInput = typeof MailDraftVerdictInput.Type;
 
 export const MailDelayInput = Schema.Struct({
   mailIds: oneBatch(MailId),

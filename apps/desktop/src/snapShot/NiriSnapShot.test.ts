@@ -123,7 +123,6 @@ it("selects the native adapter without needing a portal or GNOME extension", asy
       ScreenshotWindow: { id: 42, path: capturePath, write_to_disk: true, show_pointer: false },
     },
   });
-  expect(snapshot?.feedback?.animationStarted).toBe(false);
   expect(await NodeFSP.stat(NodePath.dirname(capturePath!)).catch(() => undefined)).toBeUndefined();
 });
 

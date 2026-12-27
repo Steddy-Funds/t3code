@@ -1,6 +1,11 @@
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { expect, it } from "@effect/vitest";
 import {
+  AttachmentCreateUploadUrlResult,
+  ChatAttachmentId,
+  ComposerContextId,
+  type FireDelivery,
+  type ImageContextRecord,
   CommandId,
   FireDeliveryId,
   FireReceiveResult,
@@ -8,7 +13,24 @@ import {
   QuoteContextRecord,
   ThreadId,
 } from "@t3tools/contracts";
-import { sha256Hex, signedBlock } from "@t3tools/shared/signedText";
+import { computeContextSha256, sha256Hex, signedBlock } from "@t3tools/shared/signedText";
+import * as AssetSigner from "../assets/AssetSigner.ts";
+import { PendingUploadOwners } from "../assets/PendingUploadOwners.ts";
+import * as AttachmentHandlers from "../mcp/toolkits/attachment/handlers.ts";
+import { AttachmentToolkit } from "../mcp/toolkits/attachment/tools.ts";
+import {
+  createPendingAttachmentId,
+  resolveAttachmentPath,
+  toSafeThreadAttachmentSegment,
+} from "../attachmentStore.ts";
+import { ServerConfig } from "../config.ts";
+import * as ServerHttp from "../http.ts";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpBody from "effect/http/HttpBody";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as FileSystem from "effect/FileSystem";
 import * as Context from "effect/Context";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
@@ -57,17 +79,31 @@ const otherMachine = Effect.fn("test.otherMachine")(function* (
   descriptor = office,
   signedOnly = false,
 ) {
-  const runtime = yield* Layer.build(Layer.fresh(testLayer(signedOnly, descriptor)));
+  const runtime = yield* Layer.build(
+    Layer.fresh(AssetSigner.layer.pipe(Layer.provideMerge(testLayer(signedOnly, descriptor)))),
+  );
   const services = Layer.succeedContext(runtime);
   const tools = descriptor.capabilities.fire
-    ? McpHttpServer.toolkitRegistration(FireToolkit, FireHandlers.layer).pipe(
-        Layer.provide(services),
-      )
+    ? Layer.merge(
+        McpHttpServer.toolkitRegistration(FireToolkit, FireHandlers.layer),
+        McpHttpServer.toolkitRegistration(AttachmentToolkit, AttachmentHandlers.layer),
+      ).pipe(Layer.provide(services))
     : Layer.merge(
         McpHttpServer.layerOrchestratorToolkit,
         McpHttpServer.layerProjectRegistration,
       ).pipe(Layer.provide(services));
-  const peer = yield* servePeer(descriptor, tools).pipe(Effect.provide(runtime));
+  const peer = yield* servePeer(
+    descriptor,
+    tools,
+    ServerHttp.layerAttachmentUploadRoute.pipe(
+      Layer.provide(
+        HttpRouter.middleware(
+          Effect.provideService(ServerConfig, Context.get(runtime, ServerConfig)),
+        ).layer,
+      ),
+      Layer.provide(services),
+    ),
+  ).pipe(Effect.provide(runtime));
   yield* peer.settings.updateSettings({ defaultModelSelection: model });
   const links = yield* PeerLinks.PeerLinks;
   yield* linkTo(links, peer, "full-access");
@@ -216,17 +252,16 @@ it.effect.each([true, false])(
                 files: [{ name: "image.png", sha256: sha256Hex("image") }],
               });
               const textOnlyId = FireDeliveryId.make("no-pictures");
-              const textOnly = yield* call({
-                ...repeated,
-                deliveryId: textOnlyId,
-                fired: { by: sender, deliveryId: textOnlyId },
-                carried: signedBlock.render({ ...withFile, text: input.text }, "sig"),
-              });
-              const delivered = yield* remote.threads.getThreadProjection(textOnly.threadId);
-              expect(delivered.messages[0]?.context?.records[0]).toMatchObject({
-                fired: { deliveryId: textOnlyId },
-                quote: { text: input.text, signature: { verdict: { is: "valid" } } },
-              });
+              expect(
+                yield* Effect.flip(
+                  call({
+                    ...repeated,
+                    deliveryId: textOnlyId,
+                    fired: { by: sender, deliveryId: textOnlyId },
+                    carried: signedBlock.render({ ...withFile, text: input.text }, "sig"),
+                  }),
+                ),
+              ).toMatchObject({ code: "invalid_request" });
             }
             expect(
               (yield* remote.threads.getThreadProjection(delivery.to.threadId)).messages,
@@ -294,13 +329,14 @@ it.effect(
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const remote = yield* otherMachine(office, true);
+        const remote = yield* otherMachine(desktop, true);
         const fire = yield* Fire.Fire;
-        const input = fireInput();
+        const { input } = yield* pictured(false);
         yield* fire.send(input);
         const result = yield* Effect.flip(
           fire.deliver(input.threadId, {
             to: { environmentId: office.environmentId, title: "Export change" },
+            screenshots: [],
           }),
         );
         expect(result).toMatchObject({ reason: "refused", signedOnly: { reason: "unsigned" } });
@@ -678,4 +714,568 @@ it.effect.each([true, false])(
         expect((yield* remote.threads.getThreadShell(first.to.threadId))?.settledAt).toBeNull();
       }),
     ).pipe(Effect.provide(Layer.merge(testLayer(), NodeHttpServer.layerTest))),
+);
+
+const desktop = descriptorOf("env-remote", "Other machine", {
+  signedMessages: true,
+  fire: true,
+  fireDesktop: true,
+});
+const view = {
+  version: 1,
+  kind: "view",
+  label: "Checkout",
+  contextId: ComposerContextId.make("view"),
+  payload: { client: "desktop", page: "checkout" },
+} as const;
+
+const pictured = Effect.fn("test.pictured")(function* (signed = true) {
+  const input = fireInput("pictures", Signing.text);
+  const fs = yield* FileSystem.FileSystem;
+  const { attachmentsDir } = yield* ServerConfig;
+  const items = yield* Effect.forEach([1, 0, 2, 3], (n) =>
+    Effect.gen(function* () {
+      const name = n ? `window-${n}.png` : "pasted.png";
+      const bytes = new TextEncoder().encode(`picture-${n}`);
+      const id = ChatAttachmentId.make(createPendingAttachmentId());
+      const source = n
+        ? {
+            kind: "snap-shot" as const,
+            capturedAt: Signing.at(12),
+            appName: `secret-app-${n}`,
+            windowTitle: `secret-title-${n}`,
+            accessibleText: `secret-text-${n}`,
+          }
+        : undefined;
+      const fields = {
+        name,
+        mimeType: "image/png",
+        sizeBytes: bytes.length,
+        ...(source && { source }),
+      };
+      const attachment = { type: "image" as const, id, ...fields };
+      const record: ImageContextRecord = {
+        ...fields,
+        kind: "image",
+        version: 1,
+        label: name,
+        contextId: ComposerContextId.make(`image-${n}`),
+        attachmentId: id,
+      };
+      yield* fs.writeFile(resolveAttachmentPath({ attachmentsDir, attachment })!, bytes);
+      return { attachment, record, file: { name, sha256: sha256Hex(bytes) }, n };
+    }),
+  );
+  const context = { version: 1 as const, records: [view, ...items.map((item) => item.record)] };
+  const person = yield* Signing.key("sender");
+  yield* (yield* IdentityRoster).pinFirst(person);
+  const signature = yield* Signing.signed(person, {
+    to: { environmentId: here, threadId: input.threadId },
+    id: input.messageId,
+    files: items.map((item) => item.file),
+    contextSha256: computeContextSha256(
+      context.records,
+      new Map(items.map((item) => [item.attachment.id, item.file.sha256])),
+    ),
+  });
+  return {
+    person,
+    items,
+    input: {
+      ...input,
+      context,
+      attachments: items.map((item) => item.attachment),
+      ...(signed && { signature }),
+    },
+  };
+});
+
+const expectPictures = Effect.fn("test.expectPictures")(function* (
+  delivery: FireDelivery,
+  fixture: Effect.Success<ReturnType<typeof pictured>>,
+  passed: readonly number[],
+) {
+  const { items, input } = fixture;
+  const selected = items.filter((item) => !item.n || passed.includes(item.n));
+  const omitted = items.filter((item) => item.n && !passed.includes(item.n));
+  const threads = yield* ThreadManagementService;
+  const { threadId } = delivery.to;
+  const { messages } = yield* threads.getThreadProjection(threadId);
+  expect(messages).toHaveLength(1);
+  const message = messages[0]!;
+  const record = decodeQuoteRecord(message.context!.records[0]);
+  expect(record.quote).toMatchObject({
+    text: input.text,
+    ...(input.signature && {
+      signature: { verdict: { is: "valid" } },
+    }),
+  });
+  if (input.signature) {
+    if (!record.quote || record.quote.found === "not_found" || !record.quote.signature)
+      return yield* Effect.die("missing signature");
+    expect(record.quote.signature.armored.replace(/\s+/gu, "")).toBe(
+      input.signature.armored.replace(/\s+/gu, ""),
+    );
+    expect(
+      (yield* (yield* SignatureCheck).check(record.quote.signature, record.quote.text, {
+        expectedTo: input.signature.statement.to,
+        expectedMessageId: input.messageId,
+      })).verdict.is,
+    ).toBe("valid");
+    expect(record.fired).toMatchObject({
+      deliveryId: delivery.id,
+      screenshots: { passed: passed.length, of: 3 },
+      leftOut: omitted.map((item) => item.file),
+    });
+  } else {
+    expect(record.fired).toBeUndefined();
+    expect(record.forwardedFire).toBe(true);
+  }
+  if (!record.quote || record.quote.found === "not_found")
+    return yield* Effect.die("missing quote");
+  expect(record.quote.chips?.map((chip) => chip.label)).toEqual([
+    view.label,
+    ...selected.map((item) => item.file.name),
+  ]);
+  expect(message.attachments.map((attachment) => attachment.name)).toEqual(
+    selected.map((item) => item.file.name),
+  );
+  expect(message.context!.records.slice(1)).toEqual([
+    view,
+    ...selected.map(({ record }, index) => ({
+      ...record,
+      attachmentId: message.attachments[index]!.id,
+    })),
+  ]);
+  const fs = yield* FileSystem.FileSystem;
+  const { attachmentsDir } = yield* ServerConfig;
+  const paths = [];
+  for (const [index, attachment] of message.attachments.entries()) {
+    const path = resolveAttachmentPath({ attachmentsDir, attachment })!;
+    expect(sha256Hex(yield* fs.readFile(path))).toBe(selected[index]!.file.sha256);
+    paths.push(path);
+  }
+  const files = (yield* fs.readDirectory(attachmentsDir)).filter((name) =>
+    name.startsWith(`${toSafeThreadAttachmentSegment(threadId)}-`),
+  );
+  expect(files.sort()).toEqual(
+    message.attachments.map((attachment) => `${attachment.id}.png`).sort(),
+  );
+  const sql = yield* SqlClient.SqlClient;
+  const rows =
+    yield* sql`SELECT payload_json FROM orchestration_v2_projection_messages WHERE thread_id = ${threadId}
+    UNION ALL SELECT payload_json FROM orchestration_events WHERE stream_id = ${threadId}`;
+  expect(rows.length).toBeGreaterThan(0);
+  for (const { n } of omitted) {
+    for (const key of ["app", "title", "text"])
+      expect(JSON.stringify(rows)).not.toContain(`secret-${key}-${n}`);
+  }
+  const prompt = messageTextForProvider(message, { reviewReplies: false });
+  if (omitted.length) expect(prompt).toContain(`Screenshots: ${omitted.length} of 3 left out`);
+  else expect(prompt).not.toContain("left out");
+  return paths;
+});
+
+it.effect.each([{ passed: [1, 2, 3] }, { passed: [2] }, { passed: [] }])(
+  "keeps signed pictures locally, over a link and on moves in both directions with $passed",
+  ({ passed }) =>
+    Signing.clock(13).pipe(
+      Effect.andThen(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const remote = yield* otherMachine(desktop);
+            const fixture = yield* pictured();
+            yield* remote.roster.pinFirst(fixture.person);
+            const fire = yield* Fire.Fire;
+            const { input } = fixture;
+            yield* fire.send(input);
+            yield* fire.deliver(input.threadId, { to: { title: "Local" }, screenshots: passed });
+            const local = yield* readDelivery(input.threadId);
+            const localPaths = yield* expectPictures(local, fixture, passed);
+            yield* fire.deliver(input.threadId, {
+              to: { title: "Remote", environmentId: desktop.environmentId },
+              screenshots: passed,
+            });
+            const linked = yield* readDelivery(input.threadId, 1);
+            const linkedPaths = yield* expectPictures(linked, fixture, passed).pipe(
+              Effect.provide(remote.runtime),
+            );
+            const remove = (paths: string[]) =>
+              Effect.gen(function* () {
+                const fs = yield* FileSystem.FileSystem;
+                for (const path of paths) yield* fs.remove(path);
+              });
+            yield* remove(localPaths);
+            yield* remove(linkedPaths).pipe(Effect.provide(remote.runtime));
+            const moved = yield* fire.move({
+              firedThreadId: input.threadId,
+              deliveryId: linked.id,
+              to: { environmentId: here, threadId: yield* startTarget(input.threadId) },
+            });
+            yield* expectPictures(moved, fixture, passed);
+            const movedAway = yield* fire.move({
+              firedThreadId: input.threadId,
+              deliveryId: local.id,
+              to: {
+                environmentId: desktop.environmentId,
+                threadId: yield* destination.pipe(Effect.provide(remote.runtime)),
+              },
+            });
+            yield* expectPictures(movedAway, fixture, passed).pipe(Effect.provide(remote.runtime));
+          }).pipe(Effect.provide(Layer.merge(testLayer(true), NodeHttpServer.layerTest))),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "refuses changed, missing, extra and overlapping files before accepting a signed delivery",
+  () =>
+    Signing.clock(13).pipe(
+      Effect.andThen(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const remote = yield* otherMachine(desktop);
+            const person = yield* Signing.key("sender");
+            yield* remote.roster.pinFirst(person);
+            const { threadId, messageId } = fireInput("attacks");
+            const peer = {
+              environmentId: desktop.environmentId,
+              sender: { environmentId: here, threadId, title: "Sender" },
+              limits: { runtimeMode: "full-access", interactionMode: "default" },
+            } as const;
+            const client = yield* PeerMcpClient;
+            const http = yield* HttpClient.HttpClient;
+            const upload = Effect.fn("test.uploadPicture")(function* (
+              name: string,
+              contents: string,
+            ) {
+              const bytes = new TextEncoder().encode(contents);
+              const prepared = yield* client.call({
+                ...peer,
+                tool: "t3_attachment_prepare_upload",
+                arguments: {
+                  upload: { type: "image", name, sizeBytes: bytes.length, mimeType: "image/png" },
+                },
+                success: AttachmentCreateUploadUrlResult,
+              });
+              const response = yield* http.execute(
+                HttpClientRequest.post(remote.peer.url + prepared.relativeUrl).pipe(
+                  HttpClientRequest.setBody(HttpBody.uint8Array(bytes, "image/png")),
+                ),
+              );
+              expect(response.status).toBe(204);
+              return prepared.attachmentId;
+            });
+            const file = { name: "photo.png", sha256: sha256Hex("photo") };
+            const sign = Effect.fn("test.signPictures")(function* (
+              copies: number,
+              withView = false,
+            ) {
+              const signature = yield* Signing.signed(person, {
+                to: { environmentId: here, threadId },
+                id: messageId,
+                files: Array.from({ length: copies }, () => file),
+                ...(withView && { contextSha256: computeContextSha256([view]) }),
+              });
+              return signedBlock.render({ ...signature, text: Signing.text }, "sig");
+            });
+            const carried = yield* sign(1);
+            const deliveryId = FireDeliveryId.make("files");
+            const fired = { by: peer.sender, deliveryId };
+            const call = (args: Record<string, unknown>) =>
+              client.call({
+                ...peer,
+                tool: "t3_fire_receive",
+                success: FireReceiveResult,
+                arguments: {
+                  deliveryId,
+                  fired,
+                  to: { title: "Pictures" },
+                  carried,
+                  chips: [],
+                  pictures: [],
+                  ...args,
+                },
+              });
+            const reject = (args: Record<string, unknown>, expected: string) =>
+              call(args).pipe(
+                Effect.flip,
+                Effect.tap((error) =>
+                  Effect.sync(() => {
+                    expect(error.code).toBe("invalid_request");
+                    expect(error.message).toContain(expected);
+                  }),
+                ),
+              );
+            const mismatch = "do not match the signed files";
+            yield* reject({}, mismatch);
+            yield* reject({ pictures: [yield* upload(file.name, "other")] }, mismatch);
+            yield* reject({ pictures: [yield* upload("renamed.png", "photo")] }, mismatch);
+            yield* reject(
+              {
+                pictures: [yield* upload(file.name, "photo"), yield* upload("extra.png", "extra")],
+              },
+              mismatch,
+            );
+            yield* reject(
+              { pictures: [yield* upload(file.name, "photo")], records: [view] },
+              "context",
+            );
+            yield* reject(
+              {
+                pictures: [yield* upload(file.name, "photo")],
+                carried: yield* sign(1, true),
+                records: [{ ...view, label: "Altered" }],
+              },
+              "context",
+            );
+            const duplicate = yield* sign(2);
+            yield* reject(
+              {
+                pictures: [yield* upload(file.name, "photo")],
+                carried: duplicate,
+                fired: { ...fired, leftOut: [file], screenshots: { passed: 0, of: 1 } },
+              },
+              mismatch,
+            );
+            yield* reject(
+              {
+                pictures: [yield* upload(file.name, "photo")],
+                records: [
+                  {
+                    kind: "image",
+                    version: 1,
+                    contextId: "unrelated",
+                    label: "Unrelated",
+                    attachmentId: "missing",
+                    name: file.name,
+                    mimeType: "image/png",
+                    sizeBytes: 5,
+                  },
+                ],
+              },
+              "image record",
+            );
+            yield* reject(
+              {
+                pictures: [yield* upload(file.name, "photo")],
+                records: [view, view],
+              },
+              "unique ids",
+            );
+            yield* reject({ pictures: ["thread-other-1"] }, "uploaded by this link");
+            const otherOwnedId = yield* upload(file.name, "photo");
+            yield* Context.get(remote.runtime, PendingUploadOwners).record(
+              otherOwnedId,
+              "client:other-session",
+              { type: "image", name: file.name, mimeType: "image/png", sizeBytes: 5 },
+            );
+            yield* reject({ pictures: [otherOwnedId] }, "uploaded by this link");
+            const forgottenId = yield* upload(file.name, "photo");
+            yield* Context.get(remote.runtime, PendingUploadOwners).forget(forgottenId);
+            expect(yield* Effect.flip(call({ pictures: [forgottenId] }))).toMatchObject({
+              code: "orchestration_error",
+            });
+            const accepted = yield* call({
+              pictures: [yield* upload(file.name, "photo"), yield* upload(file.name, "photo")],
+              carried: duplicate,
+              chips: [{ kind: "view", label: "Untrusted chip" }],
+            });
+            const target = yield* remote.threads.getThreadProjection(accepted.threadId);
+            expect(target.messages).toHaveLength(1);
+            expect(target.messages[0]!.attachments).toHaveLength(2);
+            expect(JSON.stringify(target.messages)).not.toContain("Untrusted chip");
+          }).pipe(
+            Effect.provide(
+              Layer.mergeAll(testLayer(), NodeHttpServer.layerTest, FetchHttpClient.layer),
+            ),
+          ),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "restores the screenshot choice after restart and uploads unsigned pictures once when the link wakes",
+  () =>
+    Signing.clock(13).pipe(
+      Effect.andThen(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const remote = yield* otherMachine(desktop);
+            const threadId = yield* destination.pipe(Effect.provide(remote.runtime));
+            const fixture = yield* pictured(false);
+            const { input } = fixture;
+            const request = {
+              to: { environmentId: desktop.environmentId, threadId },
+              screenshots: [2],
+            };
+            const outbox = yield* DeliveryOutbox.make;
+            yield* Effect.gen(function* () {
+              const fire = yield* Fire.Fire;
+              yield* fire.send(input);
+              yield* Ref.set(remote.peer.asleep, true);
+              const sending = yield* fire.deliver(input.threadId, request).pipe(Effect.forkScoped);
+              yield* Queue.take(remote.peer.unanswered);
+              yield* TestClock.adjust("3 seconds");
+              expect((yield* Fiber.join(sending)).state).toBe("held");
+              const held = yield* readDelivery(input.threadId);
+              expect((yield* outbox.get(held.id))?.screenshots).toEqual({ passed: [2], of: 3 });
+            }).pipe(Effect.provide(parkedFire));
+            yield* Ref.set(remote.peer.asleep, false);
+            yield* Effect.gen(function* () {
+              yield* Effect.raceFirst(
+                awaitDelivery(input.threadId, "sent"),
+                awaitDelivery(input.threadId, "failed"),
+              );
+              const fire = yield* Fire.Fire;
+              expect((yield* fire.deliver(input.threadId, request)).state).toBe("sent");
+              expect(yield* outbox.waiting).toEqual([]);
+              const delivery = yield* readDelivery(input.threadId);
+              yield* expectPictures(delivery, fixture, [2]).pipe(Effect.provide(remote.runtime));
+            }).pipe(Effect.provide(Layer.fresh(Fire.layer)));
+          }).pipe(Effect.provide(linkedServices)),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "a fire-only peer gets signed pastes without desktop records and no automatic captures",
+  () =>
+    Signing.clock(13).pipe(
+      Effect.andThen(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const remote = yield* otherMachine();
+            const { person, items, input } = yield* pictured();
+            yield* remote.roster.pinFirst(person);
+            const fire = yield* Fire.Fire;
+            const to = { environmentId: office.environmentId, title: "Paste" };
+            yield* fire.send(input);
+            expect(
+              (yield* Effect.flip(fire.deliver(input.threadId, { to, screenshots: [2] }))).reason,
+            ).toBe("refused");
+            const fresh = fireInput("paste", Signing.text);
+            const paste = items[1]!;
+            const signature = yield* Signing.signed(person, {
+              to: { environmentId: here, threadId: fresh.threadId },
+              id: fresh.messageId,
+              files: [paste.file],
+            });
+            yield* fire.send({ ...fresh, attachments: [paste.attachment], signature });
+            yield* fire.deliver(fresh.threadId, { to });
+            const delivery = yield* readDelivery(fresh.threadId);
+            const target = yield* remote.threads.getThreadProjection(delivery.to.threadId);
+            expect(target.messages[0]?.attachments.map((item) => item.name)).toEqual([
+              "pasted.png",
+            ]);
+            expect(target.messages[0]?.context?.records).toMatchObject([
+              {
+                fired: { deliveryId: delivery.id },
+                quote: { signature: { verdict: { is: "valid" } } },
+              },
+            ]);
+          }).pipe(Effect.provide(Layer.merge(testLayer(), NodeHttpServer.layerTest))),
+        ),
+      ),
+    ),
+);
+
+it.effect.each([true, false])(
+  "pre-fire peers refuse deliveries with pictures and note deselected screenshots, supports quotes = %s",
+  (signedMessages) =>
+    Signing.clock(13).pipe(
+      Effect.andThen(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const remote = yield* otherMachine(
+              descriptorOf("env-remote", "Legacy", { signedMessages }),
+            );
+            const { items, input } = yield* pictured();
+            const fire = yield* Fire.Fire;
+            const to = { environmentId: office.environmentId, title: "Legacy pictures" };
+            yield* fire.send(input);
+            expect(
+              (yield* Effect.flip(fire.deliver(input.threadId, { to, screenshots: [1] }))).reason,
+            ).toBe("refused");
+            expect(
+              (yield* Effect.flip(fire.deliver(input.threadId, { to, screenshots: [] }))).reason,
+            ).toBe("refused");
+            const shotOnly = fireInput("shot-only", Signing.text);
+            const shotId = ChatAttachmentId.make(createPendingAttachmentId());
+            const shotBytes = new TextEncoder().encode("only-shot");
+            const shotAttachment = {
+              ...items[0]!.attachment,
+              id: shotId,
+              sizeBytes: shotBytes.length,
+            };
+            const shotRecord: ImageContextRecord = {
+              ...items[0]!.record,
+              attachmentId: shotId,
+              sizeBytes: shotBytes.length,
+            };
+            yield* (yield* FileSystem.FileSystem).writeFile(
+              resolveAttachmentPath({
+                attachmentsDir: (yield* ServerConfig).attachmentsDir,
+                attachment: shotAttachment,
+              })!,
+              shotBytes,
+            );
+            yield* fire.send({
+              ...shotOnly,
+              attachments: [shotAttachment],
+              context: { version: 1, records: [shotRecord] },
+            });
+            expect(
+              (yield* Effect.flip(fire.deliver(shotOnly.threadId, { to, screenshots: [1] })))
+                .reason,
+            ).toBe("refused");
+            expect((yield* fire.deliver(shotOnly.threadId, { to, screenshots: [] })).state).toBe(
+              "sent",
+            );
+            const delivery = yield* readDelivery(shotOnly.threadId);
+            const target = yield* remote.threads.getThreadProjection(delivery.to.threadId);
+            expect(target.messages[0]?.text).toContain("Screenshots: 1 of 1 left out");
+          }).pipe(Effect.provide(Layer.merge(testLayer(), NodeHttpServer.layerTest))),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "an unknown signer key still notes left-out screenshots without claiming the user's bubble",
+  () =>
+    Signing.clock(13).pipe(
+      Effect.andThen(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const remote = yield* otherMachine(desktop);
+            const { input } = yield* pictured();
+            const fire = yield* Fire.Fire;
+            yield* fire.send(input);
+            expect(
+              (yield* fire.deliver(input.threadId, {
+                to: { environmentId: desktop.environmentId, title: "Unknown key" },
+                screenshots: [2],
+              })).state,
+            ).toBe("sent");
+            const delivery = yield* readDelivery(input.threadId);
+            const [message] = (yield* remote.threads.getThreadProjection(delivery.to.threadId))
+              .messages;
+            const record = decodeQuoteRecord(message!.context!.records[0]);
+            expect(record.fired).toBeUndefined();
+            expect(record.forwardedFire).toBeUndefined();
+            expect(message!.attachments.map((item) => item.name)).toEqual([
+              "pasted.png",
+              "window-2.png",
+            ]);
+            expect(messageTextForProvider(message!, { reviewReplies: false })).toContain(
+              "Screenshots: 2 of 3 left out",
+            );
+          }).pipe(Effect.provide(Layer.merge(testLayer(), NodeHttpServer.layerTest))),
+        ),
+      ),
+    ),
 );

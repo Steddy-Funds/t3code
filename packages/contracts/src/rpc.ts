@@ -615,6 +615,7 @@ import {
   MailDetail,
   MailDeviceRegistration,
   MailDoneInput,
+  MailDraftVerdictInput,
   MailGuidelines,
   MailHasQuestionsError,
   MailHeldResult,
@@ -628,6 +629,7 @@ import {
   MailPushUnsubscribeInput,
   MailRemoveDeviceInput,
   MailReplyInput,
+  MailReplyKind,
   MailReplyRefusedError,
   MailSaveDraftInput,
   MailSaveDraftResult,
@@ -830,6 +832,7 @@ export const WS_METHODS = {
   mailboxDone: "mailbox.done",
   mailboxReply: "mailbox.reply",
   mailboxSaveDraft: "mailbox.saveDraft",
+  mailboxDraftVerdict: "mailbox.draftVerdict",
   mailboxDelay: "mailbox.delay",
   mailboxUndo: "mailbox.undo",
   mailboxAddFile: "mailbox.addFile",
@@ -2783,6 +2786,12 @@ const WsMailboxSaveDraftRpc = Rpc.make(WS_METHODS.mailboxSaveDraft, {
   error: Schema.Union([MailNotFoundError, MailboxError, EnvironmentAuthorizationError]),
 });
 
+const WsMailboxDraftVerdictRpc = Rpc.make(WS_METHODS.mailboxDraftVerdict, {
+  payload: MailDraftVerdictInput,
+  success: Schema.NullOr(MailReplyKind.fields.is),
+  error: EnvironmentAuthorizationError,
+});
+
 const WsMailboxDelayRpc = Rpc.make(WS_METHODS.mailboxDelay, {
   payload: MailDelayInput,
   error: Schema.Union([
@@ -3790,6 +3799,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsMailboxDoneRpc,
   WsMailboxReplyRpc,
   WsMailboxSaveDraftRpc,
+  WsMailboxDraftVerdictRpc,
   WsMailboxDelayRpc,
   WsMailboxUndoRpc,
   WsMailboxAddFileRpc,

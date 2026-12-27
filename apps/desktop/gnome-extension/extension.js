@@ -2,7 +2,6 @@ import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 import Meta from "gi://Meta";
 import Shell from "gi://Shell";
-import St from "gi://St";
 import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import { CaptureService, isWaylandSession } from "./captureService.js";
@@ -24,12 +23,6 @@ const XML = `<node><interface name="${NAME}">
     <arg name="animationStarted" type="b" direction="out"/>
   </method>
   <method name="Activate"><arg name="title" type="s" direction="in"/></method>
-  <method name="Animate">
-    <arg name="x" type="d" direction="in"/>
-    <arg name="y" type="d" direction="in"/>
-    <arg name="width" type="d" direction="in"/>
-    <arg name="height" type="d" direction="in"/>
-  </method>
 </interface></node>`;
 
 function busIdentity(method, name, resultType) {
@@ -59,7 +52,7 @@ function busIdentity(method, name, resultType) {
 const getNameOwner = (name) => busIdentity("GetNameOwner", name, "(s)");
 const getProcessId = (sender) => busIdentity("GetConnectionUnixProcessID", sender, "(u)");
 
-function takeSnapshot(animate) {
+function takeSnapshot() {
   // No await between reading identity and Shell taking its snapshot of the focused actor.
   const window = global.display.focus_window;
   if (!window || window.minimized || !window.get_compositor_private()) {
@@ -67,15 +60,6 @@ function takeSnapshot(animate) {
   }
   const app = Shell.WindowTracker.get_default().get_window_app(window);
   const bounds = window.get_frame_rect();
-  const bufferBounds = window.get_buffer_rect();
-  let content;
-  if (animate && St.Settings.get().enable_animations) {
-    try {
-      content = window.get_compositor_private().paint_to_content(null);
-    } catch (error) {
-      console.warn(`T3 capture preview unavailable: ${error.message}`);
-    }
-  }
   const metadata = JSON.stringify({
     title: window.get_title() ?? "",
     appName: app?.get_name() ?? "",
@@ -96,14 +80,6 @@ function takeSnapshot(animate) {
         resolve({
           png: stream.steal_as_bytes().get_data(),
           metadata,
-          content,
-          bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height },
-          bufferBounds: {
-            x: bufferBounds.x,
-            y: bufferBounds.y,
-            width: bufferBounds.width,
-            height: bufferBounds.height,
-          },
         });
       } catch (error) {
         reject(error);
@@ -153,11 +129,11 @@ export default class T3SnapShotExtension extends Extension {
       .catch((error) => invocation.return_dbus_error(`${NAME}.Failed`, error.message));
   }
 
-  CaptureWithFeedbackAsync([flash, animate], invocation) {
+  CaptureWithFeedbackAsync(_params, invocation) {
     void this._service
-      .capture(invocation.get_sender(), { flash, animate })
-      .then(({ png, metadata, animationStarted }) =>
-        invocation.return_value(new GLib.Variant("(aysb)", [png, metadata, animationStarted])),
+      .capture(invocation.get_sender(), true)
+      .then(({ png, metadata }) =>
+        invocation.return_value(new GLib.Variant("(aysb)", [png, metadata, false])),
       )
       .catch((error) => invocation.return_dbus_error(`${NAME}.Failed`, error.message));
   }
@@ -165,13 +141,6 @@ export default class T3SnapShotExtension extends Extension {
   ActivateAsync([title], invocation) {
     void this._feedback
       .activate(invocation.get_sender(), title)
-      .then(() => invocation.return_value(null))
-      .catch((error) => invocation.return_dbus_error(`${NAME}.Failed`, error.message));
-  }
-
-  AnimateAsync([x, y, width, height], invocation) {
-    void this._feedback
-      .animate(invocation.get_sender(), { x, y, width, height })
       .then(() => invocation.return_value(null))
       .catch((error) => invocation.return_dbus_error(`${NAME}.Failed`, error.message));
   }

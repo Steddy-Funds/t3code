@@ -72,6 +72,7 @@ const UserRow = Schema.Struct({
   ...messageRow,
   by: Schema.Literal("user"),
   message: Schema.fromJsonString(MailUserMessage),
+  answered: Schema.BooleanFromBit,
   arrival: Schema.NullOr(Schema.fromJsonString(MailArrival)),
   wait: Schema.NullOr(Schema.fromJsonString(MailWait)),
   refusals: NonNegativeInt,
@@ -504,6 +505,12 @@ const make = Effect.gen(function* () {
     said.author = 'agent' AND said.delivered_at IS NULL AND said.refused_at IS NULL
     AND said.disposition IS NOT 'cancelled'
   `);
+  const lastReplyPosition = (mailId: MailId) => sql`
+    SELECT MAX(position) FROM mailbox_outbox_message
+    WHERE mail_id = ${mailId} AND author = 'agent'
+      AND disposition IS NOT 'cancelled' AND refused_at IS NULL
+      AND (request_id IS NULL OR request_id NOT LIKE 'mail-turn:%')
+  `;
 
   const movedAt = Effect.fn("OutboxStore.movedAt")(function* (mailId: MailId, now: IsoDateTime) {
     yield* sql`UPDATE mailbox_outbox SET moved_at = ${now} WHERE mail_id = ${mailId}`;
@@ -651,6 +658,7 @@ const make = Effect.gen(function* () {
     said: Effect.fn("OutboxStore.said")(function* (mailId) {
       return yield* sql`
         SELECT ${agentColumns}, said.arrival_json AS "arrival", said.refusals AS "refusals",
+          COALESCE(said.position < (${lastReplyPosition(mailId)}), 0) AS "answered",
           NULLIF(held.wait_json, 'null') AS "wait"
         FROM mailbox_outbox_message said
         LEFT JOIN mailbox_outbox_wait held ON held.message_id = said.message_id
@@ -1019,13 +1027,7 @@ const make = Effect.gen(function* () {
     agentRepliedSince: Effect.fn("OutboxStore.agentRepliedSince")(function* (mailId, messageId) {
       const rows = yield* sql`
         SELECT 1 FROM mailbox_outbox_message
-        WHERE mail_id = ${mailId} AND author = 'agent'
-          AND disposition IS NOT 'cancelled' AND refused_at IS NULL
-          AND position > (
-            SELECT position FROM mailbox_outbox_message WHERE message_id = ${messageId}
-          )
-          AND (request_id IS NULL OR request_id NOT LIKE 'mail-turn:%')
-        LIMIT 1
+        WHERE message_id = ${messageId} AND position < (${lastReplyPosition(mailId)})
       `;
       return rows.length > 0;
     }),

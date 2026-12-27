@@ -9,6 +9,7 @@ import {
   type MailId,
   mailOpenAsks,
   type MailQuestion,
+  type MailReplyKind,
   type MailUserMessage,
   type ReviewCommentContextRecord,
 } from "@t3tools/contracts";
@@ -73,7 +74,9 @@ export interface MailReplyMessageInput {
   readonly firstMessageSummarized?: boolean;
   readonly timeZone?: string | undefined;
   readonly waitingReply?: { readonly body: string; readonly deliverAt: string } | undefined;
-  readonly earlier: ReadonlyArray<MailAgentMessage | MailUserMessage>;
+  readonly earlier: ReadonlyArray<
+    MailAgentMessage | (MailUserMessage & { readonly answered?: boolean })
+  >;
   readonly message: MailUserMessage;
   readonly originalPath: (seq: number, file: string) => string | undefined;
   readonly attached: ReadonlyMap<string, ChatAttachment>;
@@ -114,15 +117,19 @@ export const quoted = (words: string) => everyLineAfter("  > ", words);
 const agentMessages = (messages: MailReplyMessageInput["earlier"]) =>
   messages.filter((said) => said.by === "agent");
 
-const answerLine = (question: MailQuestion | undefined, id: string, answer: MailAnswer) => {
-  const asked = named(question?.question ?? id);
-  if ("typed" in answer) return `- ${asked}, in their own words:\n${quoted(answer.typed)}`;
-  if (answer.picked.length === 0) return `- ${asked}: none of these`;
-  const labels = answer.picked.map((picked) => {
+const pickedLabels = (question: MailQuestion | undefined, picks: readonly string[]) => {
+  if (picks.length === 0) return "none of these";
+  const labels = picks.map((picked) => {
     const option = question?.options.find(({ label, value }) => (value ?? label) === picked);
     return named(option?.label ?? picked);
   });
-  return `- ${asked}: ${labels.join(", ")}`;
+  return labels.join(", ");
+};
+
+const answerLine = (question: MailQuestion | undefined, id: string, answer: MailAnswer) => {
+  const asked = named(question?.question ?? id);
+  if ("typed" in answer) return `- ${asked}, in their own words:\n${quoted(answer.typed)}`;
+  return `- ${asked}: ${pickedLabels(question, answer.picked)}`;
 };
 
 const sidesOfPairs = (said: MailAgentMessage, name: string) =>
@@ -391,6 +398,51 @@ const onTheirClock = (at: string, timeZone?: string) =>
     ? at
     : DateTime.formatIsoZoned(DateTime.setZoneNamedUnsafe(DateTime.makeUnsafe(at), timeZone));
 
+export const replyKindLine = ({ is, by }: MailReplyKind) => {
+  if (by === "t3") return is === "chat" ? "T3 reads this as chat." : "T3 reads this as an answer.";
+  return is === "chat"
+    ? "The user chose to keep this mail open."
+    : "The user chose to send this as an answer.";
+};
+
+export const EARLIER_ANSWER_DUE =
+  "You still owe them an answer to what they wrote before this. Give it in this mail with `t3_mail`, action `reply`, even if there is nothing to say about their latest message.";
+
+export const isMailChat = (message: Pick<MailUserMessage, "kind" | "bundle">) =>
+  message.bundle === undefined && message.kind?.is === "chat";
+
+export const openChats = (earlier: MailReplyMessageInput["earlier"]) =>
+  earlier.filter(
+    (each): each is MailUserMessage => each.by === "user" && !each.answered && isMailChat(each),
+  );
+
+const earlierQuestion = (
+  { earlier, message, writtenBy, takesNoAnswer }: MailReplyMessageInput,
+  questions: readonly MailQuestion[],
+) => {
+  if (writtenBy !== "agent" || takesNoAnswer != null || isMailChat(message)) return [];
+  const chats = openChats(earlier);
+  if (chats.length === 0) return [];
+  const words = chats
+    .flatMap(({ reply }) => [
+      reply.text,
+      ...Object.entries(reply.answers).map(([id, answer]) =>
+        "typed" in answer
+          ? answer.typed
+          : pickedLabels(
+              questions.find((question) => question.id === id),
+              answer.picked,
+            ),
+      ),
+      ...reply.comments.map(({ text }) => text),
+      ...reply.files.map(({ name }) => name),
+      reply.action?.label,
+    ])
+    .filter(Boolean)
+    .join(" ");
+  return [EARLIER_ANSWER_DUE, quoted(truncate(onOneLine(words), QUOTE_MAX_CHARS))];
+};
+
 export const waitingReplyNotice = (
   reply: MailReplyMessageInput["waitingReply"],
   timeZone?: string,
@@ -405,6 +457,7 @@ const openingOf = ({
   writtenBy,
   title,
   mailId,
+  message,
   timeZone,
   takesNoAnswer = null,
 }: MailReplyMessageInput) => {
@@ -417,6 +470,14 @@ const openingOf = ({
           `The user wrote to you in your mail ${mail}, which ${isReturned ? "the policy agent had returned" : "had been withdrawn"}.`,
           `Go on by the user's words here${isReturned ? ": they come before the ones the policy agent quoted" : ""}. That mail takes no answer, and what you say in this thread doesn't reach it. Only if their words leave something open, send a new mail with \`t3_mail_send\` that asks for that. Otherwise send none, not even to say that it's done.`,
         ];
+      }
+      if (message.kind !== undefined && message.bundle === undefined) {
+        const { kind } = message;
+        const guidance =
+          kind.is === "chat"
+            ? "Always answer them in this mail with `t3_mail`, action `reply`, even if you answered in this thread. Address what they wrote. Do what they clearly decided, their picks count. The rest is still open: don't act on it. No receipt or progress update."
+            : `Do what they asked first. ${whenToReply(timeZone)}`;
+        return [`The user wrote in your mail ${mail}.`, `${replyKindLine(kind)} ${guidance}`];
       }
       return [
         `The user answered your mail ${mail}.`,
@@ -472,6 +533,7 @@ export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage
 
   const fromT3 = [
     openingOf(input).join("\n"),
+    ...earlierQuestion(input, questions),
     ...(takesNoAnswer === null ? waitingReplyNotice(input.waitingReply, input.timeZone) : []),
     ...(bundle === undefined
       ? []

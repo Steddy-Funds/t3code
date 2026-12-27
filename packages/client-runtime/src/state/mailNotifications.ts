@@ -1,7 +1,7 @@
 import {
-  mailNeedsAttention,
   type EnvironmentId,
   type MailId,
+  mailNeedsAttention,
   type MailStatus,
   type MailSummary,
 } from "@t3tools/contracts";

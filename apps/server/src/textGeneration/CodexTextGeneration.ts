@@ -281,6 +281,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     attachments,
     investigate,
     isAvailabilityCheck,
+    fallback,
     gatewayKey,
   }: TextGenerationOperations.Request<S>): Effect.fn.Return<
     S["Type"],
@@ -310,6 +311,12 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       const snapshot = yield* getSnapshot;
       const models = snapshot.models;
       const requestedModel = modelSelection.model;
+      if (fallback === false && !models.some(({ slug }) => slug === requestedModel)) {
+        return yield* new TextGenerationError({
+          operation,
+          detail: `This Codex login does not list ${requestedModel}.`,
+        });
+      }
       const listed = models.filter((candidate) => !candidate.isCustom);
       // An unlisted slug is one this account can't run, e.g. gpt-6-luna on a ChatGPT login.
       const requestedFamily = codexModelFamily(requestedModel);

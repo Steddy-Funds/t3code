@@ -28,7 +28,7 @@ it("rejects locked and non-Wayland sessions without taking a screenshot", async 
   expect(snapshots()).toBe(0);
 });
 
-it("prepares focus/effects only after pixels and identity have been captured", async () => {
+it("prepares focus only after pixels and identity have been captured", async () => {
   const events = [];
   const snapshot = { png: "pixels", metadata: "captured-window" };
   const { service } = fixture({
@@ -40,20 +40,12 @@ it("prepares focus/effects only after pixels and identity have been captured", a
       events.push("snapshot");
       return snapshot;
     },
-    beginFeedback: (sender, pid, captured, options) => {
-      expect([sender, pid, captured, options]).toEqual([
-        ":1.23",
-        42,
-        snapshot,
-        { flash: true, animate: true },
-      ]);
+    beginFeedback: (sender, pid) => {
+      expect([sender, pid]).toEqual([":1.23", 42]);
       events.push("feedback");
       return true;
     },
   });
-  expect(await service.capture(":1.23", { flash: true, animate: true })).toEqual({
-    ...snapshot,
-    animationStarted: true,
-  });
+  expect(await service.capture(":1.23", true)).toEqual(snapshot);
   expect(events).toEqual(["caller-pid", "snapshot", "feedback"]);
 });

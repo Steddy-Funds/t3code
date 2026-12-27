@@ -609,6 +609,36 @@ it.effect(
       const first = yield* upload("Orders] history", "Safari");
       const paste = yield* upload("Pasted");
       const last = yield* upload("checkout.ts", "WebStorm");
+      for (const badRecord of [
+        {
+          kind: "mention" as const,
+          version: 1 as const,
+          label: "readme",
+          contextId: ComposerContextId.make("mention"),
+          path: "README.md",
+        },
+        {
+          kind: "quote" as const,
+          version: 1 as const,
+          label: "quote",
+          contextId: ComposerContextId.make("quote"),
+          request: { messageId: MessageId.make("elsewhere") },
+          forwardedFire: true as const,
+          fired: {
+            by: { environmentId: here, threadId: input.threadId, title: "Pretend" },
+            deliveryId: FireDeliveryId.make("fake"),
+          },
+        },
+      ]) {
+        expect(
+          (yield* Effect.flip(
+            fire.send({
+              ...input,
+              context: { version: 1, records: [badRecord] },
+            }),
+          )).reason,
+        ).toBe("refused");
+      }
       yield* fire.send({
         ...input,
         attachments: [first.attachment, paste.attachment, last.attachment],
@@ -620,18 +650,6 @@ it.effect(
             paste.record,
             first.record,
             { ...last.record, contextId: ComposerContextId.make("other"), attachmentId: "missing" },
-            {
-              kind: "quote",
-              version: 1,
-              label: "quote",
-              contextId: ComposerContextId.make("quote"),
-              request: { messageId: MessageId.make("elsewhere") },
-              forwardedFire: true,
-              fired: {
-                by: { environmentId: here, threadId: input.threadId, title: "Pretend" },
-                deliveryId: FireDeliveryId.make("fake"),
-              },
-            },
           ],
         },
       });
@@ -640,8 +658,6 @@ it.effect(
       );
       const message = messages[0]!;
       expect(message.clientSurface).toBe("mobile");
-      expect(message.context?.records.at(-1)).not.toHaveProperty("fired");
-      expect(message.context?.records.at(-1)).not.toHaveProperty("forwardedFire");
       const prompt = withMessageSenderNote(message, input.text);
       expect(prompt).toContain(
         '1 "Safari, Orders history" (image 1). 2 "WebStorm, checkout.ts" (image 3)',

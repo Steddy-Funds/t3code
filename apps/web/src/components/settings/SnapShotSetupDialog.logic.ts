@@ -5,23 +5,6 @@ import type { MessageResolver } from "../../i18n/messages";
 
 export type CaptureSetupStep = "access" | "shortcut";
 
-export function captureSetupDesktopName(state: DesktopSnapShotState): string | undefined {
-  if (state.mode !== "portal") return undefined;
-  const desktop = state.linuxDesktop ?? captureSetupBackend(state);
-  switch (desktop) {
-    case "gnome":
-      return "GNOME";
-    case "kde":
-      return "KDE Plasma";
-    case "niri":
-      return "Niri";
-    case "hyprland":
-      return "Hyprland";
-    default:
-      return undefined;
-  }
-}
-
 export function captureSetupBackend(state: DesktopSnapShotState) {
   if (state.mode !== "portal") return "direct";
   if (state.linuxBackend === "niri") return "niri";
@@ -66,17 +49,17 @@ export function captureSetupCheckMessage(
   )
     return resolve(msg("Still unable to check access. See Advanced for help."));
   if (captureSetupBackend(state) === "picker") {
-    return resolve(msg("Ready. You'll choose a window each time."));
+    return resolve(msg("Choose a window each time."));
   }
   if (gnome && state.gnomeExtension?.status === "restart-required")
     return resolve(msg("Still waiting for you to sign out and back in."));
   return captureSetupAccessReady(state)
-    ? resolve(msg("Ready. Continue to choose your shortcut."))
+    ? resolve(msg("Access granted."))
     : resolve(msg("Not ready yet. Finish the step above."));
 }
 
 export function captureSetupShortcutReady(state: DesktopSnapShotState, unsaved: boolean): boolean {
-  if (unsaved || !captureSetupAccessReady(state)) return false;
+  if (unsaved) return false;
   if (state.linuxBackend === "hyprland") return Boolean(state.shortcutActionRegistered);
   return state.linuxBackend === "niri"
     ? Boolean(state.shortcutBinding)
@@ -87,6 +70,7 @@ export function captureSetupInitialStep(
   state: DesktopSnapShotState,
   requested: CaptureSetupStep | "resume" = "resume",
 ): CaptureSetupStep {
+  if (requested === "shortcut") return "shortcut";
   if (!captureSetupAccessReady(state)) return "access";
   if (requested === "resume") {
     // Disabled backends have not checked permissions; pickers need an explanation, not an active-window
@@ -99,8 +83,4 @@ export function captureSetupInitialStep(
     return "shortcut";
   }
   return requested;
-}
-
-export function captureSetupShouldDisableOnClose(wasEnabled: boolean, completed: boolean): boolean {
-  return !wasEnabled && !completed;
 }

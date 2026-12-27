@@ -1,5 +1,3 @@
-// oxlint-disable effecttsgo/global-timers -- Capture timeouts and Electron overlay animation timers run at native callback boundaries outside Effect fibers.
-
 import { pipe } from "effect/Function";
 import {
   DEFAULT_CLIENT_SETTINGS,
@@ -18,7 +16,8 @@ import {
   type SnapShotModifier,
   type SnapShotModifierPairShortcut,
   type SnapShotShortcut,
-  type DesktopSnapShotEvent,
+  type DesktopFireKeyEvent,
+  type DesktopFireCaptureEvent,
   type DesktopSnapShotId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -41,10 +40,13 @@ import * as Electron from "electron";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
+import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import { getFireFrontmostState } from "../fire/DesktopFirePanel.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
+import * as IpcChannels from "../ipc/channels.ts";
 import { startGlobalShiftShortcutProcess } from "./GlobalShiftShortcutProcess.ts";
 import { startMacModifierPairShortcutProcess } from "./MacModifierPairShortcutProcess.ts";
-import { activeWindow, type ActiveWindow } from "./ActiveWindow.ts";
+import { activeWindow, macCaptureTarget, type ActiveWindow } from "./ActiveWindow.ts";
 import { captureMacWindowSnapshot, type MacSnapShotSource } from "./MacSnapShot.ts";
 import type { LinuxCaptureFeedback, LinuxWindowMetadata } from "./LinuxSnapShot.ts";
 import { niriSocketPath } from "./NiriSnapShot.ts";
@@ -75,14 +77,12 @@ import {
   type RegionSnapShotPool,
   type RegionSnapShotSource,
 } from "./RegionSnapShot.ts";
-import { type SnapShotAnimationDestination, SnapShotTransition } from "./SnapShotTransition.ts";
 import {
   type AccessibilityProcessPool,
   makeSnapShotAccessibilityProcessPool,
 } from "./SnapShotAccessibilityProcess.ts";
 import * as MacPermissions from "../permissions/MacPermissions.ts";
 import { MAC_PERMISSION_SETTINGS_URLS } from "../permissions/MacPermission.ts";
-import { showWindowsCaptureOverlay } from "./WindowsCaptureFeedback.ts";
 
 import {
   boundedSnapShotString,
@@ -101,11 +101,7 @@ const MAX_CAPTURE_WIDTH = 2_560;
 const MAX_CAPTURE_HEIGHT = 1_600;
 const SHORTCUT_COOLDOWN_NS = 200_000_000n;
 const WAYLAND_MODIFIER_PAIR_UNAVAILABLE_MESSAGE =
-  "Modifier-pair shortcuts aren't available in this Wayland session. Choose another shortcut or use Take snapshot from the command palette.";
-const FLASH_ANIMATION_DURATION_MS = 180;
-const FLASH_STATIC_DURATION_MS = 60;
-const FLASH_FRAME_INTERVAL_MS = 16;
-const FLASH_PEAK_OPACITY = 0.08;
+  "This desktop needs another shortcut outside T3 Code.";
 const MAC_SCREEN_CAPTURE_SETTINGS_URL = MAC_PERMISSION_SETTINGS_URLS["screen-recording"];
 const MAC_SCREEN_CAPTURE_PERMISSION_MESSAGE =
   "Allow Screen Recording in System Settings, then restart T3 Code.";
@@ -113,12 +109,6 @@ const MAC_ACCESSIBILITY_PERMISSION_MESSAGE =
   "Allow Accessibility in System Settings, then restart T3 Code.";
 const MAC_BOTH_PERMISSIONS_MESSAGE =
   "Allow Accessibility and Screen Recording in System Settings, then restart T3 Code.";
-const MAC_PERMISSION_MESSAGES = new Set([
-  MAC_SCREEN_CAPTURE_PERMISSION_MESSAGE,
-  MAC_ACCESSIBILITY_PERMISSION_MESSAGE,
-  MAC_BOTH_PERMISSIONS_MESSAGE,
-]);
-
 const decodePendingCapture = Schema.decodeUnknownEffect(DesktopPendingSnapShot);
 
 const PendingCaptureJson = Schema.fromJsonString(DesktopPendingSnapShot);
@@ -129,7 +119,6 @@ const DesktopSnapShotOperation = Schema.Literals([
   "read",
   "acknowledge",
   "unsupported",
-  "disabled",
   "no-window-selected",
   "window-unavailable",
   "setup-required",
@@ -153,15 +142,13 @@ export class DesktopSnapShotError extends Schema.TaggedError<DesktopSnapShotErro
       case "acknowledge":
         return "Could not remove the snapshot.";
       case "unsupported":
-        return "SnapShots are not supported here.";
-      case "disabled":
-        return "Enable SnapShots in Settings first.";
+        return "Screenshots are not supported here.";
       case "no-window-selected":
         return "No window was selected.";
       case "window-unavailable":
         return "The active window is not available for capture.";
       case "setup-required":
-        return "Finish SnapShot setup in Settings → SnapShots.";
+        return "Finish screenshot setup in Settings → Fire and forget.";
       case "capture":
         return "Could not capture the active window.";
     }
@@ -175,7 +162,7 @@ class SnapShotShortcutError extends Schema.TaggedError<SnapShotShortcutError>()(
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Could not register the SnapShot shortcut.";
+    return "Could not register the Fire and forget shortcut.";
   }
 }
 
@@ -208,17 +195,16 @@ export class DesktopSnapShot extends Context.Service<
       shortcut: SnapShotShortcut,
     ) => Effect.Effect<DesktopSnapShotShortcutAvailability>;
     readonly setShortcutSuppressed: (suppressed: boolean) => Effect.Effect<void>;
-    readonly capture: Effect.Effect<void, DesktopSnapShotError>;
+    readonly requestFireCapture: Effect.Effect<
+      { readonly captureId: DesktopSnapShotId },
+      DesktopSnapShotError
+    >;
     readonly listPending: Effect.Effect<
       ReadonlyArray<DesktopPendingSnapShot>,
       DesktopSnapShotError
     >;
     readonly read: (id: string) => Effect.Effect<DesktopSnapShotValue, DesktopSnapShotError>;
-    readonly setAnimationDestination: (
-      id: string,
-      destination: SnapShotAnimationDestination,
-    ) => Effect.Effect<void>;
-    readonly dismissAnimation: (id: string) => Effect.Effect<void>;
+    readonly discard: (id: string) => Effect.Effect<void, DesktopSnapShotError>;
     readonly acknowledge: (id: string) => Effect.Effect<void, DesktopSnapShotError>;
   }
 >()("@t3tools/desktop/snapShot/DesktopSnapShot") {}
@@ -298,19 +284,10 @@ function macCommandFailure(cause: unknown) {
     : ({ status: "failed" } as const);
 }
 
-type SnapShotSystemAnimationSettings = Pick<
-  ReturnType<typeof Electron.systemPreferences.getAnimationSettings>,
-  "prefersReducedMotion" | "shouldRenderRichAnimation"
->;
-
 function captureMode(platform: NodeJS.Platform): DesktopSnapShotState["mode"] {
   if (platform === "linux")
     return isWaylandSession(platform, process.env) ? "portal" : "unavailable";
   return platform === "darwin" || platform === "win32" ? "direct" : "unavailable";
-}
-
-function shouldAnimateSnapShot(settings: SnapShotSystemAnimationSettings): boolean {
-  return settings.shouldRenderRichAnimation && !settings.prefersReducedMotion;
 }
 
 function snapShotThumbnailSize(active: ActiveWindow | undefined): Electron.Size {
@@ -411,17 +388,6 @@ function macPermissionMessage(
   return permissions.screenRecording ? null : MAC_SCREEN_CAPTURE_PERMISSION_MESSAGE;
 }
 
-function currentMacSnapShotPermissionMessage(includeAccessibility: boolean): string | null {
-  return macPermissionMessage(
-    {
-      screenRecording: Electron.systemPreferences.getMediaAccessStatus("screen") === "granted",
-      accessibility:
-        !includeAccessibility || Electron.systemPreferences.isTrustedAccessibilityClient(false),
-    },
-    includeAccessibility,
-  );
-}
-
 async function requestMacSnapShotPermissions(
   includeAccessibility: boolean,
 ): Promise<string | null> {
@@ -452,282 +418,102 @@ async function captureSource({
   mode,
   captureId,
   platform,
-  settings,
-  flash,
-  transition,
+  active,
+  includeAccessibility,
   imageTempPath,
   linuxAppId,
   kdeCapturePaths,
   hyprlandCapturePaths,
   accessibilityProcessPool,
   regionSnapShotPool,
-  prepareReveal,
-  onLinuxFeedback,
 }: {
   mode: DesktopSnapShotState["mode"];
   captureId: string;
   platform: NodeJS.Platform;
-  settings: ClientSettings;
-  flash: SnapShotFlash;
-  transition: SnapShotTransition;
+  active: ActiveWindow | undefined;
+  includeAccessibility: boolean;
   imageTempPath: string;
   linuxAppId: string;
   kdeCapturePaths: KdeCapturePaths;
   hyprlandCapturePaths: HyprlandCapturePaths;
   accessibilityProcessPool: AccessibilityProcessPool;
   regionSnapShotPool: RegionSnapShotPool;
-  prepareReveal: () => Promise<void>;
-  onLinuxFeedback: (feedback: LinuxCaptureFeedback) => void;
 }) {
-  let active: ActiveWindow | undefined;
   let linuxWindow: LinuxWindowMetadata | undefined;
   let linuxFeedback: LinuxCaptureFeedback | undefined;
-  let linuxActivationFailure: { readonly cause: unknown } | undefined;
-  const destinationWindow =
-    Electron.BrowserWindow.getFocusedWindow() ??
-    Electron.BrowserWindow.getAllWindows().find((window) => !window.isDestroyed());
-  const destinationWindowBounds = destinationWindow?.getBounds();
-  {
-    const revealPreparation =
-      platform === "win32" ? prepareReveal().catch(() => undefined) : Promise.resolve();
-    if (mode === "direct") {
-      active = await activeWindow(platform);
+  let source: MacSnapShotSource | RegionSnapShotSource | Electron.DesktopCapturerSource;
+  let png: Buffer;
+  let imageTempReady = false;
+  if (platform === "darwin") {
+    if (!active) {
+      throw new DesktopSnapShotError({ operation: "window-unavailable", captureId });
     }
-
-    let source: MacSnapShotSource | RegionSnapShotSource | Electron.DesktopCapturerSource;
-    let png: Buffer;
-    let imageTempReady = false;
-    if (platform === "darwin") {
-      if (!active) {
-        throw new DesktopSnapShotError({ operation: "window-unavailable", captureId });
-      }
-      ({ source, png } = await captureMacWindowSnapshot(
-        active,
-        imageTempPath,
-        snapShotThumbnailSize(active),
-      ));
-      imageTempReady = true;
-    } else if (mode === "direct") {
-      if (!active) {
-        throw new DesktopSnapShotError({ operation: "window-unavailable", captureId });
-      }
-      ({ source, png } = await captureRegionWindowSnapshot(
-        regionSnapShotPool,
-        active,
-        snapShotThumbnailSize(active),
-      ));
-    } else {
-      const { captureLinuxWindow } = await import("./LinuxSnapShot.ts");
-      const snapshot = await captureLinuxWindow(
-        linuxAppId,
-        {
-          flash: settings.snapShotFlash,
-          animate:
-            settings.snapShotAnimations &&
-            shouldAnimateSnapShot(Electron.systemPreferences.getAnimationSettings()),
-        },
-        kdeCapturePaths,
-        hyprlandCapturePaths,
-      );
-      if (snapshot) {
-        linuxFeedback = snapshot.feedback;
-        if (linuxFeedback) onLinuxFeedback(linuxFeedback);
-        linuxWindow = snapshot.window;
-        source = { name: linuxWindow?.title || "Active window" };
-        png = snapshot.png;
-      } else {
-        const [selected] = await Electron.desktopCapturer.getSources({
-          types: ["window", "screen"],
-          thumbnailSize: snapShotThumbnailSize(active),
-          fetchWindowIcons: true,
-        });
-        if (!selected || selected.thumbnail.isEmpty()) {
-          throw new DesktopSnapShotError({
-            operation: "no-window-selected",
-            captureId,
-          });
-        }
-        source = selected;
-        png = selected.thumbnail.toPNG();
-      }
-    }
-    const accessibleIdentity = active
-      ? active
-      : linuxWindow?.processId
-        ? {
-            title: linuxWindow.title,
-            bounds: linuxWindow.bounds,
-            ...(linuxWindow.clientBounds ? { clientBounds: linuxWindow.clientBounds } : {}),
-            owner: { processId: linuxWindow.processId },
-            ...(linuxWindow.accessibilityBoundsReliable === false
-              ? { accessibilityBoundsReliable: false }
-              : {}),
-          }
-        : undefined;
-    const accessibilityRead =
-      accessibleIdentity && settings.snapShotIncludeAccessibility
-        ? accessibilityProcessPool.read({
-            active: accessibleIdentity,
-            platform,
-            sourceTitle: source.name,
-            imageSize: snapShotImageSize(png, active?.bounds ?? accessibleIdentity.bounds),
-          })
-        : undefined;
-    if (accessibilityRead) {
-      await accessibilityRead.started;
-    }
-    const contextPromise = accessibilityRead?.result ?? Promise.resolve(undefined);
-    await revealPreparation;
-    if (linuxFeedback && destinationWindow && !destinationWindow.isDestroyed()) {
-      if (destinationWindow.isMinimized()) destinationWindow.restore();
-      if (!destinationWindow.isVisible()) destinationWindow.show();
-      await linuxFeedback.activate(destinationWindow.getTitle()).catch((cause: unknown) => {
-        linuxActivationFailure = { cause };
-      });
-    }
-    const animationStarted =
-      linuxFeedback?.animationStarted ??
-      (await showCaptureFeedback(
-        transition,
-        flash,
-        captureId,
-        `data:image/png;base64,${png.toString("base64")}`,
-        settings,
-        active,
-        platform,
-        destinationWindowBounds,
-      ));
-    return {
-      source,
+    ({ source, png } = await captureMacWindowSnapshot(
       active,
-      linuxWindow,
-      linuxActivationFailure,
-      contextPromise,
-      animationStarted,
-      png,
-      imageTempReady,
-    };
-  }
-}
-
-function createSnapShotFlashWindow(bounds: Electron.Rectangle): Electron.BaseWindow {
-  const window = new Electron.BaseWindow({
-    ...bounds,
-    alwaysOnTop: true,
-    focusable: false,
-    frame: false,
-    hasShadow: false,
-    resizable: false,
-    show: false,
-    skipTaskbar: true,
-    backgroundColor: "#ffffff",
-    opacity: FLASH_PEAK_OPACITY,
-    transparent: false,
-  });
-  window.setIgnoreMouseEvents(true);
-  return window;
-}
-
-class SnapShotFlash {
-  private flashWindow: Electron.BaseWindow | undefined;
-  private animationTimer: ReturnType<typeof setInterval> | undefined;
-  private closeTimer: ReturnType<typeof setTimeout> | undefined;
-  private readonly showWindow: (window: Electron.BaseWindow) => void;
-
-  constructor(
-    showWindow: (window: Electron.BaseWindow) => void = (window) => window.showInactive(),
-  ) {
-    this.showWindow = showWindow;
-  }
-
-  showAnimated(bounds: Electron.Rectangle): Promise<void> {
-    return this.show(bounds, true, FLASH_ANIMATION_DURATION_MS);
-  }
-
-  showStatic(bounds: Electron.Rectangle): Promise<void> {
-    return this.show(bounds, false, FLASH_STATIC_DURATION_MS);
-  }
-
-  dispose(): void {
-    if (this.animationTimer) clearInterval(this.animationTimer);
-    if (this.closeTimer) clearTimeout(this.closeTimer);
-    this.animationTimer = undefined;
-    this.closeTimer = undefined;
-    if (this.flashWindow && !this.flashWindow.isDestroyed()) this.flashWindow.destroy();
-    this.flashWindow = undefined;
-  }
-
-  private async show(
-    bounds: Electron.Rectangle,
-    animated: boolean,
-    durationMs: number,
-  ): Promise<void> {
-    this.dispose();
-    const window = createSnapShotFlashWindow(bounds);
-    this.flashWindow = window;
-    if (window.isDestroyed()) return;
-    this.showWindow(window);
-    if (animated) {
-      let opacity = FLASH_PEAK_OPACITY;
-      this.animationTimer = setInterval(() => {
-        if (window.isDestroyed()) return this.dispose();
-        opacity = Math.max(
-          0,
-          opacity - (FLASH_PEAK_OPACITY * FLASH_FRAME_INTERVAL_MS) / durationMs,
-        );
-        window.setOpacity(opacity);
-      }, FLASH_FRAME_INTERVAL_MS);
+      imageTempPath,
+      snapShotThumbnailSize(active),
+    ));
+    imageTempReady = true;
+  } else if (mode === "direct") {
+    if (!active) {
+      throw new DesktopSnapShotError({ operation: "window-unavailable", captureId });
     }
-    this.closeTimer = setTimeout(() => {
-      if (this.flashWindow === window) this.dispose();
-    }, durationMs);
-  }
-}
-
-function snapShotFlashBounds(
-  active: ActiveWindow | undefined,
-  platform: NodeJS.Platform,
-): Electron.Rectangle {
-  if (!active) return Electron.screen.getPrimaryDisplay().bounds;
-  return platform === "win32"
-    ? Electron.screen.screenToDipRect(null, active.bounds)
-    : active.bounds;
-}
-
-async function showCaptureFeedback(
-  transition: SnapShotTransition,
-  flash: SnapShotFlash,
-  captureId: string,
-  snapshotDataUrl: string,
-  settings: ClientSettings,
-  active: ActiveWindow | undefined,
-  platform: NodeJS.Platform,
-  destinationWindowBounds?: Electron.Rectangle,
-): Promise<boolean> {
-  // Wayland does not let this client position overlays on another app's window.
-  if (platform === "linux") return false;
-  const bounds = snapShotFlashBounds(active, platform);
-  const animationsEnabled =
-    settings.snapShotAnimations &&
-    shouldAnimateSnapShot(Electron.systemPreferences.getAnimationSettings());
-  if (animationsEnabled) {
-    try {
-      await transition.begin(
-        captureId,
-        bounds,
-        snapshotDataUrl,
-        settings.snapShotFlash,
-        destinationWindowBounds,
-      );
-      return true;
-    } catch {
-      transition.dispose();
+    ({ source, png } = await captureRegionWindowSnapshot(
+      regionSnapShotPool,
+      active,
+      snapShotThumbnailSize(active),
+    ));
+  } else {
+    const { captureLinuxWindow } = await import("./LinuxSnapShot.ts");
+    const snapshot = await captureLinuxWindow(linuxAppId, kdeCapturePaths, hyprlandCapturePaths);
+    if (snapshot) {
+      linuxFeedback = snapshot.feedback;
+      linuxWindow = snapshot.window;
+      source = { name: linuxWindow?.title || "Active window" };
+      png = snapshot.png;
+    } else {
+      const [selected] = await Electron.desktopCapturer.getSources({
+        types: ["window", "screen"],
+        thumbnailSize: snapShotThumbnailSize(active),
+        fetchWindowIcons: true,
+      });
+      if (!selected || selected.thumbnail.isEmpty()) {
+        throw new DesktopSnapShotError({
+          operation: "no-window-selected",
+          captureId,
+        });
+      }
+      source = selected;
+      png = selected.thumbnail.toPNG();
     }
   }
-  if (!settings.snapShotFlash) return false;
-  const playback = animationsEnabled ? flash.showAnimated(bounds) : flash.showStatic(bounds);
-  await playback.catch(() => undefined);
-  return false;
+  const accessibleIdentity = active
+    ? active
+    : linuxWindow?.processId
+      ? {
+          title: linuxWindow.title,
+          bounds: linuxWindow.bounds,
+          ...(linuxWindow.clientBounds ? { clientBounds: linuxWindow.clientBounds } : {}),
+          owner: { processId: linuxWindow.processId },
+          ...(linuxWindow.accessibilityBoundsReliable === false
+            ? { accessibilityBoundsReliable: false }
+            : {}),
+        }
+      : undefined;
+  const accessibilityRead =
+    accessibleIdentity && includeAccessibility
+      ? accessibilityProcessPool.read({
+          active: accessibleIdentity,
+          platform,
+          sourceTitle: source.name,
+          imageSize: snapShotImageSize(png, active?.bounds ?? accessibleIdentity.bounds),
+        })
+      : undefined;
+  if (accessibilityRead) {
+    await accessibilityRead.started;
+  }
+  const contextPromise = accessibilityRead?.result ?? Promise.resolve(undefined);
+  return { source, active, linuxWindow, linuxFeedback, contextPromise, png, imageTempReady };
 }
 
 function observedPairMessage(
@@ -765,7 +551,9 @@ export const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const permissions = yield* MacPermissions.MacPermissions;
   const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
+  const electronWindow = yield* ElectronWindow.ElectronWindow;
   const desktopWindow = yield* DesktopWindow.DesktopWindow;
+  const scope = yield* Effect.scope;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
@@ -781,11 +569,10 @@ export const make = Effect.gen(function* () {
   const configurationMutex = yield* Semaphore.make(1);
   // Early IPC reads wait for saved shortcut state; later permission dialogs must not block them.
   const startupReady = yield* Latch.make(true);
-  const context = yield* Effect.context<
-    DesktopEnvironment.DesktopEnvironment | DesktopWindow.DesktopWindow
-  >();
-  const runPromise = Effect.runPromiseWith(context);
-  const captureDirectory = path.join(environment.stateDir, "snap-shots");
+  const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+  const captureDirectory = path.join(environment.stateDir, "fire-captures");
+  const legacyDirectory = path.join(environment.stateDir, "snap-shots");
+  const inFlight = new Map<string, { discarded: boolean; disabled: boolean }>();
   const linuxAppId = environment.linuxDesktopEntryName.replace(/\.desktop$/, "");
   const home = yield* HostProcess.HomeDirectory;
   // Shell discovery can replace XDG_CURRENT_DESKTOP after startup, so read the live env per state.
@@ -837,28 +624,21 @@ export const make = Effect.gen(function* () {
   let shortcutSuppressed = false;
   let lastShortcutAt: bigint | undefined;
   let stopShiftShortcut: (() => void) | undefined;
-  const showCaptureWindow =
-    environment.platform === "win32" ? showWindowsCaptureOverlay : undefined;
-  const flash = new SnapShotFlash(showCaptureWindow);
-  const transition = new SnapShotTransition({
-    showWindow: showCaptureWindow,
-    waitForCompositorFrame: environment.platform === "win32",
-    // Transparent Windows surfaces must not resize while their compositor animation is running.
-    boundOverlayToCaptureDisplays: environment.platform !== "linux",
-    alwaysOnTopLevel: environment.platform === "linux" ? undefined : "pop-up-menu",
-  });
-  let linuxFeedback: { id: string; feedback: LinuxCaptureFeedback } | undefined;
-  const closeLinuxFeedback = (id?: string) => {
-    if (!linuxFeedback || (id !== undefined && linuxFeedback.id !== id)) return;
-    linuxFeedback.feedback.close();
+  let linuxFeedback: LinuxCaptureFeedback | undefined;
+  const closeLinuxFeedback = () => {
+    linuxFeedback?.close();
     linuxFeedback = undefined;
   };
-  const completeLinuxFeedback = async (id: string) => {
-    if (linuxFeedback?.id !== id) return;
-    const pending = linuxFeedback;
-    await pending.feedback.complete().catch(() => undefined);
-    if (linuxFeedback === pending) linuxFeedback = undefined;
-  };
+
+  if (environment.platform === "linux") {
+    yield* desktopWindow.setFirePanelAfterShowHook(async (panel) => {
+      const feedback = linuxFeedback;
+      linuxFeedback = undefined;
+      if (!feedback) return;
+      const { activateFireCaptureTarget } = await import("./LinuxSnapShot.ts");
+      await activateFireCaptureTarget(panel, feedback);
+    });
+  }
 
   const startPairShortcutProcess = (
     modifier: SnapShotModifier,
@@ -881,16 +661,11 @@ export const make = Effect.gen(function* () {
     stopShiftShortcut = undefined;
   };
 
-  const emit = (event: DesktopSnapShotEvent) =>
-    desktopWindow.dispatchSnapShotEvent(event).pipe(Effect.ignoreCause);
-  const setFailure = (message: string, captureId?: string) =>
-    Ref.update(stateRef, (state) => ({ ...state, message })).pipe(
-      Effect.andThen(
-        emit(
-          captureId ? { type: "failed", id: captureId as DesktopSnapShotId } : { type: "failed" },
-        ),
-      ),
-    );
+  const dispatch = (channel: string, payload?: DesktopFireKeyEvent | DesktopFireCaptureEvent) =>
+    desktopWindow.dispatchRendererEvent(channel, payload, { reveal: false }).pipe(Effect.ignore);
+  const shortcutChanged = dispatch(IpcChannels.SNAP_SHOT_SHORTCUT_CHANGED_CHANNEL);
+  const emitCapture = (event: DesktopFireCaptureEvent) =>
+    dispatch(IpcChannels.FIRE_CAPTURE_CHANNEL, event);
   const setShortcutFailure = (shortcutMessage: string) =>
     Effect.sync(() => {
       shortcutVerified = false;
@@ -902,72 +677,86 @@ export const make = Effect.gen(function* () {
           shortcutMessage,
         })),
       ),
-      Effect.andThen(emit({ type: "failed" })),
+      Effect.andThen(shortcutChanged),
     );
 
-  const discardCapture = Effect.fn("desktop.snapShot.discardCapture")(function* (id: string) {
-    closeLinuxFeedback(id);
-    transition.dismiss(id);
+  const removeCapture = Effect.fn("desktop.snapShot.removeCapture")(function* (id: string) {
     yield* Effect.forEach(
-      [`${id}.png`, `${id}.tmp.png`, `${id}.json`, `${id}.json.tmp`],
-      (name) => fileSystem.remove(path.join(captureDirectory, name), { force: true }),
-      { concurrency: "unbounded", discard: true },
-    ).pipe(Effect.ignore);
+      [".json", ".png", ".tmp.png", ".json.tmp"],
+      (extension) =>
+        fileSystem.remove(path.join(captureDirectory, id + extension), { force: true }),
+      { discard: true },
+    ).pipe(
+      Effect.mapError(
+        (cause) => new DesktopSnapShotError({ operation: "acknowledge", captureId: id, cause }),
+      ),
+    );
+  });
+  const discardCapture = Effect.fn("desktop.snapShot.discardCapture")(function* (id: string) {
+    const pending = inFlight.get(id);
+    if (pending) pending.discarded = true;
+    yield* removeCapture(id);
   });
 
+  const cleanCaptures = (directory: string, legacy: boolean) =>
+    fileSystem.readDirectory(directory).pipe(
+      Effect.flatMap((names) => {
+        const files = new Set(names);
+        return Effect.forEach(
+          names.filter((name) => {
+            const match = /^([0-9a-f-]+)\.(png|tmp\.png|json|json\.tmp)$/i.exec(name);
+            if (!match) return false;
+            if (legacy || match[2] === "tmp.png" || match[2] === "json.tmp") return true;
+            return !files.has(`${match[1]}.json`) || !files.has(`${match[1]}.png`);
+          }),
+          (name) => fileSystem.remove(path.join(directory, name), { force: true }),
+          { discard: true },
+        );
+      }),
+      Effect.catchTags({
+        PlatformError: (error) =>
+          error.reason._tag === "NotFound"
+            ? Effect.void
+            : Effect.logWarning("Could not clean up incomplete capture files."),
+      }),
+    );
+
   const prepareCapture = Effect.fn("desktop.snapShot.prepareCapture")(function* (
+    id: DesktopSnapShotId,
     settings: ClientSettings,
+    active: ActiveWindow | undefined,
   ) {
-    const id = yield* random.uuidV4().pipe(Effect.mapError((cause) => captureFailure(cause)));
     const mode = captureMode(environment.platform);
     if (mode === "unavailable") {
       return yield* new DesktopSnapShotError({ operation: "unsupported", captureId: id });
     }
-    const imageTempPath = path.join(captureDirectory, `${id}.tmp.png`);
-
-    return yield* Effect.gen(function* () {
-      // Retire feedback before capture so rapid captures cannot photograph the previous overlay.
-      closeLinuxFeedback();
-      flash.dispose();
-      transition.dispose();
-      yield* fileSystem.makeDirectory(captureDirectory, { recursive: true });
-      yield* emit({ type: "requested", id: id as DesktopSnapShotId });
-      const snapshot = yield* Effect.tryPromise({
-        try: () =>
-          captureSource({
-            mode,
-            captureId: id,
-            platform: environment.platform,
-            settings,
-            flash,
-            transition,
-            imageTempPath,
-            linuxAppId,
-            kdeCapturePaths,
-            hyprlandCapturePaths,
-            accessibilityProcessPool,
-            regionSnapShotPool,
-            prepareReveal: () => runPromise(desktopWindow.prepareCaptureReveal),
-            onLinuxFeedback: (feedback) => {
-              linuxFeedback = { id, feedback };
-            },
-          }),
-        catch: (cause) => captureFailure(cause, id),
-      });
-      const capturedAt = yield* DateTime.now.pipe(Effect.map(DateTime.formatIso));
-      if (snapshot.linuxActivationFailure) {
-        yield* Effect.logWarning(
-          "The compositor could not activate T3 Code after the snapshot",
-          snapshot.linuxActivationFailure.cause,
-        );
-      }
-      if (snapshot.animationStarted) {
-        yield* emit({ type: "started", id: id as DesktopSnapShotId });
-      } else {
-        yield* desktopWindow.activate.pipe(Effect.ignoreCause);
-      }
-      return { id, capturedAt, ...snapshot };
-    }).pipe(Effect.mapError((cause) => captureFailure(cause, id)));
+    yield* fileSystem
+      .makeDirectory(captureDirectory, { recursive: true })
+      .pipe(Effect.mapError((cause) => captureFailure(cause, id)));
+    const includeAccessibility =
+      settings.snapShotIncludeAccessibility &&
+      (environment.platform !== "darwin" ||
+        Electron.systemPreferences.isTrustedAccessibilityClient(false));
+    const snapshot = yield* Effect.tryPromise({
+      try: () =>
+        captureSource({
+          mode,
+          captureId: id,
+          platform: environment.platform,
+          active,
+          includeAccessibility,
+          imageTempPath: path.join(captureDirectory, id + ".tmp.png"),
+          linuxAppId,
+          kdeCapturePaths,
+          hyprlandCapturePaths,
+          accessibilityProcessPool,
+          regionSnapShotPool,
+        }),
+      catch: (cause) => captureFailure(cause, id),
+    });
+    linuxFeedback = snapshot.linuxFeedback;
+    const capturedAt = yield* DateTime.now.pipe(Effect.map(DateTime.formatIso));
+    return { id, capturedAt, ...snapshot };
   });
 
   const persistCapture = Effect.fn("desktop.snapShot.persistCapture")(function* (
@@ -980,9 +769,15 @@ export const make = Effect.gen(function* () {
     const metadataPath = path.join(captureDirectory, `${id}.json`);
 
     yield* Effect.gen(function* () {
-      const accessibilityContext = yield* Effect.promise(() => contextPromise);
-      const appIconDataUrl = yield* Effect.promise(() =>
-        iconDataUrl(source, active, environment.platform),
+      const [accessibilityContext, appIconDataUrl] = yield* Effect.all(
+        [
+          Effect.promise(() => contextPromise.catch(() => undefined)).pipe(
+            Effect.timeoutOption("3 seconds"),
+            Effect.map(Option.getOrUndefined),
+          ),
+          Effect.promise(() => iconDataUrl(source, active, environment.platform)),
+        ],
+        { concurrency: "unbounded" },
       );
       const appIdentifier = boundedSnapShotString(
         active?.platform === "macos" ? active.owner.bundleId : linuxWindow?.appIdentifier,
@@ -1024,54 +819,117 @@ export const make = Effect.gen(function* () {
     }).pipe(Effect.mapError((cause) => captureFailure(cause, id)));
   });
 
-  const capture = Effect.gen(function* () {
+  const beginCapture = Effect.fn("desktop.snapShot.beginCapture")(function* (
+    trigger: "shortcut" | "request",
+  ) {
     const settings = yield* Ref.get(settingsRef);
-    if (!settings.snapShotEnabled) {
-      return yield* new DesktopSnapShotError({ operation: "disabled" });
+    const id = yield* random.uuidV4().pipe(Effect.mapError((cause) => captureFailure(cause)));
+    const mac = environment.platform === "darwin";
+    const off =
+      !settings.fireScreenshot || captureMode(environment.platform) === "unavailable"
+        ? "disabled"
+        : mac && Electron.systemPreferences.getMediaAccessStatus("screen") !== "granted"
+          ? "permission"
+          : undefined;
+    closeLinuxFeedback();
+    const target =
+      mac && (!off || trigger === "shortcut")
+        ? yield* Effect.promise(() => macCaptureTarget(!off).catch(() => undefined))
+        : undefined;
+    const main = yield* electronWindow.main;
+    const inFront =
+      target?.inFront ??
+      (trigger === "shortcut" && Option.isSome(main)
+        ? (yield* Effect.promise(() => getFireFrontmostState(main.value))).inFront
+        : false);
+    if (!off && !mac && (yield* desktopWindow.hideVisibleFirePanels())) {
+      yield* Effect.sleep("34 millis");
     }
-    const prepared = yield* prepareCapture(settings).pipe(
-      Effect.tapError((error) =>
-        (error.captureId ? discardCapture(error.captureId) : Effect.void).pipe(
-          Effect.andThen(setFailure(error.message, error.captureId)),
+    const active = mac
+      ? target?.active
+      : !off && environment.platform === "win32"
+        ? yield* Effect.promise(() => activeWindow("win32").catch(() => undefined))
+        : undefined;
+    const show = (linuxWindow?: LinuxWindowMetadata) => {
+      if (trigger === "request") return Effect.void;
+      const app = boundedSnapShotString(
+        target?.app ?? (active || linuxWindow ? snapShotAppName(active, linuxWindow, "") : ""),
+        255,
+      );
+      return dispatch(IpcChannels.FIRE_KEY_CHANNEL, {
+        captureId: id,
+        inFront,
+        ...(app ? { app } : {}),
+      });
+    };
+    if (off) {
+      yield* show();
+      return { captureId: id, finish: emitCapture({ id, state: "off", reason: off }) };
+    }
+    const pending = { discarded: false, disabled: !(yield* Ref.get(settingsRef)).fireScreenshot };
+    inFlight.set(id, pending);
+    const prepare = prepareCapture(id, settings, active);
+    if (mac) yield* show();
+    const frame = mac ? undefined : yield* Effect.result(prepare);
+    if (frame) yield* show(frame._tag === "Success" ? frame.success.linuxWindow : undefined);
+    const finish = Effect.gen(function* () {
+      const saved = yield* (frame ? Effect.fromResult(frame) : prepare).pipe(
+        Effect.flatMap((snapshot) =>
+          pending.discarded || pending.disabled ? Effect.void : persistCapture(snapshot),
         ),
-      ),
-      snapshotMutex.withPermitsIfAvailable(1),
-    );
-    if (Option.isNone(prepared)) return;
-    const capture = prepared.value;
-    yield* persistCapture(capture).pipe(
-      Effect.tap(() =>
-        Ref.update(stateRef, (state) => ({ ...state, message: null })).pipe(
-          Effect.andThen(emit({ type: "ready", id: capture.id as DesktopSnapShotId })),
-        ),
-      ),
-      Effect.tapError((error) =>
-        discardCapture(capture.id).pipe(
-          Effect.andThen(Ref.update(stateRef, (state) => ({ ...state, message: error.message }))),
-          Effect.andThen(emit({ type: "failed", id: capture.id as DesktopSnapShotId })),
-        ),
-      ),
-    );
-  }).pipe(Effect.withSpan("desktop.snapShot.capture"));
+        Effect.result,
+      );
+      if (pending.discarded || pending.disabled || saved._tag === "Failure") {
+        yield* removeCapture(id).pipe(Effect.ignore);
+        if (pending.discarded) return;
+        yield* emitCapture(
+          pending.disabled
+            ? { id, state: "off", reason: "disabled" }
+            : { id, state: "failed", reason: "failed" },
+        );
+        return;
+      }
+      yield* emitCapture({ id, state: "ready" });
+    }).pipe(Effect.ensuring(Effect.sync(() => inFlight.delete(id))));
+    return { captureId: id, finish };
+  });
 
-  const captureFromShortcut = Effect.gen(function* () {
-    // Repeated shortcuts must not replace a capture during its flight.
-    if (shortcutSuppressed || transition.isAnimating) return;
-    shortcutVerified = true;
-    const now = yield* Clock.currentTimeNanos;
-    if (lastShortcutAt !== undefined && now - lastShortcutAt < SHORTCUT_COOLDOWN_NS) return;
-    lastShortcutAt = now;
-    yield* capture;
-  }).pipe(Effect.withSpan("desktop.snapShot.shortcutActivated"));
-  const onShortcut = () => runPromise(captureFromShortcut).catch(() => undefined);
+  const requestFireCapture = Effect.gen(function* () {
+    const { captureId, finish } = yield* beginCapture("request").pipe(snapshotMutex.withPermits(1));
+    yield* Effect.forkIn(finish, scope);
+    return { captureId };
+  }).pipe(Effect.withSpan("desktop.snapShot.requestFireCapture"));
+
+  const captureFromShortcut = Effect.fn("desktop.snapShot.shortcutActivated")(
+    function* (generation: number) {
+      if (
+        generation !== shortcutGeneration ||
+        shortcutSuppressed ||
+        !(yield* Ref.get(settingsRef)).fireFromOtherApps
+      )
+        return;
+      shortcutVerified = true;
+      const now = yield* Clock.currentTimeNanos;
+      if (lastShortcutAt !== undefined && now - lastShortcutAt < SHORTCUT_COOLDOWN_NS) return;
+      lastShortcutAt = now;
+      return yield* beginCapture("shortcut");
+    },
+    snapshotMutex.withPermits(1),
+    Effect.flatMap((started) => started?.finish ?? Effect.void),
+  );
 
   const checkShortcut = Effect.fn("desktop.snapShot.checkShortcut")(function* (
     shortcut: SnapShotShortcut,
   ) {
     yield* startupReady.await;
     const mode = captureMode(environment.platform);
-    if (mode === "unavailable") {
-      return { available: false, message: "SnapShots are not supported on this platform." };
+    const systemConflict = isModifierPairShortcut(shortcut)
+      ? null
+      : snapShotShortcutSystemConflict(shortcut);
+    if (systemConflict) return { available: false, message: systemConflict };
+    if (!(yield* Ref.get(settingsRef)).fireFromOtherApps) return { available: true, message: null };
+    if (mode === "unavailable" && isModifierPairShortcut(shortcut)) {
+      return { available: true, message: null };
     }
     if (mode === "portal" && niriSocketPath()) {
       return {
@@ -1087,7 +945,7 @@ export const make = Effect.gen(function* () {
     }
     if (isModifierPairShortcut(shortcut)) {
       if (mode === "portal") {
-        return { available: false, message: WAYLAND_MODIFIER_PAIR_UNAVAILABLE_MESSAGE };
+        return { available: true, message: WAYLAND_MODIFIER_PAIR_UNAVAILABLE_MESSAGE };
       }
       const available = yield* Effect.tryPromise({
         try: () =>
@@ -1109,8 +967,6 @@ export const make = Effect.gen(function* () {
           : snapShotShortcutRegistrationFailureMessage(shortcut, environment.platform),
       };
     }
-    const systemConflict = snapShotShortcutSystemConflict(shortcut);
-    if (systemConflict) return { available: false, message: systemConflict };
     if (mode === "portal") {
       return yield* Effect.try({
         try: () => portalShortcutTrigger(shortcut),
@@ -1138,44 +994,41 @@ export const make = Effect.gen(function* () {
 
   const applySettings = Effect.fn("desktop.snapShot.applySettings")(function* (
     settings: ClientSettings,
-    requestedPermissionMessage: string | null,
     forceShortcut = false,
   ) {
     const previousSettings = yield* Ref.get(settingsRef);
     yield* Ref.set(settingsRef, settings);
+    if (!settings.fireScreenshot) {
+      for (const pending of inFlight.values()) pending.disabled = true;
+    }
 
     const mode = captureMode(environment.platform);
     const shortcut = settings.snapShotShortcut;
     if (
-      settings.snapShotEnabled &&
+      settings.fireScreenshot &&
       settings.snapShotIncludeAccessibility &&
-      mode !== "unavailable"
+      mode !== "unavailable" &&
+      (environment.platform !== "darwin" ||
+        (Electron.systemPreferences.getMediaAccessStatus("screen") === "granted" &&
+          Electron.systemPreferences.isTrustedAccessibilityClient(false)))
     ) {
       accessibilityProcessPool.warm();
     } else {
       accessibilityProcessPool.cool();
     }
-    if (settings.snapShotEnabled && environment.platform === "win32") {
+    if (settings.fireScreenshot && environment.platform === "win32") {
       regionSnapShotPool.warm();
     } else {
       regionSnapShotPool.cool();
     }
-    if (!settings.snapShotEnabled || !settings.snapShotFlash || mode === "unavailable") {
-      flash.dispose();
-    }
-    if (!settings.snapShotEnabled || !settings.snapShotAnimations || mode === "unavailable") {
-      transition.dispose();
-      closeLinuxFeedback();
-    }
     // Unrelated settings saves must not uninstall the keyboard hook or drop an approved portal session.
     const shortcutInputsChanged =
-      settings.snapShotEnabled !== previousSettings.snapShotEnabled ||
-      settings.snapShotIncludeAccessibility !== previousSettings.snapShotIncludeAccessibility ||
+      settings.fireFromOtherApps !== previousSettings.fireFromOtherApps ||
       !sameSnapShotShortcut(shortcut, previousSettings.snapShotShortcut);
     const portalShortcutUnchanged =
       portalShortcut !== undefined &&
-      settings.snapShotEnabled &&
-      previousSettings.snapShotEnabled &&
+      settings.fireFromOtherApps &&
+      previousSettings.fireFromOtherApps &&
       (isHyprlandCaptureSession() ||
         (!isModifierPairShortcut(shortcut) &&
           !isModifierPairShortcut(previousSettings.snapShotShortcut) &&
@@ -1189,46 +1042,36 @@ export const make = Effect.gen(function* () {
     releaseShortcut();
     shortcutVerified = false;
     const generation = shortcutGeneration;
-    const onCurrentShortcut = () => {
-      if (generation === shortcutGeneration) return onShortcut();
-      return Promise.resolve();
-    };
-    if (!settings.snapShotEnabled || mode === "unavailable") {
+    const onCurrentShortcut = () =>
+      runPromise(captureFromShortcut(generation)).catch(() => undefined);
+    const shortcutIssue = isModifierPairShortcut(shortcut)
+      ? mode === "unavailable"
+        ? "Choose a shortcut with a letter or number to use it outside T3 Code."
+        : null
+      : snapShotShortcutSystemConflict(shortcut);
+    const unsupportedMessage =
+      mode === "unavailable"
+        ? environment.platform === "linux"
+          ? "Screenshots require a Wayland session. X11 capture is not supported."
+          : "Screenshots are not supported on this platform."
+        : null;
+    if (!settings.fireFromOtherApps || shortcutIssue) {
       yield* Ref.set(stateRef, {
         mode,
         shortcut,
         shortcutRegistered: false,
-        shortcutMessage: null,
-        message:
-          mode === "unavailable"
-            ? environment.platform === "linux"
-              ? "SnapShots require a Wayland session. X11 capture is not supported."
-              : "SnapShots are not supported on this platform."
-            : null,
+        shortcutMessage: settings.fireFromOtherApps ? shortcutIssue : null,
+        message: unsupportedMessage,
       });
       return;
     }
 
-    const permissionMessage =
-      requestedPermissionMessage ??
-      (environment.platform === "darwin"
-        ? currentMacSnapShotPermissionMessage(settings.snapShotIncludeAccessibility)
-        : null);
-    if (permissionMessage) {
-      yield* Ref.set(stateRef, {
-        mode,
-        shortcut,
-        shortcutRegistered: false,
-        shortcutMessage: null,
-        message: permissionMessage,
-      });
-      return;
-    }
     if (mode === "portal" && niriSocketPath()) {
       const registered = yield* Effect.tryPromise({
         try: async () => {
           const { startNiriCaptureShortcut } = await import("./NiriCaptureShortcut.ts");
           return startNiriCaptureShortcut(linuxAppId, onCurrentShortcut, () => {
+            if (generation !== shortcutGeneration) return;
             void runPromise(
               setShortcutFailure("The Niri capture endpoint disconnected. Restart T3 Code."),
             ).catch(() => undefined);
@@ -1297,7 +1140,7 @@ export const make = Effect.gen(function* () {
             () => {
               if (generation !== shortcutGeneration) return;
               shortcutVerified = false;
-              void runPromise(emit({ type: "shortcut-changed" })).catch(() => undefined);
+              void runPromise(shortcutChanged).catch(() => undefined);
             },
             undefined,
             hyprland,
@@ -1331,6 +1174,7 @@ export const make = Effect.gen(function* () {
             snapShotShortcutModifierPair(shortcut),
             onCurrentShortcut,
             () => {
+              if (generation !== shortcutGeneration) return;
               void pipe(
                 snapShotShortcutRegistrationFailureMessage(shortcut, environment.platform),
                 setShortcutFailure,
@@ -1358,7 +1202,7 @@ export const make = Effect.gen(function* () {
       mode,
       shortcut,
       shortcutRegistered: registered,
-      message: null,
+      message: unsupportedMessage,
       shortcutMessage: registered
         ? isModifierPairShortcut(shortcut)
           ? observedPairMessage(shortcut, environment.platform)
@@ -1373,8 +1217,11 @@ export const make = Effect.gen(function* () {
     });
 
   const configure = Effect.fn("desktop.snapShot.configure")(function* (settings: ClientSettings) {
-    yield* configurationMutex.withPermits(1)(applySettings(settings, null));
-  });
+    const generation = shortcutGeneration;
+    const notify = initialized;
+    yield* applySettings(settings);
+    if (notify && generation !== shortcutGeneration) yield* shortcutChanged;
+  }, configurationMutex.withPermits(1));
 
   const requestPermissions = Effect.fn("desktop.snapShot.requestPermissions")(function* (
     includeAccessibility: boolean,
@@ -1540,15 +1387,16 @@ export const make = Effect.gen(function* () {
               }),
           ),
         );
-      } else yield* applySettings(yield* Ref.get(settingsRef), null, true);
+      } else {
+        yield* applySettings(yield* Ref.get(settingsRef), true);
+        yield* shortcutChanged;
+      }
     }
   }, configurationMutex.withPermits(1));
 
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
       releaseShortcut();
-      flash.dispose();
-      transition.dispose();
       closeLinuxFeedback();
       accessibilityProcessPool.close();
       regionSnapShotPool.close();
@@ -1607,12 +1455,11 @@ export const make = Effect.gen(function* () {
   return DesktopSnapShot.of({
     initialize: configurationMutex.withPermits(1)(
       startupReady.close.pipe(
+        Effect.andThen(cleanCaptures(legacyDirectory, true)),
+        Effect.andThen(cleanCaptures(captureDirectory, false)),
         Effect.andThen(clientSettings.get),
         Effect.flatMap((stored) =>
-          applySettings(
-            Option.getOrElse(stored, () => DEFAULT_CLIENT_SETTINGS),
-            null,
-          ),
+          applySettings(Option.getOrElse(stored, () => DEFAULT_CLIENT_SETTINGS)),
         ),
         Effect.ignore,
         Effect.ensuring(startupReady.open),
@@ -1633,7 +1480,7 @@ export const make = Effect.gen(function* () {
               },
               catch: (cause) => new DesktopSnapShotError({ operation: "unsupported", cause }),
             }).pipe(
-              Effect.map((support) => ({ ...state, ...support })),
+              Effect.map((support) => ({ ...state, ...support, message: null })),
               Effect.catch((error) =>
                 Effect.succeed({
                   ...state,
@@ -1648,18 +1495,10 @@ export const make = Effect.gen(function* () {
             ? Effect.gen(function* () {
                 const settings = yield* Ref.get(settingsRef);
                 const macPermissions = currentMacPermissions();
-                const message = settings.snapShotEnabled
+                const message = settings.fireScreenshot
                   ? macPermissionMessage(macPermissions, settings.snapShotIncludeAccessibility)
                   : null;
-                const recovered =
-                  message === null &&
-                  state.message !== null &&
-                  MAC_PERMISSION_MESSAGES.has(state.message)
-                    ? yield* configurationMutex
-                        .withPermits(1)(applySettings(settings, null, true))
-                        .pipe(Effect.andThen(Ref.get(stateRef)))
-                    : state;
-                return { ...recovered, macPermissions, ...(message ? { message } : {}) };
+                return { ...state, macPermissions, message };
               })
             : Effect.succeed(
                 environment.platform === "win32" ? { ...state, windows: true } : state,
@@ -1730,7 +1569,7 @@ export const make = Effect.gen(function* () {
     ),
     checkShortcut,
     setShortcutSuppressed,
-    capture: startupReady.whenOpen(capture),
+    requestFireCapture: startupReady.whenOpen(requestFireCapture),
     listPending: fileSystem.readDirectory(captureDirectory).pipe(
       Effect.catchTags({
         PlatformError: (cause) =>
@@ -1772,45 +1611,8 @@ export const make = Effect.gen(function* () {
           ),
         ),
     ),
-    setAnimationDestination: Effect.fn("DesktopSnapShot.setAnimationDestination")(
-      function (id, destination) {
-        return Effect.promise(async () => {
-          if (linuxFeedback?.id === id && destination.relativeFrame) {
-            await linuxFeedback.feedback
-              .animateTo(destination.relativeFrame)
-              .catch(() => closeLinuxFeedback(id));
-            return;
-          }
-          transition.animateTo(id, destination);
-          await transition.waitForLanding(id);
-        });
-      },
-    ),
-    dismissAnimation: Effect.fn("DesktopSnapShot.dismissAnimation")(function (id) {
-      return Effect.sync(() => {
-        closeLinuxFeedback(id);
-        transition.dismiss(id);
-      });
-    }),
-    acknowledge: Effect.fn("DesktopSnapShot.acknowledge")(function (id) {
-      return Effect.promise(async () => {
-        await completeLinuxFeedback(id);
-        await transition.complete(id);
-      }).pipe(
-        Effect.andThen(
-          Effect.all(
-            [
-              fileSystem.remove(path.join(captureDirectory, `${id}.json`), { force: true }),
-              fileSystem.remove(path.join(captureDirectory, `${id}.png`), { force: true }),
-            ],
-            { concurrency: "unbounded", discard: true },
-          ),
-        ),
-        Effect.mapError(
-          (cause) => new DesktopSnapShotError({ operation: "acknowledge", captureId: id, cause }),
-        ),
-      );
-    }),
+    discard: discardCapture,
+    acknowledge: removeCapture,
   });
 });
 

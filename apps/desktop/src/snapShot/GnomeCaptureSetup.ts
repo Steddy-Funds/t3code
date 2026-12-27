@@ -8,6 +8,7 @@ import type { DesktopCaptureExtensionState } from "@t3tools/contracts";
 
 import { GNOME_CAPTURE_FILES, GNOME_CAPTURE_UUID } from "./gnomeCaptureBundle.ts";
 
+const MINIMUM_CAPTURE_EXTENSION_VERSION = 3;
 const SHELL = "org.gnome.Shell";
 const SHELL_PATH = "/org/gnome/Shell";
 const EXTENSIONS = "org.gnome.Shell.Extensions";
@@ -183,7 +184,7 @@ export class GnomeCaptureSetup {
           message:
             "Installed. Save your work, sign out of GNOME and sign back in, then return here to enable the extension. Restarting T3 Code alone is not enough.",
         };
-      if ((installed?.version ?? info.version?.value ?? 0) < bundled.version)
+      if ((installed?.version ?? info.version?.value ?? 0) < MINIMUM_CAPTURE_EXTENSION_VERSION)
         return {
           status: "update-required",
           message:

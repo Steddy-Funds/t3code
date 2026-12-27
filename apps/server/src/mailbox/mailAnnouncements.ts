@@ -8,7 +8,7 @@ import * as Queue from "effect/Queue";
 import * as MailDevices from "./MailDevices.ts";
 import * as MailPush from "./MailPush.ts";
 import { stripNotificationMarkdown } from "./mailPushCrypto.ts";
-import { agentMessagesOf } from "./mailRecord.ts";
+import { agentMessagesOf, waitingOnAgent } from "./mailRecord.ts";
 import * as MailStore from "./MailStore.ts";
 
 const WEB_PUSH_LIFETIME = 60 * 60 * 1000;
@@ -92,7 +92,8 @@ export const announceMail = Effect.gen(function* () {
     const record = yield* store
       .load(notice.mailId, DateTime.formatIso(now))
       .pipe(store.read("mailbox.notify"));
-    if (record.opened) return { reached: 0, retry: false };
+    if (record.opened || record.standing.state !== "open" || waitingOnAgent(record) !== undefined)
+      return { reached: 0, retry: false };
     const { kind, title } = record.envelope.draft;
     const agentMessages = agentMessagesOf(record);
     const body =

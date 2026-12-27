@@ -13998,6 +13998,7 @@
   "51e2056966af28c7": "Waiting for the original machine",
   "c6c73e065d18dee8": "Saved offline",
   "164f8ba2ad8448a6": "Could not send the note.",
+  "467c5a488c2e2624": "No speech model is available to transcribe this note.",
   "55122b5dbc32e6d1": "Provider discovery failed.",
   "f48ea219e6c1fdda": "You see the first megabyte of this file.",
   "346e42415ac6d374": "Earlier output not shown",

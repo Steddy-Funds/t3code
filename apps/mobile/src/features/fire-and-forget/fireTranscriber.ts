@@ -12,6 +12,7 @@ import {
   transcribeCloudPcm,
   transcribeEnvironmentPcm,
 } from "@t3tools/client-runtime/voice-input";
+import { getMessages, msg } from "gt-react-native";
 
 import { getLocalVoiceTranscriber } from "../../native/voiceTranscription";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -79,7 +80,8 @@ export async function transcribeFireAudio(
     if (decodedPcm !== null) return decodedPcm;
     const pcm = await decodeRecording(audioUri);
     if (!pcm.length || pcm.length % 2) {
-      throw new Error("Audio recording could not be decoded.");
+      const m = await getMessages();
+      throw new Error(m(msg("Could not read the recording.")));
     }
     decodedPcm = pcm;
     return pcm;
@@ -155,5 +157,6 @@ export async function transcribeFireAudio(
     return { text: text.trim(), modelLabel: "ios-apple-speech" };
   }
 
-  throw new Error("No connected computer or on-device speech model available yet.");
+  const m = await getMessages();
+  throw new Error(m(msg("No speech model is available to transcribe this note.")));
 }

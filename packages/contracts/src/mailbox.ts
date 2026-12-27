@@ -434,10 +434,11 @@ export const MailSaid = Schema.Struct({
 }).check(isAnswerable);
 export type MailSaid = typeof MailSaid.Type;
 
-export const MailSaidDraft = Schema.Struct({ ...saidFields, ...draftParts }).check(
-  isAnswerable,
-  namesWhatItHas,
-);
+export const MailSaidDraft = Schema.Struct({
+  ...saidFields,
+  ...draftParts,
+  deliverAt: Schema.optionalKey(MailInstant),
+}).check(isAnswerable, namesWhatItHas);
 export type MailSaidDraft = typeof MailSaidDraft.Type;
 
 type AskedQuestion = Omit<MailQuestion, "predicted">;
@@ -795,7 +796,12 @@ export const MailBundle = Schema.Struct({
 });
 export type MailBundle = typeof MailBundle.Type;
 
+export const MailWaitingReply = Schema.Struct({ id: MailMessageId, deliverAt: IsoDateTime });
+export type MailWaitingReply = typeof MailWaitingReply.Type;
+
 const mailSummaryFields = {
+  waitingReply: Schema.optionalKey(MailWaitingReply),
+  broughtBack: Schema.optionalKey(Schema.Literal(true)),
   id: MailId,
   revision: NonNegativeInt,
   kind: MailKind,
@@ -908,6 +914,7 @@ export type MailStuck = typeof MailStuck.Type;
 export const MailboxSnapshot = Schema.Struct({
   now: IsoDateTime,
   mails: Schema.Array(MailSummary),
+  closedWithWaitingReply: Schema.optionalKey(Schema.Array(MailSummary)),
   newIcons: MailIcons,
   counts: Schema.Struct({ open: NonNegativeInt, incoming: NonNegativeInt }),
   closedRevision: NonNegativeInt,
@@ -928,6 +935,8 @@ export const MailEventType = Schema.Literals([
   "replied",
   "undone",
   "written_back",
+  "reply_scheduled",
+  "reply_cancelled",
   "delayed",
   "done",
   "withdrawn",
@@ -1001,6 +1010,7 @@ export type MailSaveDraftResult = typeof MailSaveDraftResult.Type;
 export const MailDelayInput = Schema.Struct({
   mailIds: oneBatch(MailId),
   until: Schema.NullOr(MailInstant),
+  waitingReplyId: Schema.optionalKey(MailMessageId),
 });
 export type MailDelayInput = typeof MailDelayInput.Type;
 
@@ -1190,6 +1200,7 @@ export type MailboxError = typeof MailboxError.Type;
 const PEER_LINK_MAIL_ROUTE_PREFIX = "/api/links/mail";
 export const PEER_LINK_MAIL_ROUTE = PEER_LINK_MAIL_ROUTE_PREFIX;
 export const PEER_LINK_MAIL_FILE_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/files/:sha256` as const;
+export const PEER_LINK_MAIL_SCHEDULED_REPLIES_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/scheduled-replies`;
 export const PEER_LINK_MAIL_MESSAGES_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/messages`;
 export const PEER_LINK_MAIL_ANSWERS_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/answers`;
 export const PEER_LINK_MAIL_WITHDRAW_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/withdraw`;
@@ -1227,15 +1238,31 @@ export type MailDeliverResponse = typeof MailDeliverResponse.Type;
 
 export const MailWriteBackRequest = Schema.Struct({
   ...MailAndKey.fields,
-  message: Schema.Struct({ id: MailMessageId, at: MailInstant, ...saidOnTheWire }).check(
-    isAnswerable,
-  ),
+  message: Schema.Struct({
+    id: MailMessageId,
+    at: MailInstant,
+    deliverAt: Schema.optionalKey(MailInstant),
+    ...saidOnTheWire,
+  }).check(isAnswerable),
   files: Schema.Array(MailFile),
 });
 export type MailWriteBackRequest = typeof MailWriteBackRequest.Type;
 
+export const MailReplyDisposition = Schema.Literals([
+  "open",
+  "quiet",
+  "waiting",
+  "cancelled",
+  "delayed",
+  "incoming",
+  "not_due",
+]);
+export type MailReplyDisposition = typeof MailReplyDisposition.Type;
+
 export const MailWriteBackResponse = Schema.Struct({
-  seq: MailSeq,
+  seq: Schema.NullOr(MailSeq),
+  disposition: Schema.optionalKey(MailReplyDisposition),
+  postedAt: Schema.optionalKey(IsoDateTime),
   files: Schema.Array(MailFileProgress),
 });
 export type MailWriteBackResponse = typeof MailWriteBackResponse.Type;
@@ -1255,6 +1282,7 @@ export const MailAnswersRequest = Schema.Struct({
       ...MailAndKey.fields,
       after: NonNegativeInt,
       closedAt: Schema.NullOr(MailInstant),
+      waitingReplyId: Schema.optionalKey(MailMessageId),
     }),
   ).check(Schema.isMaxLength(MAIL_ANSWERS_ASK_MAX)),
   arrivals: Schema.Array(
@@ -1285,6 +1313,13 @@ export const MailAnswersResponse = Schema.Struct({
       mailId: MailId,
       messages: Schema.Array(MailUserMessage),
       closing: Schema.NullOr(MailClosing),
+      settledReply: Schema.optionalKey(
+        Schema.Struct({
+          id: MailMessageId,
+          seq: Schema.NullOr(MailSeq),
+          postedAt: Schema.optionalKey(IsoDateTime),
+        }),
+      ),
       summarized: Schema.optionalKey(Schema.Boolean),
     }),
   ),
@@ -1296,10 +1331,15 @@ export type MailAnswersResponse = typeof MailAnswersResponse.Type;
 export const MailWithdrawRequest = Schema.Struct({
   ...MailAndKey.fields,
   reason: Schema.optionalKey(MailWithdrawReason),
+  waitingReplyId: Schema.optionalKey(MailMessageId),
 });
 export type MailWithdrawRequest = typeof MailWithdrawRequest.Type;
 
-export const MailWithdrawResponse = Schema.Struct({ outcome: MailOutcome });
+export const MailWithdrawResponse = Schema.Struct({
+  outcome: MailOutcome,
+  cancelledReplyId: Schema.optionalKey(MailMessageId),
+  postedReply: Schema.optionalKey(Schema.Struct({ seq: MailSeq, postedAt: IsoDateTime })),
+});
 export type MailWithdrawResponse = typeof MailWithdrawResponse.Type;
 
 export const MAIL_USER_WORDS_MAX_CHARS = 4_000;
@@ -1339,6 +1379,7 @@ export const MailRouteRefusal = Schema.Struct({
     "not_a_link",
     "link_read_only",
   ]),
+  replyRefused: Schema.optionalKey(Schema.Literal(true)),
   file: Schema.optionalKey(MailFileProgress),
 });
 export type MailRouteRefusal = typeof MailRouteRefusal.Type;

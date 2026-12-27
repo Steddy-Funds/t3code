@@ -19,6 +19,7 @@ import {
   PEER_LINK_MAIL_FILE_ROUTE,
   PEER_LINK_MAIL_KEY_HEADER,
   PEER_LINK_MAIL_MESSAGES_ROUTE,
+  PEER_LINK_MAIL_SCHEDULED_REPLIES_ROUTE,
   PEER_LINK_MAIL_ROUTE,
   PEER_LINK_MAIL_USER_WORDS_ROUTE,
   PEER_LINK_MAIL_WITHDRAW_ROUTE,
@@ -233,13 +234,17 @@ export const layer = Layer.mergeAll(
   postRoute(PEER_LINK_MAIL_MESSAGES_ROUTE, MailWriteBackRequest, MailWriteBackResponse, (message) =>
     MailArrivals.MailArrivals.use((arrivals) => arrivals.writeBack(message)),
   ),
+  postRoute(
+    PEER_LINK_MAIL_SCHEDULED_REPLIES_ROUTE,
+    MailWriteBackRequest,
+    MailWriteBackResponse,
+    (message) => MailArrivals.MailArrivals.use((arrivals) => arrivals.writeBack(message)),
+  ),
   postRoute(PEER_LINK_MAIL_ANSWERS_ROUTE, MailAnswersRequest, MailAnswersResponse, (asked) =>
     MailArrivals.MailArrivals.use((arrivals) => arrivals.answers(asked)),
   ),
   postRoute(PEER_LINK_MAIL_WITHDRAW_ROUTE, MailWithdrawRequest, MailWithdrawResponse, (mail) =>
-    MailArrivals.MailArrivals.use((arrivals) => arrivals.withdraw(mail)).pipe(
-      Effect.map((outcome) => ({ outcome })),
-    ),
+    MailArrivals.MailArrivals.use((arrivals) => arrivals.withdraw(mail)),
   ),
   postRoute(PEER_LINK_MAIL_USER_WORDS_ROUTE, MailUserWordsRequest, MailUserWordsResponse, (asked) =>
     UserWords.UserWords.use((userWords) => userWords.find(asked)),

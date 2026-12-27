@@ -238,7 +238,12 @@ const make = Effect.gen(function* () {
 
   const snapshotOf = Effect.fn("Mailbox.snapshot")(function* (sentIcons: Set<string>) {
     const now = yield* nowIso;
-    const { mails, closedRevision, newIcons, stuck } = yield* Effect.gen(function* () {
+    const {
+      mails: all,
+      closedRevision,
+      newIcons,
+      stuck,
+    } = yield* Effect.gen(function* () {
       const rows = yield* store.inQueue;
       const wanted = new Set(rows.mails.flatMap(({ iconId }) => iconId ?? []));
       const missing = [...wanted].filter((iconId) => !sentIcons.has(iconId));
@@ -249,11 +254,14 @@ const make = Effect.gen(function* () {
       };
     }).pipe(store.read("mailbox.changes"));
     for (const iconId of Object.keys(newIcons)) sentIcons.add(iconId);
+    const mails = all.filter(({ status }) => status.state !== "closed");
+    const closedWithWaitingReply = all.filter(({ status }) => status.state === "closed");
     const counted = (state: MailboxSnapshot["mails"][number]["status"]["state"]) =>
       mails.filter(({ status }) => status.state === state).length;
     return {
       now,
       mails,
+      ...(closedWithWaitingReply.length === 0 ? {} : { closedWithWaitingReply }),
       newIcons,
       counts: { open: counted("open"), incoming: counted("incoming") },
       closedRevision,
@@ -450,8 +458,15 @@ const make = Effect.gen(function* () {
     mailId: MailId,
     until: IsoDateTime | null,
     now: IsoDateTime,
+    waitingReplyId: MailDelayInput["waitingReplyId"],
   ) {
     const record = yield* shown(mailId, now);
+    if (waitingReplyId !== undefined && until === null) {
+      if (record.waitingReply?.id === waitingReplyId) {
+        yield* store.postReply(record, record.waitingReply, now, { announces: false });
+      }
+      return;
+    }
     const { standing } = record;
     if (!isUsersTurn(standing)) return yield* new MailNotYourTurnError({ mailId });
     if (until !== null) {
@@ -468,12 +483,17 @@ const make = Effect.gen(function* () {
   const delay: Mailbox["Service"]["delay"] = Effect.fn("Mailbox.delay")(function* ({
     mailIds,
     until,
+    waitingReplyId,
   }) {
     const now = yield* nowIso;
     const ahead = until !== null && until > now ? until : null;
-    yield* Effect.forEach(new Set(mailIds), (mailId) => delayOne(mailId, ahead, now), {
-      discard: true,
-    });
+    yield* Effect.forEach(
+      new Set(mailIds),
+      (mailId) => delayOne(mailId, ahead, now, waitingReplyId),
+      {
+        discard: true,
+      },
+    );
   }, store.change("mailbox.delay"));
 
   const done: Mailbox["Service"]["done"] = Effect.fn("Mailbox.done")(function* ({
@@ -515,6 +535,11 @@ const make = Effect.gen(function* () {
 
   const undoDone = Effect.fn("Mailbox.undoDone")(function* (record: MailRecord, now: IsoDateTime) {
     const { id: mailId, standing } = record;
+    if (standing.state === "open" && standing.undoDelay?.by === null) {
+      const { until } = standing.undoDelay;
+      yield* store.update(record, { standing: { state: "delayed", until } }, now);
+      return yield* store.event(mailId, "undone", now);
+    }
     const doneUnder = (each: StoredStanding): boolean =>
       each.state === "held"
         ? each.outcome === "done" || doneUnder(each.before)
@@ -542,11 +567,13 @@ const make = Effect.gen(function* () {
     const doneSince = standing.state === "held" && standing.outcome === "done";
     if (!isNewest || doneSince) return yield* new MailUndoNotNewestError({ mailId });
     const undone = yield* store.markUndone(record, messageId, now);
-    yield* store.update(
-      undone,
-      standing.state === "held" && standing.by === messageId ? { standing: standing.before } : {},
-      now,
-    );
+    const before =
+      standing.state === "held" && standing.by === messageId
+        ? standing.before
+        : standing.state === "open" && standing.undoDelay?.by === messageId
+          ? ({ state: "delayed", until: standing.undoDelay.until } as const)
+          : standing;
+    yield* store.update(undone, { standing: before }, now);
     if ((yield* store.draft(mailId)) === null) {
       yield* store.putDraft(mailId, draftWithoutClick(said.message.reply, now));
     }
@@ -688,10 +715,11 @@ const make = Effect.gen(function* () {
     const due = yield* store.dueBy(now).pipe(store.read("mailbox.settle"));
     const settled = yield* Effect.forEach(due, (mailId) =>
       Effect.gen(function* () {
-        const record = yield* store.load(mailId, now);
+        const current = yield* store.load(mailId, now);
+        const record = yield* store.deliverDueReply(current, now);
         const until = incomingOf(record.standing)?.until ?? null;
-        const isWaitOver = until !== null && until <= now;
-        yield* store.update(record, isWaitOver ? admitted(record, now) : {}, now);
+        if (until !== null && until <= now) yield* store.update(record, admitted(record, now), now);
+        else if (current === record) yield* store.update(record, {}, now);
       }).pipe(
         store.change("mailbox.settle"),
         logged("A mail couldn't be brought to its time."),
@@ -866,14 +894,15 @@ const make = Effect.gen(function* () {
     subscription: PubSub.Subscription<void>,
     shortest: Duration.Duration,
   ) {
-    const now = yield* nowIso;
     const next = yield* store.nextWake.pipe(store.read("mailbox.nextWake"));
+    const now = yield* nowIso;
     const untilNext = next === null ? Number.POSITIVE_INFINITY : Date.parse(next) - Date.parse(now);
     const nap = Math.max(
       Duration.toMillis(shortest),
       Math.min(untilNext, Duration.toMillis(LONGEST_NAP)),
     );
-    yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(Duration.millis(nap)));
+    if (nap > 0)
+      yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(Duration.millis(nap)));
   });
 
   yield* forkParked(

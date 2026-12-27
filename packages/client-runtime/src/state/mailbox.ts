@@ -10,6 +10,7 @@ import {
   type MailStuck,
   type MailSummary,
   type MailThreadRef,
+  type MailWaitingReply,
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -26,15 +27,18 @@ import {
 
 export type MailIcons = Readonly<Record<string, MailProjectIcon | null>>;
 
-export interface MailboxView extends Omit<MailboxSnapshot, "newIcons"> {
+export interface MailboxView extends Omit<MailboxSnapshot, "newIcons" | "closedWithWaitingReply"> {
   readonly icons: MailIcons;
 }
 
 export const nextMailboxView = (
   known: MailIcons,
-  { newIcons, ...snapshot }: MailboxSnapshot,
+  { newIcons, closedWithWaitingReply, ...snapshot }: MailboxSnapshot,
 ): MailboxView => ({
   ...snapshot,
+  mails: closedWithWaitingReply?.length
+    ? [...snapshot.mails, ...closedWithWaitingReply]
+    : snapshot.mails,
   icons: Object.keys(newIcons).length === 0 ? known : { ...known, ...newIcons },
 });
 
@@ -105,9 +109,14 @@ const compareInstants = (left: string, right: string): number => {
   return left.localeCompare(right);
 };
 
+export const replyBringingMailBack = ({ status, waitingReply }: MailSummary) =>
+  status.state === "closed" || status.state === "held" ? waitingReply : undefined;
+
 export const mailRowTime = (mail: MailSummary): string => {
-  if (mail.status.state === "closed") return mail.status.closedAt;
   if (mail.status.state === "delayed") return mail.status.until;
+  const reply = replyBringingMailBack(mail);
+  if (reply) return reply.deliverAt;
+  if (mail.status.state === "closed") return mail.status.closedAt;
   return mailQueueTime(mail);
 };
 
@@ -136,19 +145,24 @@ export function mergeClosedMailPages(pages: ReadonlyArray<MailClosedPage>): Clos
   };
 }
 
-export type DelayedMailSummary = MailSummary & {
-  readonly status: Extract<MailSummary["status"], { readonly state: "delayed" }>;
-};
+export type DelayedMailSummary = MailSummary &
+  (
+    | { readonly status: Extract<MailSummary["status"], { readonly state: "delayed" }> }
+    | {
+        readonly status: Extract<MailSummary["status"], { readonly state: "held" | "closed" }>;
+        readonly waitingReply: MailWaitingReply;
+      }
+  );
 
 export const isMailDelayed = (mail: MailSummary): mail is DelayedMailSummary =>
-  mail.status.state === "delayed";
+  mail.status.state === "delayed" || replyBringingMailBack(mail) !== undefined;
 
 export const mailDelayed = (mails: ReadonlyArray<MailSummary>): ReadonlyArray<DelayedMailSummary> =>
   mails
     .filter(isMailDelayed)
     .sort(
       (left, right) =>
-        compareInstants(left.status.until, right.status.until) ||
+        compareInstants(mailRowTime(left), mailRowTime(right)) ||
         mailQueueTime(right).localeCompare(mailQueueTime(left)) ||
         left.id.localeCompare(right.id),
     );

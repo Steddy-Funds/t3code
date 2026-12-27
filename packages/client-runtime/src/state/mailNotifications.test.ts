@@ -74,6 +74,26 @@ describe("newWaitingMails", () => {
     expect(newWaitingMails(second.snapshot, next).arrived).toEqual([]);
   });
 
+  it("announces a due reply once on open or closed mail and stays quiet on early return", () => {
+    const closed = { state: "closed", outcome: "done", closedAt: original } as const;
+    const first = newWaitingMails(null, {
+      environmentId,
+      mails: [mail(1, open), mail(2, closed), mail(3, closed), mail(4, open)],
+    });
+    const next = {
+      environmentId,
+      mails: [
+        mail(1, open, until),
+        mail(2, open, until),
+        { ...mail(3, open, until), broughtBack: true as const },
+        mail(4, open),
+      ],
+    };
+    const second = newWaitingMails(first.snapshot, next);
+    expect(second.arrived).toEqual([mail(1, open, until), mail(2, open, until)]);
+    expect(newWaitingMails(second.snapshot, next).arrived).toEqual([]);
+  });
+
   it("keeps a delayed conversation quiet and uses its latest return time", () => {
     const first = newWaitingMails(null, { environmentId, mails: [mail(1, delayed)] });
     const later = "2026-12-26T09:00:00.000Z";

@@ -1,4 +1,10 @@
-import { EnvironmentId, ProjectId, TextGenerationError, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  PEER_LINK_MAIL_SCHEDULED_REPLIES_ROUTE,
+  ProjectId,
+  TextGenerationError,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -6,6 +12,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
@@ -36,7 +43,9 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as TerminalManager from "../terminal/Manager.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import * as UserClock from "../userClock/UserClock.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as MailArrivals from "./MailArrivals.ts";
 import { layerMachine, startMailbox } from "./Mailbox.testkit.ts";
@@ -57,7 +66,7 @@ export const serveMailbox = (
 ) =>
   Effect.gen(function* () {
     const machine = yield* Layer.build(Layer.fresh(layerMachine));
-    const { mailbox, arrivals } = yield* startMailbox.pipe(Effect.provide(machine));
+    const { mailbox, arrivals, stop } = yield* startMailbox.pipe(Effect.provide(machine));
     const disk = { free: Number.POSITIVE_INFINITY };
     const whileTold: { run: Effect.Effect<void> } = { run: Effect.void };
     const older = { knowsNoWaits: false, asked: yield* Queue.unbounded<void>() };
@@ -83,12 +92,13 @@ export const serveMailbox = (
       }),
       Effect.provideService(UserWords.UserWords, { find }),
     );
-    return { mailbox, arrivals, disk, older, whileTold, peer, machine };
+    return { mailbox, arrivals, disk, older, whileTold, peer, machine, stop };
   });
 
 export interface Wire {
-  state: "up" | "down" | "loses_the_reply";
+  state: "up" | "down" | "loses_the_reply" | "old_mailbox";
   readonly calls: Array<string>;
+  beforeScheduledReply?: Effect.Effect<void>;
 }
 
 const layerWire = (wire: Wire) =>
@@ -103,6 +113,17 @@ const layerWire = (wire: Wire) =>
         );
         return Effect.suspend(() => {
           wire.calls.push(`${request.method} ${new URL(request.url).pathname}`);
+          if (wire.state === "old_mailbox") {
+            return new URL(request.url).pathname === PEER_LINK_MAIL_SCHEDULED_REPLIES_ROUTE
+              ? client.execute(HttpClientRequest.setUrl(request, new URL("/missing", request.url)))
+              : response;
+          }
+          if (
+            wire.beforeScheduledReply &&
+            new URL(request.url).pathname === PEER_LINK_MAIL_SCHEDULED_REPLIES_ROUTE
+          ) {
+            return Effect.andThen(wire.beforeScheduledReply, response);
+          }
           if (wire.state === "up") return response;
           return wire.state === "down" ? cut : Effect.andThen(response, cut);
         });
@@ -192,6 +213,7 @@ export const senderMachine = ({
 }: SenderMachine = {}) =>
   Effect.gen(function* () {
     const wire: Wire = { state: "up", calls: [] };
+    const busyTerminals = new Set<string>();
     const thread = { title: "Paint the door", hasQuestion: false };
     const received: Array<Command> = [];
     const dispatches = yield* Queue.unbounded<Command>();
@@ -203,6 +225,9 @@ export const senderMachine = ({
           Layer.provide(T3ProjectFileLoader.layer),
         ),
         WorkspacePaths.layer,
+        Layer.succeed(TerminalManager.TerminalManager, {
+          hasActiveSubprocess: ({ threadId }) => Effect.succeed(busyTerminals.has(threadId)),
+        } as TerminalManager.TerminalManager["Service"]),
         layerWire(wire),
         layerWorkspace(
           threads ?? threadsTitled(thread, received, dispatches),
@@ -243,6 +268,7 @@ export const senderMachine = ({
       const services = yield* Layer.buildWithScope(
         Layer.fresh(MailboxServices.layerWithoutHtmlRender).pipe(
           Layer.provide(StillCopies.layerEmpty),
+          Layer.provide(UserClock.layerOf({ timeZone: "America/Chicago", hour12: true })),
         ),
         scope,
       ).pipe(Effect.provide(machine));
@@ -273,6 +299,7 @@ export const senderMachine = ({
 
     return {
       wire,
+      busyTerminals,
       thread,
       received,
       dispatches,

@@ -382,6 +382,52 @@ describe("mail over a link", () => {
     ),
   );
 
+  it.effect("keeps a replaced reply's files when a check overtakes its delivery", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const { outbox, store, until } = yield* laptop.start;
+        const { id: mailId } = yield* outbox.send({ caller: agent, draft: picksAColour });
+        const ref = { caller: agent, mailId };
+        const read = outbox.read(ref);
+        yield* until(read, isState("open"));
+        const sending = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        laptop.wire.beforeScheduledReply = Effect.andThen(
+          Deferred.succeed(sending, undefined),
+          Deferred.await(release),
+        );
+        const files = [{ path: yield* laptop.file("colours.txt", "Red, blue and gold") }];
+        const first = yield* outbox.reply({
+          ...ref,
+          said: { body: "Colour samples.", files, deliverAt: at("10:00:05") },
+        });
+        yield* Deferred.await(sending);
+        yield* outbox.reply({
+          ...ref,
+          said: { body: "Order the paint?", deliverAt: at("11:00:00") },
+        });
+        yield* desk.mailbox.reply(says("answer", blue, 1, mailId));
+        yield* TestClock.adjust("10 seconds");
+        yield* until(read, ({ messages }) => messages.some(({ by }) => by === "user"));
+        assert.isTrue((yield* store.messagesWithWaitingFiles).has(first.waitingReply!.id));
+        yield* Deferred.succeed(release, undefined);
+        const sent = yield* until(read, (mail) => mail.waitingReply?.atMailbox === true);
+        assert.deepStrictEqual(saidIn(sent.messages), ["1 agent", "2 user", "3 agent"]);
+        assert.strictEqual(sent.waitingReply?.deliverAt, at("11:00:00"));
+        const here = yield* desk.mailbox.changes.pipe(
+          Stream.mapEffect(() => desk.mailbox.get({ mailId })),
+          Stream.filter(
+            ({ messages }) => messages[2]?.by === "agent" && messages[2].files[0]?.state === "here",
+          ),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+        assert.deepStrictEqual(saidIn(here.messages), saidIn(sent.messages));
+      }),
+    ),
+  );
+
   it.effect("drops copies held back for a waiting reply when it is replaced or withdrawn", () =>
     onTwoMachines(
       Effect.gen(function* () {

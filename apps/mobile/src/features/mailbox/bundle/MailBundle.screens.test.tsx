@@ -610,17 +610,13 @@ function installBundleRpc(harness: BundleHarness) {
                   }
                   return { outcome: "saved", draft };
                 }),
-              [WS_METHODS.attachmentsCreateUploadUrl]: (input: {
-                readonly name: string;
-                readonly mimeType: string;
-                readonly sizeBytes: number;
-              }) =>
+              [WS_METHODS.attachmentsCreateUploadUrl]: () =>
                 Effect.sync(() => {
                   const attachmentId = `att-${nextIdNum++}`;
                   return {
                     attachmentId,
                     relativeUrl: `/api/attachments/upload/${attachmentId}`,
-                    expiresAt: Date.now() + 60_000,
+                    expiresAt: Date.parse(AT) + 60_000,
                   };
                 }),
               [WS_METHODS.attachmentsDelete]: () => Effect.void,
@@ -1989,7 +1985,8 @@ describe("mobile mailbox bundles", () => {
     const m2 = harness.add(makeMail({ title: "Row 2", agent: "Beta", body: "Two", bundle }));
     installBundleRpc(harness);
 
-    let finishUpload: ((result: { readonly status: number }) => void) | null = null;
+    let finishUpload: ((result: Awaited<ReturnType<FileSystem.File["upload"]>>) => void) | null =
+      null;
     vi.spyOn(FileSystem.File.prototype, "upload").mockImplementation(
       () =>
         new Promise((resolve) => {
@@ -2004,6 +2001,7 @@ describe("mobile mailbox bundles", () => {
           name: "beta-row.pdf",
           mimeType: "application/pdf",
           size: 256,
+          lastModified: Date.parse(AT),
         },
       ],
     });
@@ -2029,7 +2027,7 @@ describe("mobile mailbox bundles", () => {
     ).toBe("true");
 
     await act(async () => {
-      finishUpload?.({ status: 200 });
+      finishUpload?.({ status: 200, body: "", headers: {} });
     });
     await flush();
 
@@ -2050,6 +2048,7 @@ describe("mobile mailbox bundles", () => {
           name: "composer-beta.pdf",
           mimeType: "application/pdf",
           size: 256,
+          lastModified: Date.parse(AT),
         },
       ],
     });
@@ -2062,7 +2061,7 @@ describe("mobile mailbox bundles", () => {
     });
     await flush();
     await act(async () => {
-      finishUpload?.({ status: 200 });
+      finishUpload?.({ status: 200, body: "", headers: {} });
     });
     await flush();
 

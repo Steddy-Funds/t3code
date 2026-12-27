@@ -524,7 +524,6 @@ export function MailBundleComposer(props: {
                 selectionHandleColorClassName="accent-focus"
                 value={composerText}
                 onChangeText={(next) => {
-                  if (voiceInput.state.phase === "error") voiceInput.cancel();
                   setSelection({ start: next.length, end: next.length });
                   control.setComposerText(next);
                 }}

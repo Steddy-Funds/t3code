@@ -1654,4 +1654,82 @@ describe("mobile mailbox dictation", () => {
     expect(draft.answers.q1).toEqual({ typed: "Earlier answer" });
     expect(draft.files.map(({ name }) => name)).toContain("plan.txt");
   });
+
+  it("keeps a failed recording when typing in answer, reply, or bundle fields until Retry or Discard", async () => {
+    const harness = createHarness();
+    const m1 = harness.add(
+      makeMail({
+        title: "Keep on type",
+        agent: "Release Bot",
+        body: "Type while failed.",
+        questions: [yesNoQuestion("q1", "Deploy API?")],
+      }),
+    );
+    const bundle: MailBundle = { id: "bundle-keep-type", title: "Release", count: 2 };
+    const b1 = harness.add(
+      makeMail({ title: "Row one", agent: "API Bot", body: "One.", bundle }),
+    );
+    harness.add(makeMail({ title: "Row two", agent: "Web Bot", body: "Two.", bundle }));
+    installRpc(harness);
+    const voice = await armTranscriber();
+
+    const dom = await renderNode(mailScreen(m1.detail.id));
+    await flush();
+
+    await click(dom.querySelector('[aria-label="Start dictation: Deploy API?"]'));
+    await click(dom.querySelector('[aria-label="Stop voice input: Deploy API?"]'));
+    await act(async () => {
+      voice.pending[0]!.reject(new Error("offline"));
+    });
+    await flush();
+
+    const q1Input = dom.querySelector(
+      "input[aria-label='Your answer to \"Deploy API?\"']",
+    ) as HTMLInputElement;
+    await typeInto(q1Input, "Typed");
+    expect(dom.querySelector('[aria-label="Retry transcription: Deploy API?"]')).not.toBeNull();
+
+    await click(dom.querySelector('[aria-label="Retry transcription: Deploy API?"]'));
+    expect(voice.prepareCalls()).toBe(1);
+    await act(async () => {
+      voice.pending[1]!.resolve("spoken");
+    });
+    await flush();
+    expect(q1Input.value).toBe("Typed spoken");
+
+    await click(dom.querySelector('[aria-label="Start dictation"]'));
+    await click(dom.querySelector('[aria-label="Stop voice input"]'));
+    await act(async () => {
+      voice.pending[2]!.reject(new Error("offline"));
+    });
+    await flush();
+
+    const replyInput = dom.querySelector(
+      'input[aria-label="Reply to Release Bot"]',
+    ) as HTMLInputElement;
+    await typeInto(replyInput, "Note");
+    expect(dom.querySelector('[aria-label="Retry transcription"]')).not.toBeNull();
+    await click(dom.querySelector('[aria-label="Dismiss voice input error"]'));
+    expect(dom.querySelector('[aria-label="Retry transcription"]')).toBeNull();
+
+    await renderNode(mailScreen(b1.detail.id));
+    await flush();
+
+    await click(dom.querySelector('[aria-label="Start dictation"]'));
+    await click(dom.querySelector('[aria-label="Stop voice input"]'));
+    await act(async () => {
+      voice.pending[3]!.reject(new Error("offline"));
+    });
+    await flush();
+
+    const sharedInput = dom.querySelector('input[aria-label="Reply to all 2"]') as HTMLInputElement;
+    await typeInto(sharedInput, "All");
+    expect(dom.querySelector('[aria-label="Retry transcription"]')).not.toBeNull();
+    await click(dom.querySelector('[aria-label="Retry transcription"]'));
+    await act(async () => {
+      voice.pending[4]!.resolve("good");
+    });
+    await flush();
+    expect(sharedInput.value).toBe("All good");
+  });
 });

@@ -100,7 +100,6 @@ export function MailAnswerField(props: {
             selectionHandleColorClassName="accent-focus"
             value={text}
             onChangeText={(value) => {
-              if (voiceInput.state.phase === "error") voiceInput.cancel();
               setSelection({ start: value.length, end: value.length });
               setAnswer(value === "" ? null : { typed: value });
             }}

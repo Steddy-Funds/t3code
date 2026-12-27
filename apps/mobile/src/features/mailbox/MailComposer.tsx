@@ -423,7 +423,6 @@ export function MailComposer(props: {
                   selectionHandleColorClassName="accent-focus"
                   value={text}
                   onChangeText={(next) => {
-                    if (voiceInput.state.phase === "error") voiceInput.cancel();
                     setSelection({ start: next.length, end: next.length });
                     control.setText(next);
                   }}

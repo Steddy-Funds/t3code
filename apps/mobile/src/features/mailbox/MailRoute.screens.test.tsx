@@ -1,5 +1,8 @@
 import { RegistryContext } from "@effect/atom-react";
-import { AVAILABLE_CONNECTION_STATE } from "@t3tools/client-runtime/connection";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  PrimaryConnectionTarget,
+} from "@t3tools/client-runtime/connection";
 import { EMPTY_MAIL_REPLY, type AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import { MAILBOX_AWAY_GRACE_MS } from "@t3tools/client-runtime/state/mailbox";
 import {
@@ -14,6 +17,7 @@ import {
 import type { NavigationState } from "@react-navigation/native";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -189,6 +193,71 @@ describe("MailboxAwayNotice and MailComposer offline guards", () => {
     });
     expect(dom.textContent).toContain("The mailbox is offline");
     expect(dom.querySelector('[aria-label="Retry now"]')).not.toBeNull();
+  });
+
+  it("reads the route environment connection when opened from another machine", async () => {
+    vi.useFakeTimers();
+    const otherEnv = EnvironmentId.make("env-other");
+    const otherTarget = new PrimaryConnectionTarget({
+      environmentId: otherEnv,
+      label: "office",
+      httpBaseUrl: "https://office.local",
+      wsBaseUrl: "wss://office.local",
+    });
+
+    const registry = makeRegistry({
+      state: "ready",
+      environmentId: ENV,
+      name: "desk",
+      away: null,
+      view: { mails: [] } as unknown as MailboxView,
+    });
+    registry.ensureNode(environmentCatalog.catalogValueAtom).setInitialValue({
+      isReady: true,
+      entries: new Map([[otherEnv, { target: otherTarget, profile: Option.none(), enabled: true }]]),
+    });
+    registry.ensureNode(environmentCatalog.stateAtom(otherEnv)).setInitialValue(
+      AsyncResult.success({
+        ...AVAILABLE_CONNECTION_STATE,
+        phase: "offline",
+        network: "offline",
+      }),
+    );
+    registry.mount(environmentCatalog.stateAtom(otherEnv));
+
+    const dom = await renderNode(<MailboxAwayNotice environmentId={otherEnv} />, registry);
+    expect(dom.textContent).toBe("");
+    await act(async () => {
+      vi.advanceTimersByTime(MAILBOX_AWAY_GRACE_MS + 50);
+    });
+    expect(dom.textContent).toContain("The mailbox is offline");
+    expect(dom.querySelector('[aria-label="Retry now"]')).not.toBeNull();
+
+    const connectedRegistry = makeRegistry({
+      state: "ready",
+      environmentId: ENV,
+      name: "desk",
+      away: "offline",
+      view: { mails: [] } as unknown as MailboxView,
+    });
+    connectedRegistry.ensureNode(environmentCatalog.catalogValueAtom).setInitialValue({
+      isReady: true,
+      entries: new Map([[otherEnv, { target: otherTarget, profile: Option.none(), enabled: true }]]),
+    });
+    connectedRegistry.ensureNode(environmentCatalog.stateAtom(otherEnv)).setInitialValue(
+      AsyncResult.success({
+        ...AVAILABLE_CONNECTION_STATE,
+        phase: "connected",
+        network: "online",
+      }),
+    );
+    connectedRegistry.mount(environmentCatalog.stateAtom(otherEnv));
+
+    await renderNode(<MailboxAwayNotice environmentId={otherEnv} />, connectedRegistry);
+    await act(async () => {
+      vi.advanceTimersByTime(MAILBOX_AWAY_GRACE_MS + 50);
+    });
+    expect(dom.textContent).toBe("");
   });
 
   it("locks action chips and Send when the mailbox is offline while matching Done by object identity", async () => {

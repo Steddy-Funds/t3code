@@ -7141,4 +7141,53 @@ describe("mailbox bundles", () => {
       page.getByText("Your answer changed on another device, so it wasn't sent.").query(),
     ).toBeNull();
   });
+
+  it("reconciles a committed local draft save whose acknowledgement was lost without withdrawing Send", async () => {
+    const { m1 } = makeCaseIds(80);
+    using env = controller.start([
+      makeStoredMail({
+        id: m1,
+        title: "Lost save ack",
+        agent: "Release bot",
+        body: "Confirm release.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+      }),
+    ]);
+    chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+    using _microphone = stubMicrophone();
+    await using opened = await openBundleScreen(`/mailbox/${m1}`);
+    const { screen } = opened;
+    const composer = screen.getByRole("textbox", { name: "Reply to Release bot" });
+
+    const releaseLostAck = env.holdNextSaveDraft({ dropAck: true });
+    await composer.fill("Local draft");
+    await vi.waitFor(() => expect(env.saveDraftCalls()).toHaveLength(1));
+    releaseLostAck();
+    await vi.waitFor(() => expect(env.mail(m1).detail.draft?.reply.text).toBe("Local draft"));
+    const committedSavedAt = env.mail(m1).detail.draft!.savedAt;
+
+    const finish = speak(env);
+    await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Stop voice input", exact: true }))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Send", exact: true }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Sending", exact: true }))
+      .toBeDisabled();
+
+    env.publishMail(m1);
+    await expect
+      .element(screen.getByRole("button", { name: "Sending", exact: true }))
+      .toBeDisabled();
+
+    finish("and spoken");
+    await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+    expect(env.replyCalls()[0]!.mails[0]!.reply.text).toBe("Local draft and spoken");
+    expect(env.replyCalls()[0]!.mails[0]!.basedOn).toBe(committedSavedAt);
+    expect(env.mail(m1).detail.draft).toBeNull();
+    expect(
+      page.getByText("Your answer changed on another device, so it wasn't sent.").query(),
+    ).toBeNull();
+  });
 });

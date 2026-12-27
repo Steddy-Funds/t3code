@@ -67,18 +67,90 @@ const useLocalDrafts = create<{
   externalChanges: {},
 }));
 
-const ownSavedAts = new Map<string, Set<string>>();
-const inFlightSaves = new Map<string, { readonly reply: MailReply; readonly basedOn: string | null }>();
-const ownClearedFrom = new Map<string, string | null>();
+const MAX_OWN_SAVES = 4;
 
-function recordOwnSavedAt(key: string, savedAt: string): void {
-  let seen = ownSavedAts.get(key);
-  if (seen === undefined) {
-    seen = new Set();
-    ownSavedAts.set(key, seen);
+interface OwnSaveAttempt {
+  readonly reply: MailReply;
+  readonly basedOn: string | null;
+}
+
+interface OwnDraftSaves {
+  readonly acknowledgedSavedAts: ReadonlyArray<string>;
+  readonly unacknowledged: ReadonlyArray<OwnSaveAttempt>;
+  readonly clearedFromSavedAt: string | null | undefined;
+}
+
+const ownDraftSaves = new Map<string, OwnDraftSaves>();
+
+const EMPTY_OWN_SAVES: OwnDraftSaves = {
+  acknowledgedSavedAts: [],
+  unacknowledged: [],
+  clearedFromSavedAt: undefined,
+};
+
+function updateOwnSaves(key: string, update: (current: OwnDraftSaves) => OwnDraftSaves): void {
+  const next = update(ownDraftSaves.get(key) ?? EMPTY_OWN_SAVES);
+  if (
+    next.acknowledgedSavedAts.length === 0 &&
+    next.unacknowledged.length === 0 &&
+    next.clearedFromSavedAt === undefined
+  ) {
+    ownDraftSaves.delete(key);
+  } else {
+    ownDraftSaves.set(key, next);
   }
-  seen.add(savedAt);
-  if (ownClearedFrom.get(key) !== savedAt) ownClearedFrom.delete(key);
+}
+
+function recordUnacknowledgedSave(key: string, attempt: OwnSaveAttempt): void {
+  updateOwnSaves(key, (current) => ({
+    ...current,
+    unacknowledged: [...current.unacknowledged, attempt].slice(-MAX_OWN_SAVES),
+  }));
+}
+
+function removeUnacknowledgedSave(key: string, attempt: OwnSaveAttempt): void {
+  updateOwnSaves(key, (current) => ({
+    ...current,
+    unacknowledged: current.unacknowledged.filter((each) => each !== attempt),
+  }));
+}
+
+function recordOwnSavedAt(key: string, savedAt: string, clearUnacknowledged = false): void {
+  updateOwnSaves(key, (current) => ({
+    acknowledgedSavedAts: [
+      ...current.acknowledgedSavedAts.filter((each) => each !== savedAt),
+      savedAt,
+    ].slice(-MAX_OWN_SAVES),
+    unacknowledged: clearUnacknowledged ? [] : current.unacknowledged,
+    clearedFromSavedAt:
+      current.clearedFromSavedAt === savedAt ? current.clearedFromSavedAt : undefined,
+  }));
+}
+
+function recordOwnClearedFrom(
+  key: string,
+  basedOn: string | null,
+  clearUnacknowledged = false,
+): void {
+  updateOwnSaves(key, (current) => ({
+    ...current,
+    unacknowledged: clearUnacknowledged ? [] : current.unacknowledged,
+    clearedFromSavedAt: basedOn,
+  }));
+}
+
+function isOwnClearOf(
+  own: OwnDraftSaves | undefined,
+  baselineSavedAt: string | null,
+  clearedFrom: string | null | undefined,
+): boolean {
+  return (
+    clearedFrom !== undefined &&
+    clearedFrom !== null &&
+    baselineSavedAt !== null &&
+    (clearedFrom === baselineSavedAt ||
+      (clearedFrom >= baselineSavedAt && own?.acknowledgedSavedAts.includes(clearedFrom) === true))
+  );
 }
 
 function bumpExternalChange(key: string): void {
@@ -242,7 +314,8 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
       ? { predictKind: true as const }
       : {}),
   };
-  inFlightSaves.set(key, { reply: local.reply, basedOn: save.basedOn });
+  const attempt: OwnSaveAttempt = { reply: local.reply, basedOn: save.basedOn };
+  recordUnacknowledgedSave(key, attempt);
   const result = await runAtomCommand(
     appAtomRegistry,
     mailboxEnvironment.saveDraft,
@@ -253,38 +326,47 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
     { reportFailure: false, reportDefect: false },
   );
   saving.delete(key);
-  inFlightSaves.delete(key);
   if (result._tag === "Failure" && isMailGone(squashAtomCommandFailure(result))) {
+    ownDraftSaves.delete(key);
     return writeLocal(ref, null);
   }
   if (result._tag === "Failure" || result.value?.outcome === "already_sent") {
+    if (result._tag === "Success") removeUnacknowledgedSave(key, attempt);
     const failed = (failures.get(key) ?? 0) + 1;
     failures.set(key, failed);
     saveIn(ref, Math.min(RETRY_AFTER_MS * 2 ** (failed - 1), RETRY_AT_MOST_MS));
     return;
   }
+  removeUnacknowledgedSave(key, attempt);
   failures.delete(key);
   if (result.value?.outcome === "saved") {
     if (result.value.draft !== null) {
-      recordOwnSavedAt(key, result.value.draft.savedAt);
+      recordOwnSavedAt(key, result.value.draft.savedAt, true);
     } else if (isMailReplyEmpty(save.reply)) {
-      ownClearedFrom.set(key, save.basedOn);
+      recordOwnClearedFrom(key, save.basedOn, true);
     } else {
       const latestDraft = readLoadedMail(ref)?.draft;
       if (latestDraft != null && Equal.equals(save.reply, serverDraftReply(latestDraft))) {
-        recordOwnSavedAt(key, latestDraft.savedAt);
+        recordOwnSavedAt(key, latestDraft.savedAt, true);
       }
     }
   }
   const current = readLocal(ref);
-  if (!current?.unsaved) return;
-  if (
-    result.value?.outcome === "newer_draft" &&
-    result.value.draft !== null &&
-    !current.saved.some((each) => Equal.equals(each, serverDraftReply(result.value!.draft!)))
-  ) {
-    bumpExternalChange(key);
+  if (result.value?.outcome === "newer_draft" && result.value.draft !== null) {
+    const incomingReply = serverDraftReply(result.value.draft);
+    const matched = ownDraftSaves
+      .get(key)
+      ?.unacknowledged.find((each) => Equal.equals(each.reply, incomingReply));
+    if (matched !== undefined) {
+      removeUnacknowledgedSave(key, matched);
+      recordOwnSavedAt(key, result.value.draft.savedAt);
+    } else if (current?.saved.some((each) => Equal.equals(each, incomingReply)) === true) {
+      recordOwnSavedAt(key, result.value.draft.savedAt);
+    } else if (current?.unsaved) {
+      bumpExternalChange(key);
+    }
   }
+  if (!current?.unsaved) return;
   const { kind, ...draft } = current;
   const next = mailDraftAfterSave(draft, save, result.value);
   if (kind?.by === "user" && next.reply === current.reply) {
@@ -348,15 +430,11 @@ export function mailDraftBasedOn(
   return serverSavedAt > local.basedOn ? serverSavedAt : local.basedOn;
 }
 
-export function clearSentMailDraft(
-  ref: MailRef,
-  mail: MailDetail,
-  basedOn?: string | null,
-): void {
+export function clearSentMailDraft(ref: MailRef, mail: MailDetail, basedOn?: string | null): void {
   const key = mailKey(ref);
   clearTimeout(timers.get(key));
-  ownSavedAts.delete(key);
-  ownClearedFrom.delete(key);
+  timers.delete(key);
+  ownDraftSaves.delete(key);
   const sent = sentMailDraft(mail);
   writeLocal(ref, basedOn === undefined ? sent : { ...sent, basedOn });
 }
@@ -372,8 +450,9 @@ export function captureMailDraftOutsideBaseline(
 ): MailDraftOutsideBaseline {
   const key = mailKey(ref);
   const serverDraft = mail?.draft ?? null;
-  if (serverDraft !== null && ownClearedFrom.get(key) !== serverDraft.savedAt) {
-    ownClearedFrom.delete(key);
+  const own = ownDraftSaves.get(key);
+  if (serverDraft !== null && !isOwnClearOf(own, serverDraft.savedAt, own?.clearedFromSavedAt)) {
+    updateOwnSaves(key, (current) => ({ ...current, clearedFromSavedAt: undefined }));
   }
   return {
     serverDraft,
@@ -394,25 +473,27 @@ export function hasOutsideDraftChange(
   if (mail === null) return false;
   const nextDraft = mail.draft;
   if (Equal.equals(baseline.serverDraft, nextDraft)) return false;
+  const own = ownDraftSaves.get(key);
   if (nextDraft === null) {
     const baselineSavedAt = baseline.serverDraft?.savedAt ?? null;
-    if (baselineSavedAt !== null && ownClearedFrom.get(key) === baselineSavedAt) {
+    if (isOwnClearOf(own, baselineSavedAt, own?.clearedFromSavedAt)) {
       return false;
     }
-    const inFlight = inFlightSaves.get(key);
-    if (
-      inFlight !== undefined &&
-      isMailReplyEmpty(inFlight.reply) &&
-      inFlight.basedOn === baselineSavedAt
-    ) {
-      ownClearedFrom.set(key, baselineSavedAt);
+    const matched = own?.unacknowledged.find(
+      (each) => isMailReplyEmpty(each.reply) && isOwnClearOf(own, baselineSavedAt, each.basedOn),
+    );
+    if (matched !== undefined) {
+      removeUnacknowledgedSave(key, matched);
+      recordOwnClearedFrom(key, matched.basedOn);
       return false;
     }
     return true;
   }
-  if (ownSavedAts.get(key)?.has(nextDraft.savedAt)) return false;
-  const inFlight = inFlightSaves.get(key);
-  if (inFlight !== undefined && Equal.equals(inFlight.reply, serverDraftReply(nextDraft))) {
+  if (own?.acknowledgedSavedAts.includes(nextDraft.savedAt)) return false;
+  const incomingReply = serverDraftReply(nextDraft);
+  const matched = own?.unacknowledged.find((each) => Equal.equals(each.reply, incomingReply));
+  if (matched !== undefined) {
+    removeUnacknowledgedSave(key, matched);
     recordOwnSavedAt(key, nextDraft.savedAt);
     return false;
   }

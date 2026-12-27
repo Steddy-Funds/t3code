@@ -1,4 +1,8 @@
-import { asksForFileWindow, PAGE_ENTERED_MESSAGE } from "@t3tools/shared/htmlRender";
+import {
+  asksForFileWindow,
+  PAGE_ENTERED_MESSAGE,
+  saysPageStarted,
+} from "@t3tools/shared/htmlRender";
 import { flushSync } from "react-dom";
 
 import { postMessageFrom } from "./postMessageFrom";
@@ -392,7 +396,22 @@ function createGuard(view: Window) {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) leaveWhenAway();
   });
+  const focusStartedFrame = (source: MessageEventSource | null) => {
+    const frame = document.activeElement as HTMLIFrameElement | null;
+    if (frame === null || !loadingFrames.has(frame) || frame.contentWindow !== source) return;
+    const now = view.performance.now();
+    const unwatched = loadingUnwatched(now);
+    if (unwatched !== undefined) return makeWait(unwatched);
+    entering = true;
+    frame.blur();
+    entering = false;
+    tookFocusAt = now;
+    if (document.hasFocus()) focusFrame(frame);
+    else frame.focus({ preventScroll: true });
+  };
+
   view.addEventListener("message", (event) => {
+    if (saysPageStarted(event.data)) return focusStartedFrame(event.source);
     if (!asksForFileWindow(event.data)) return;
     const page = [...pages].find(
       ({ state, frames }) =>

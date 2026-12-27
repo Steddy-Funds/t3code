@@ -1,4 +1,4 @@
-import { PAGE_ENTERED_METHOD } from "./protocol.ts";
+import { PAGE_ENTERED_METHOD, PAGE_STARTED_METHOD } from "./protocol.ts";
 
 const FOCUS_SETTLES_MS = 50;
 const FOCUS_SETTLES_AT_MOST_MS = 200;
@@ -77,4 +77,5 @@ export function takeKeysOnceEntered() {
       true,
     );
   }
+  host.postMessage({ jsonrpc: "2.0", method: PAGE_STARTED_METHOD }, "*");
 }

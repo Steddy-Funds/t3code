@@ -10,6 +10,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { environmentPresentations } from "../../state/presentation";
+import { serverEnvironment } from "../../state/server";
 import {
   resolveMobileSigningKey,
   useEnvironmentRoster,
@@ -29,10 +30,12 @@ export function MailSigningBanner({
   environmentId,
   mails,
   signing,
+  disabled = false,
 }: {
   readonly environmentId: EnvironmentId;
   readonly mails: ReadonlyArray<MailDetail>;
   readonly signing?: MailSigningControl | undefined;
+  readonly disabled?: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -42,19 +45,25 @@ export function MailSigningBanner({
     ...(claimed.thread && claimed.origin !== "external" ? [claimed.environmentId] : []),
     ...(policyTarget ? [environmentId] : []),
   ]);
-  const strict = useSignedOnlyRecipient([
-    ...new Set(
-      recipients.filter(
-        (id) => presentations.get(id)?.serverConfig?.settings.signedMessagesOnly === true,
-      ),
+  const uniqueRecipients = [...new Set(recipients)];
+  const strict = useSignedOnlyRecipient(
+    uniqueRecipients.filter(
+      (id) => presentations.get(id)?.serverConfig?.settings.signedMessagesOnly === true,
     ),
-  ]);
+  );
   const target =
-    strict ?? recipients.find((id) => presentations.get(id)?.serverConfig != null) ?? environmentId;
+    strict ??
+    uniqueRecipients.find((id) => presentations.get(id)?.serverConfig != null) ??
+    environmentId;
 
   const keys = useMobileSigningKeysLoadState();
   const roster = useEnvironmentRoster(target);
-  const offersSignedMessages = useOffersSignedMessages(target);
+  const mailboxConfig =
+    useAtomValue(serverEnvironment.configValueAtom(environmentId)) ??
+    presentations.get(environmentId)?.serverConfig;
+  const mailboxSupportsSigning =
+    mailboxConfig == null || mailboxConfig.environment.capabilities.mailboxSignedReplies === true;
+  const offersSignedMessages = useOffersSignedMessages(target) && mailboxSupportsSigning;
   const signedMessagesOnly = useSignedMessagesOnly(target);
 
   if (recipients.length === 0 && signing?.error === undefined) return null;
@@ -98,6 +107,7 @@ export function MailSigningBanner({
               label={gt`Send unsigned`}
               size="compact"
               tone="text"
+              disabled={disabled}
               onPress={() => signing.retry(true)}
             />
           ) : null}
@@ -105,6 +115,7 @@ export function MailSigningBanner({
             label={gt`Try again`}
             size="compact"
             tone="secondary"
+            disabled={disabled}
             onPress={() => signing.retry(false)}
           />
         </View>
@@ -121,8 +132,17 @@ export function MailSigningBanner({
         ? resolveMobileSigningKey(keys.state, { environmentId: target })
         : keys.status,
   });
-  const signingAlert =
+  const rawAlert =
     state.status === "blocked" && state.showAlert !== false ? messages(state.reason) : null;
+  const targetPresentation = presentations.get(target);
+  const targetLabel =
+    targetPresentation?.entry.target.label.trim() ||
+    targetPresentation?.serverConfig?.environment.label.trim() ||
+    null;
+  const signingAlert =
+    rawAlert !== null && uniqueRecipients.length > 1 && targetLabel !== null
+      ? `${targetLabel}: ${rawAlert}`
+      : rawAlert;
   if (signingAlert === null && state.status !== "untrusted") return null;
 
   const openIdentity = () => {

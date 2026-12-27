@@ -312,7 +312,24 @@ export function MailComposer(props: {
         <MailSigningBanner
           environmentId={mailRef.environmentId}
           mails={[control.mail]}
-          signing={control.signing}
+          disabled={
+            sendLocked ||
+            voiceInput.groupBusy ||
+            voiceInput.groupPreparing ||
+            voiceInput.sendPending ||
+            uploading
+          }
+          signing={
+            control.signing === undefined
+              ? undefined
+              : {
+                  ...control.signing,
+                  retry: (unsigned) => {
+                    if (!settleBeforeSend()) return;
+                    control.signing.retry(unsigned);
+                  },
+                }
+          }
         />
 
         <MailCommentStrip />

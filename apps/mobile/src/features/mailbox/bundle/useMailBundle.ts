@@ -1472,10 +1472,20 @@ export function useMailBundle(
         entries: built.entries,
         label: chipLabel,
         sendUnsigned: retry?.unsigned ?? false,
+        requireSigned: retry !== undefined && !retry.unsigned,
       });
       if (result.state === "signing_failed") {
+        const message = typeof result.message === "string" ? result.message : m(result.message);
+        if (!mountedRef.current) {
+          pushBundleNotice({
+            tone: "danger",
+            title: gt`Nothing was sent`,
+            description: message,
+          });
+          return;
+        }
         setFailed({
-          message: result.message,
+          message,
           mode,
           snapshot: snapshot ?? captureSendSnapshot(),
           drafts,

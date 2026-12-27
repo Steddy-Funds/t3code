@@ -28,7 +28,7 @@ import {
 } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import { useGT, useMessages } from "gt-react-native";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "../../lib/useStableCallback";
 import {
@@ -112,6 +112,14 @@ export function useMailReply(
 ) {
   const gt = useGT();
   const m = useMessages();
+  const mountedRef = useRef(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks unmount so an in-flight signing failure still alerts the user globally
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const draft = useMailDraft(ref, mail);
   const draftRestored = useIsMailDraftRestored(ref);
   const resume = useStableCallback(() => resumeMailDraft(ref));
@@ -236,9 +244,25 @@ export function useMailReply(
       if (atSeen < newest) return tellMovedOn(newest);
       setNotice(null);
       setFailed(null);
-      const result = await sendMailReply(ref, mail, atSeen, typed, retry?.unsigned);
+      const result = await sendMailReply(
+        ref,
+        mail,
+        atSeen,
+        typed,
+        retry?.unsigned ?? false,
+        retry !== undefined && !retry.unsigned,
+      );
       if (result.state === "signing_failed") {
-        setFailed({ message: result.message, seen: atSeen, chip, draft: merged });
+        const message = typeof result.message === "string" ? result.message : m(result.message);
+        if (!mountedRef.current) {
+          pushBundleNotice({
+            tone: "danger",
+            title: gt`"${{ mail: mail.title }}": not sent`,
+            description: message,
+          });
+          return;
+        }
+        setFailed({ message, seen: atSeen, chip, draft: merged });
         return;
       }
       settle(result, isPolicyOnlyReply(messages, typed));

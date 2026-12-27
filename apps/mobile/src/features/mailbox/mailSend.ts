@@ -294,7 +294,9 @@ export const sendMailReply = (
   lastSeen: number,
   typed: MailReply,
   sendUnsigned = false,
-): Promise<MailSendResult> => sender.sendMailReply(ref, mail, lastSeen, typed, sendUnsigned);
+  requireSigned = false,
+): Promise<MailSendResult> =>
+  sender.sendMailReply(ref, mail, lastSeen, typed, sendUnsigned, requireSigned);
 
 export const sendMailBatch = sender.sendMailBatch;
 

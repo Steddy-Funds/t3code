@@ -425,6 +425,14 @@ export function MailBundleComposer(props: {
         <MailSigningBanner
           environmentId={environmentId}
           mails={rows.flatMap((row) => (row.detail === null ? [] : [row.detail]))}
+          disabled={
+            editLocked ||
+            awayReason !== null ||
+            control.uploading ||
+            voiceInput.groupBusy ||
+            voiceInput.groupPreparing ||
+            voiceInput.sendPending
+          }
           signing={control.signing}
         />
 

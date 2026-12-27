@@ -26,7 +26,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { attachmentEnvironment } from "../../state/attachments";
 import { environmentPresentations } from "../../state/presentation";
 import { environmentSession, readEnvironmentScope } from "../../state/session";
-import type { LocalMailUploadFile } from "./attachMobileMarkedCopies";
+import { type LocalMailUploadFile, mailFileIntegrityError } from "./attachMobileMarkedCopies";
 import type { MailRef } from "./mailDraft";
 import { mailboxEnvironment } from "./mailboxState";
 
@@ -130,7 +130,7 @@ export async function uploadMailFile({
       if (signer !== MessageSigner.unavailable) {
         const sha256 = await hashLocalAttachmentFile(file.uri, file.sizeBytes).catch(() => null);
         if (sha256 !== added.value.sha256) {
-          throw translatableError(msg("The file changed before it could be signed."));
+          throw mailFileIntegrityError(msg("The file changed before it could be signed."));
         }
       }
     }

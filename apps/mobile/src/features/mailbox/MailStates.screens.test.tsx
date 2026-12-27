@@ -1839,10 +1839,28 @@ describe("MailRouteScreen policy-only stay-open and combined card/doc/text/polic
         pendingProofs: [],
       },
     });
-    const makeSigningRegistry = (signedMessagesOnly: boolean) => {
+    const makeSigningRegistry = (signedMessagesOnly: boolean, mailboxSignedReplies = true) => {
       const reg = makeRegistry({
         knownEnvironments: [{ environmentId: recipientEnv, label: "Office" }],
       });
+      const mailboxConfigAtom = serverEnvironment.configValueAtom(ENV);
+      reg.ensureNode(mailboxConfigAtom).setInitialValue({
+        environment: {
+          environmentId: ENV,
+          label: "desk",
+          capabilities: {
+            repositoryIdentity: true,
+            mailbox: true,
+            mailboxDelay: true,
+            mailboxSignedReplies,
+          },
+          platform: { os: "linux", arch: "x64" },
+          serverVersion: "0.0.0",
+        },
+        settings: DEFAULT_SERVER_SETTINGS,
+        providers: [],
+      } as unknown as ServerConfig);
+      reg.mount(mailboxConfigAtom);
       const config = {
         cwd: "/tmp",
         keybindingsConfigPath: "/tmp/kb.json",
@@ -1956,7 +1974,70 @@ describe("MailRouteScreen policy-only stay-open and combined card/doc/text/polic
     });
     expect(dispatch).toHaveBeenCalledTimes(1);
 
-    // 5. DeliveryWaitLine appends mobile signedOnly rejection detail when reason !== "unsigned".
+    // 5. Older mailbox host without mailboxSignedReplies warns against a strict recipient even when the key is trusted.
+    const olderMailboxRegistry = makeSigningRegistry(true, false);
+    const trustedRosterAtom = identityEnvironment.rosterValue(recipientEnv);
+    olderMailboxRegistry.ensureNode(trustedRosterAtom).setInitialValue({
+      keys: [
+        {
+          role: "person",
+          github: ["sircoolness"],
+          person: "Akiva",
+          fingerprint: "1111222233334444555566667777888899990000",
+          publicKey: "-----BEGIN PGP PUBLIC KEY BLOCK-----",
+          pinnedAt: AT,
+          manuallyPinned: true,
+        },
+      ],
+    } as never);
+    olderMailboxRegistry.mount(trustedRosterAtom);
+    const olderMailboxDom = await renderNode(
+      <NavigationContext value={mockNav}>
+        <MailSigningBanner
+          environmentId={ENV}
+          mails={[mail]}
+          signing={{ error: undefined, retry, dismiss }}
+        />
+      </NavigationContext>,
+      olderMailboxRegistry,
+    );
+    expect(olderMailboxDom.textContent).toContain("This server requires a trusted signing key.");
+
+    // 6. Multi-recipient blocked warning names the blocked machine, and disabled prop locks recovery buttons.
+    const policyMail: MailDetail = {
+      ...mail,
+      policyTarget: { questionId: "policy-agent:rule-1", threadId: ThreadId.make("thread-pol") },
+    };
+    const multiRecipientDom = await renderNode(
+      <NavigationContext value={mockNav}>
+        <MailSigningBanner
+          environmentId={ENV}
+          mails={[policyMail]}
+          signing={{ error: undefined, retry, dismiss }}
+        />
+      </NavigationContext>,
+      registry,
+    );
+    expect(multiRecipientDom.textContent).toContain("Office:");
+
+    const disabledDom = await renderNode(
+      <NavigationContext value={mockNav}>
+        <MailSigningBanner
+          environmentId={ENV}
+          mails={[mail]}
+          disabled
+          signing={{ error: "Touch ID canceled", retry, dismiss }}
+        />
+      </NavigationContext>,
+      makeSigningRegistry(false),
+    );
+    expect(
+      disabledDom
+        .querySelector('[role="button"][aria-label="Try again"]')
+        ?.getAttribute("aria-disabled"),
+    ).toBe("true");
+
+    // 7. DeliveryWaitLine appends mobile signedOnly rejection detail when reason !== "unsigned".
     const waitDom = await renderNode(
       <NavigationContext value={mockNav}>
         <MailConversation control={makeControl(mail)} machine="desk" />

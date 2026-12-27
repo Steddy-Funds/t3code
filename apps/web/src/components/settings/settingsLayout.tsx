@@ -25,7 +25,7 @@ import { cn } from "../../lib/utils";
 import { WorkspacePageContainer, type WorkspacePageWidth } from "../WorkspacePageContainer";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { SettingsHelp } from "./SettingsHelp";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useOptionalSettingsScope } from "./SettingsScopeContext";
 import { SettingsScopeSentence } from "./SettingsScopeSentence";
@@ -209,51 +209,6 @@ export function SettingsSearchTarget({
 export const SETTINGS_PICKER_TRIGGER_CLASSNAME =
   "min-w-0 max-w-none shrink-0 border-input bg-background font-normal text-foreground shadow-xs/5 hover:bg-accent/50 dark:bg-input/32 [&_svg[data-composer-control-chevron]]:stroke-[1.75] [&_svg[data-composer-control-chevron]]:opacity-70";
 
-function SettingsHelp({ children, titleId }: { children: ReactNode; titleId: string }) {
-  const gt = useGT();
-  const [open, setOpen] = useState(false);
-  const buttonId = useId();
-  const descriptionId = useId();
-  const description = <span id={descriptionId}>{children}</span>;
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        id={buttonId}
-        delay={200}
-        openOnHover
-        onFocus={(event) => {
-          if (event.currentTarget.matches(":focus-visible")) setOpen(true);
-        }}
-        render={
-          <Button
-            type="button"
-            size="icon-micro"
-            variant="ghost-muted"
-            aria-label={gt`Show details`}
-            aria-labelledby={`${titleId} ${buttonId}`}
-            aria-describedby={descriptionId}
-          >
-            <InfoIcon aria-hidden className="size-3.5" />
-          </Button>
-        }
-      />
-      {open ? null : <span hidden>{description}</span>}
-      <PopoverPopup
-        side="top"
-        aria-labelledby={titleId}
-        tooltipStyle
-        initialFocus={false}
-        finalFocus={false}
-        className="max-w-[min(20rem,calc(100vw-1rem))] wrap-anywhere whitespace-normal [--glass-opacity:100%]"
-      >
-        <div className="max-h-[calc(var(--available-height)-1rem)] overflow-y-auto">
-          {open ? description : null}
-        </div>
-      </PopoverPopup>
-    </Popover>
-  );
-}
-
 export function SettingsSection({
   title,
   hideTitle = false,
@@ -271,11 +226,11 @@ export function SettingsSection({
   icon?: ReactNode;
   titleAction?: ReactNode;
   headerAction?: ReactNode;
-  /** A line under the title on what the section is for, when its rows don't say. */
   description?: ReactNode;
   variant?: "grouped" | "plain";
   children: ReactNode;
 }) {
+  const titleId = useId();
   const targetRef = useSettingsSearchTarget<HTMLElement>(sectionProps.id);
 
   return (
@@ -293,19 +248,20 @@ export function SettingsSection({
           className="flex min-h-7 flex-wrap items-start justify-between gap-x-4 gap-y-1 px-3 sm:px-4"
         >
           <div className="flex min-w-0 items-center gap-1">
-            <h2 className="flex min-h-7 items-center gap-2 text-base font-semibold text-foreground">
+            <h2
+              id={titleId}
+              className="flex min-h-7 items-center gap-2 text-base font-semibold text-foreground"
+            >
               {icon}
               <span dir={typeof title === "string" ? textDirection(title) : undefined}>
                 {title}
               </span>
             </h2>
+            {description ? <SettingsHelp titleId={titleId}>{description}</SettingsHelp> : null}
             {titleAction}
           </div>
           {headerAction ? (
             <div className="flex min-h-7 min-w-7 items-center justify-end">{headerAction}</div>
-          ) : null}
-          {description ? (
-            <p className="w-full text-xs text-muted-foreground">{description}</p>
           ) : null}
         </div>
       )}

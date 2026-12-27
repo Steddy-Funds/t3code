@@ -16,7 +16,6 @@ import { useSettingsScope } from "./SettingsScopeContext";
 import { Button } from "../ui/button";
 import {
   Dialog,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -36,6 +35,7 @@ import { IntervalSecondsField } from "./IntervalSecondsField";
 import { SettingResetButton, SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { WithSettingsHelp } from "./SettingsHelp";
 
 const BACKGROUND_ACTIVITY_PROFILE_LABELS: Record<BackgroundActivityProfile, string> = {
   balanced: msg("Balanced"),
@@ -107,6 +107,7 @@ function BackgroundActivityAdvancedDialog({
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const resolvedBackgroundActivity = resolveServerBackgroundActivitySettings(settings);
+  const policyRef = useRef<HTMLButtonElement>(null);
   const activeProfile = resolvedBackgroundActivity.profile;
   const automaticGitFetchIntervalSeconds = durationToSeconds(
     resolvedBackgroundActivity.automaticGitFetchInterval,
@@ -123,14 +124,11 @@ function BackgroundActivityAdvancedDialog({
 
   return (
     <Dialog open={open && canWriteSettings} onOpenChange={onOpenChange}>
-      <DialogPopup className="max-w-xl" finalFocus={finalFocus}>
+      <DialogPopup className="max-w-xl" initialFocus={policyRef} finalFocus={finalFocus}>
         <DialogHeader>
           <DialogTitle>
             <T>Background Activity</T>
           </DialogTitle>
-          <DialogDescription>
-            <T>Tune the shared power policy and the background intervals that feed it.</T>
-          </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <fieldset
@@ -138,14 +136,15 @@ function BackgroundActivityAdvancedDialog({
             className="min-w-0 overflow-hidden rounded-xl border bg-card text-card-foreground"
           >
             <div className="flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0 space-y-1">
+              <WithSettingsHelp
+                help={
+                  <T>Controls whether background work may run after a subscribed interval fires.</T>
+                }
+              >
                 <div className="text-sm font-medium">
                   <T>Shared policy</T>
                 </div>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  <T>Controls whether background work may run after a subscribed interval fires.</T>
-                </p>
-              </div>
+              </WithSettingsHelp>
               <Select
                 value={activeProfile}
                 onValueChange={(value) => {
@@ -163,6 +162,7 @@ function BackgroundActivityAdvancedDialog({
                 <SelectTrigger
                   size="sm"
                   className="w-full shrink-0 sm:w-auto"
+                  ref={policyRef}
                   aria-label={gt`Shared background policy`}
                 >
                   <SelectValue>{m(BACKGROUND_ACTIVITY_PROFILE_LABELS[activeProfile])}</SelectValue>
@@ -182,14 +182,11 @@ function BackgroundActivityAdvancedDialog({
             </div>
 
             <div className="flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0 space-y-1">
+              <WithSettingsHelp help={<T>Refresh remote branch status in the background.</T>}>
                 <div className="text-sm font-medium">
                   {searchableSetting("git-fetch-interval").title}
                 </div>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  <T>Refresh remote branch status in the background.</T>
-                </p>
-              </div>
+              </WithSettingsHelp>
               <div className="flex shrink-0 items-center gap-2">
                 <IntervalSecondsField
                   labels={{
@@ -218,17 +215,18 @@ function BackgroundActivityAdvancedDialog({
             </div>
 
             <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0 space-y-1">
-                <div className="text-sm font-medium">
-                  <T>Provider health interval</T>
-                </div>
-                <p className="text-xs leading-relaxed text-muted-foreground">
+              <WithSettingsHelp
+                help={
                   <T>
                     Refresh provider availability, versions, and auth state. Model catalog updates
                     follow Provider update checks.
                   </T>
-                </p>
-              </div>
+                }
+              >
+                <div className="text-sm font-medium">
+                  <T>Provider health interval</T>
+                </div>
+              </WithSettingsHelp>
               <div className="flex shrink-0 items-center gap-2">
                 <IntervalSecondsField
                   labels={{
@@ -257,14 +255,11 @@ function BackgroundActivityAdvancedDialog({
             </div>
 
             <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0 space-y-1">
+              <WithSettingsHelp help={<T>Poll host power state while clients are active.</T>}>
                 <div className="text-sm font-medium">
                   <T>Host power monitor</T>
                 </div>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  <T>Poll host power state while clients are active.</T>
-                </p>
-              </div>
+              </WithSettingsHelp>
               <div className="flex shrink-0 items-center gap-2">
                 <IntervalSecondsField
                   labels={{
@@ -293,14 +288,13 @@ function BackgroundActivityAdvancedDialog({
             </div>
 
             <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0 space-y-1">
+              <WithSettingsHelp
+                help={<T>Poll host power state when no foreground client is active.</T>}
+              >
                 <div className="text-sm font-medium">
                   <T>Idle host monitor</T>
                 </div>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  <T>Poll host power state when no foreground client is active.</T>
-                </p>
-              </div>
+              </WithSettingsHelp>
               <div className="flex shrink-0 items-center gap-2">
                 <IntervalSecondsField
                   labels={{

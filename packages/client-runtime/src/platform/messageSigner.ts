@@ -1,6 +1,7 @@
 import { msg, mSource } from "gt-i18n";
 import type {
   DesktopIdentityBridge,
+  EnvironmentId,
   ProjectId,
   SignedStatement,
   Signer,
@@ -11,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 export interface MessageSignOptions {
+  readonly environmentId?: EnvironmentId | undefined;
   readonly projectId?: ProjectId | undefined;
   readonly fingerprint?: string | undefined;
 }

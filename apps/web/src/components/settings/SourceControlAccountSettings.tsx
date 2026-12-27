@@ -309,16 +309,7 @@ export function SourceControlAccountSettings({
 
   return (
     <div className="grid gap-4">
-      <div className="flex items-center justify-between gap-3">
-        <p className="max-w-2xl text-xs leading-relaxed text-muted-foreground">
-          <T>
-            Choose which{" "}
-            <code className="rounded bg-muted px-1 py-px text-2xs">
-              <Var>{cliName}</Var>
-            </code>{" "}
-            login each <Var>{label}</Var> host uses, or turn a host off.
-          </T>
-        </p>
+      <div className="flex justify-end">
         <Button
           size="icon-xs"
           variant="ghost-muted"
@@ -546,14 +537,7 @@ export function SourceControlAccountSettings({
                       />
                     ))}
                   </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    <T>
-                      Every repository uses the default account. Add an override to use another
-                      login for one owner or repository.
-                    </T>
-                  </p>
-                )}
+                ) : null}
               </div>
             ) : null}
             {group.environmentVariable ? (

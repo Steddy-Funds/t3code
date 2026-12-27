@@ -77,7 +77,11 @@ export function FramedPage(props: {
   const copyOnScreen = useRef<HTMLIFrameElement>(null);
   const newestClick = useRef<ComposerPanelOpeningClick>(undefined);
   const showOpenRequestNotice = useOpenRequestNotice();
-  const open = async (cover: HTMLButtonElement, click?: ComposerPanelOpeningClick) => {
+  const open = async (
+    cover: HTMLButtonElement,
+    click?: ComposerPanelOpeningClick,
+    clickedAt?: number,
+  ) => {
     newestClick.current = click;
     const { ownerDocument } = cover;
     const asked = ownerDocument.activeElement;
@@ -86,11 +90,12 @@ export function FramedPage(props: {
       if (!(await preparing) || ownerDocument.activeElement !== asked) return true;
     }
     if (onOpening && !live) flushSync(() => onOpening(newestClick.current));
-    return page.enter() || !page.isHeld();
+    return page.enter(clickedAt) || !page.isHeld();
   };
   const openFromClick = async (event: MouseEvent<HTMLButtonElement>) => {
     const click = onOpening && !live ? clickOnStill(event, copyOnScreen.current) : undefined;
-    if (await open(event.currentTarget, click)) return;
+    const clickedAt = event.isTrusted ? event.timeStamp : undefined;
+    if (await open(event.currentTarget, click, clickedAt)) return;
     showOpenRequestNotice();
   };
   const dropKeysMeantElsewhere = (event: KeyboardEvent) => {

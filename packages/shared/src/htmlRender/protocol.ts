@@ -14,6 +14,7 @@ export const COMMENT_PART_METHOD = "t3/notifications/comment-part";
 export const COMMENT_PART_FRAGMENT_KEY = "t3-comment-parts";
 export const COMMENT_PART_LIMIT = 200;
 export const COMMENT_QUOTE_LIMIT = 1_000;
+export const PAGE_STARTED_METHOD = "t3/page-started";
 
 export const THEME_FRAGMENT_KEY = "t3-theme";
 

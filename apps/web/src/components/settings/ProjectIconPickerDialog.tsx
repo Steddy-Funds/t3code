@@ -20,7 +20,6 @@ import { ProjectIconGlyph } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import {
   Dialog,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -491,9 +490,6 @@ function ProjectIconPickerBody({
         <DialogTitle>
           <T>Choose project icon</T>
         </DialogTitle>
-        <DialogDescription>
-          <T>Choose an icon, emoji, or monogram.</T>
-        </DialogDescription>
       </DialogHeader>
       <DialogPanel>
         <ProjectIconPicker

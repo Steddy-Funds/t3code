@@ -134,6 +134,7 @@ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
+import { typingPlace } from "~/lib/typingPlace";
 import { textDirection } from "~/textDirection";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
@@ -1500,6 +1501,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     )
       return;
     if (addSurfaceMenuBlocked()) return;
+    typingPlace(view).noteCommand("rightPanel.new", event);
     event.preventDefault();
     event.stopPropagation();
     if (!event.repeat && !addSurfaceMenuOpen) {

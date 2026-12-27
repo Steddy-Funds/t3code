@@ -4,6 +4,7 @@ import {
   ProviderInstanceId,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -19,6 +20,8 @@ const { Children, mocks } = vi.hoisted(() => ({
     targets: [] as ReturnType<typeof environment>[],
     readOnly: new Set<string>(),
     empty: new Set<string>(),
+    agents: new Set<string>(),
+    failures: new Map<string, boolean>(),
     projectSelected: false,
   },
 }));
@@ -43,7 +46,15 @@ vi.mock("react-native", () => ({
   ),
 }));
 vi.mock("@effect/atom-react", () => ({
-  useAtomValue: (id: string) => AsyncResult.success({ keys: mocks.empty.has(id) ? [] : [{}] }),
+  useAtomValue: (id: string) =>
+    mocks.failures.has(id)
+      ? AsyncResult.failure(Cause.die("offline"), { waiting: mocks.failures.get(id) === true })
+      : AsyncResult.success(
+          {
+            keys: mocks.empty.has(id) ? [] : [{ role: mocks.agents.has(id) ? "agent" : "person" }],
+          },
+          { waiting: true },
+        ),
   useAtomSet: () => () => {},
 }));
 vi.mock("../../state/preferences", () => ({
@@ -141,17 +152,20 @@ vi.mock("../../components/ui/ListChoiceRow", () => ({ ListChoiceRow: () => null 
 vi.mock("./components/SettingsSwitchRow", () => ({
   SettingsSwitchRow: ({
     label,
+    subtitle,
     value,
     disabled,
     onValueChange,
   }: {
     label: string;
+    subtitle?: string;
     value: boolean | null;
     disabled?: boolean;
     onValueChange: (value: boolean) => void;
   }) => (
     <button
       role="switch"
+      data-subtitle={subtitle}
       aria-checked={value ?? "mixed"}
       disabled={disabled}
       onClick={() => onValueChange(!value)}
@@ -224,6 +238,8 @@ beforeEach(() => {
   mocks.projectSelected = false;
   mocks.readOnly = new Set();
   mocks.empty = new Set();
+  mocks.agents = new Set();
+  mocks.failures.clear();
   mocks.alert.mockReset();
   mocks.updateSettings.mockReset();
   mocks.updateSettings.mockResolvedValue(AsyncResult.success(undefined));
@@ -278,6 +294,56 @@ describe("SettingsServerControlsRouteScreen", () => {
     expect(mocks.updateSettings).toHaveBeenCalledExactlyOnceWith({
       environmentId: "studio",
       input: { patch: { signedMessagesOnly: true } },
+    });
+  });
+
+  it("shows Loading while a failed roster is retrying and Keys unavailable after it stops", () => {
+    mocks.targets = [environment("active", "Active"), environment("failed", "Failed")];
+    for (const target of mocks.targets)
+      target.serverConfig.environment.capabilities.signedMessages = true;
+    mocks.failures.set("active", true);
+    mocks.failures.set("failed", false);
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+    const row = (label: string) =>
+      [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(
+        (button) => button.textContent === label,
+      );
+    expect(row("Failed")?.dataset.subtitle).toBe("Keys unavailable");
+    expect(row("Active")?.dataset.subtitle).toBe("Loading");
+    expect(row("Active")?.disabled).toBe(true);
+  });
+
+  it("can turn Signed only off with no active people, but cannot enable with just an agent", async () => {
+    const empty = environment("empty", "Empty");
+    const agents = environment("agents", "Agents");
+    const managed = {
+      ...empty,
+      environmentId: "managed",
+      label: "Managed",
+      serverConfig: {
+        ...empty.serverConfig,
+        managedPolicy: { organization: "Acme", lockedSettings: ["signedMessagesOnly"] },
+      },
+    };
+    mocks.targets = [empty, agents, managed];
+    for (const target of mocks.targets)
+      target.serverConfig.environment.capabilities.signedMessages = true;
+    mocks.empty.add("empty");
+    mocks.empty.add("managed");
+    mocks.agents.add("agents");
+    empty.serverConfig.settings.signedMessagesOnly = true;
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+    const row = (label: string) =>
+      [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(
+        (button) => button.textContent === label,
+      );
+    expect(row("Managed")?.disabled).toBe(true);
+    expect(row("Agents")?.disabled).toBe(true);
+    expect(row("Empty")?.getAttribute("aria-checked")).toBe("true");
+    await act(async () => row("Empty")!.click());
+    expect(mocks.updateSettings).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "empty",
+      input: { patch: { signedMessagesOnly: false } },
     });
   });
 

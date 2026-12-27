@@ -5,13 +5,22 @@ import {
   EnvironmentId,
   FireDeliveryId,
   ForwardCompatibleNullable,
+  ForwardCompatibleOptional,
   IsoDateTime,
   MessageId,
+  NonNegativeInt,
+  PositiveInt,
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { ChatAttachment, ChatAttachmentId } from "./chatAttachment.ts";
+import {
+  FireClientSurface,
+  OrchestrationMessageContext,
+  QuoteFired,
+  ThreadPlace,
+} from "./composerContext.ts";
 import { ScopedThreadRef } from "./environment.ts";
 import {
   PeerAttestedQuote,
@@ -20,15 +29,10 @@ import {
   SignedOnlyRejection,
 } from "./signedMessage.ts";
 
+export { QuoteFired, ThreadPlace };
+
 const FIRE_NOTE_MAX_CHARS = 500;
 const FIRE_CANDIDATES_MAX = 2;
-
-export const ThreadPlace = Schema.Struct({
-  environmentId: EnvironmentId,
-  threadId: ThreadId,
-  title: Schema.String,
-});
-export type ThreadPlace = typeof ThreadPlace.Type;
 
 export const FireInput = Schema.Struct({
   commandId: CommandId,
@@ -37,6 +41,8 @@ export const FireInput = Schema.Struct({
   text: Schema.String,
   attachments: Schema.Array(ChatAttachment),
   firedAt: IsoDateTime,
+  context: Schema.optional(OrchestrationMessageContext),
+  clientSurface: Schema.optional(FireClientSurface),
   signature: Schema.optional(SignedMessageSubmission),
 });
 export type FireInput = typeof FireInput.Type;
@@ -50,10 +56,16 @@ export type FireResult = typeof FireResult.Type;
 export const FireDeliveryState = Schema.Literals(["sent", "held", "moved", "failed"]);
 export type FireDeliveryState = typeof FireDeliveryState.Type;
 
+const FireShow = Schema.Literals(["beside", "main"]);
+
 export const FireDelivery = Schema.Struct({
   id: FireDeliveryId,
   to: Schema.Struct({ ...ThreadPlace.fields, messageId: MessageId }),
   started: Schema.Boolean,
+  screenshots: ForwardCompatibleOptional(
+    Schema.Struct({ passed: Schema.Array(PositiveInt), of: NonNegativeInt }),
+  ),
+  show: ForwardCompatibleOptional(FireShow),
   focus: Schema.optional(Schema.String),
   note: Schema.optional(Schema.String),
   candidates: Schema.optional(Schema.Array(ThreadPlace)),
@@ -71,19 +83,29 @@ export const ThreadFired = Schema.Struct({
 });
 export type ThreadFired = typeof ThreadFired.Type;
 
-export const QuoteFired = Schema.Struct({
-  by: ThreadPlace,
-  deliveryId: FireDeliveryId,
-  note: Schema.optional(Schema.String),
-});
-export type QuoteFired = typeof QuoteFired.Type;
-
 export const FireMoveInput = Schema.Struct({
   firedThreadId: ThreadId,
   deliveryId: FireDeliveryId,
   to: ScopedThreadRef,
 });
 export type FireMoveInput = typeof FireMoveInput.Type;
+
+export const FireRemindDraft = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  rev: NonNegativeInt,
+  text: Schema.String,
+  pictures: NonNegativeInt,
+  apps: Schema.Array(Schema.String),
+});
+export type FireRemindDraft = typeof FireRemindDraft.Type;
+
+export const FireRemindInput = Schema.Struct({
+  device: TrimmedNonEmptyString,
+  day: TrimmedNonEmptyString,
+  at: IsoDateTime,
+  drafts: Schema.Array(FireRemindDraft),
+});
+export type FireRemindInput = typeof FireRemindInput.Type;
 
 export class FireError extends Schema.TaggedError<FireError>()("FireError", {
   reason: Schema.Literals(["not-found", "refused", "unavailable", "failed"]),
@@ -106,19 +128,26 @@ const FireTargetEnvironment = Schema.optional(
   EnvironmentId.annotate({ description: "A linked environment. Leave it out for this one." }),
 );
 
+export const FireDeliveryTarget = Schema.Union([
+  Schema.Struct({ environmentId: FireTargetEnvironment, threadId: ThreadId }),
+  Schema.Struct({ environmentId: FireTargetEnvironment, ...NewThreadTarget }),
+]);
+
 export const FireDeliverInput = Schema.Struct({
+  screenshots: Schema.optional(Schema.Array(PositiveInt)),
+  show: Schema.optional(FireShow),
   to: Schema.Union([
-    Schema.Struct({ environmentId: FireTargetEnvironment, threadId: ThreadId }),
-    Schema.Struct({ environmentId: FireTargetEnvironment, ...NewThreadTarget }),
+    ...FireDeliveryTarget.members,
+    Schema.Struct({ sameAsFiredThreadId: ThreadId }),
   ]).annotate({
-    description: "`threadId` of an existing thread, or `title` to start a new one.",
+    description:
+      "An existing thread, a new thread by title, or the destinations of an earlier fire.",
   }),
   candidates: Schema.optional(
     Schema.Array(Schema.Struct({ environmentId: FireTargetEnvironment, threadId: ThreadId }))
       .check(Schema.isMinLength(1), Schema.isMaxLength(FIRE_CANDIDATES_MAX))
       .annotate({
-        description:
-          "Only with a new thread, when you weren't sure: the threads it may have belonged to.",
+        description: "Other possible threads. Omit when following an earlier fire.",
       }),
   ),
   focus: Schema.optional(
@@ -135,8 +164,8 @@ export const FireDeliverInput = Schema.Struct({
   Schema.makeFilter(
     ({ to, candidates }) =>
       candidates === undefined ||
-      !("threadId" in to) ||
-      "Pass `candidates` only when `to` starts a new thread.",
+      !("sameAsFiredThreadId" in to) ||
+      "Omit `candidates` with `sameAsFiredThreadId`.",
   ),
 );
 export type FireDeliverInput = typeof FireDeliverInput.Type;

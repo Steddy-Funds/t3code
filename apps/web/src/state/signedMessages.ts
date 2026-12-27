@@ -1,19 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  findOverrideForMessage,
-  sameMessageRef,
-  validateConfirmPayload,
-} from "@t3tools/client-runtime/signed-message-ui";
-import {
-  isAtomCommandInterrupted,
-  type AtomCommandResult,
-} from "@t3tools/client-runtime/state/runtime";
+import { findOverrideForMessage, sameMessageRef } from "@t3tools/client-runtime/signed-message-ui";
+import { backSignMessage, type BackSigningInput } from "@t3tools/client-runtime/back-signing";
 import type {
   DesktopIdentityBridge,
   DesktopLocalCheckResult,
   DesktopSigningKeysState,
   EnvironmentId,
-  IdentityConfirmPayloadResult,
   IdentityOverridesSnapshot,
   IdentityRosterSnapshot,
   MessageId,
@@ -352,99 +344,13 @@ export async function signDesktopStatement(input: {
   };
 }
 
-export async function confirmAndSignMessage(input: {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-  readonly messageId: MessageId;
-  readonly text: string;
-  readonly sentAt: string;
-  readonly attachmentCount?: number | undefined;
-  readonly projectId?: ProjectId | null | undefined;
-  readonly fingerprint?: string | undefined;
-  readonly getConfirmPayload: (args: {
-    readonly environmentId: EnvironmentId;
-    readonly input: { readonly threadId: ThreadId; readonly messageId: MessageId };
-  }) => Promise<AtomCommandResult<IdentityConfirmPayloadResult, unknown>>;
-  readonly confirmMessage: (args: {
-    readonly environmentId: EnvironmentId;
-    readonly input: {
-      readonly statement: SignedStatement;
-      readonly armored: string;
-      readonly text: string;
-    };
-  }) => Promise<AtomCommandResult<unknown, unknown>>;
-}): Promise<
+export async function confirmAndSignMessage(
+  input: BackSigningInput,
+): Promise<
   | { readonly ok: true }
   | { readonly ok: false; readonly message: string; readonly interrupted?: boolean }
 > {
-  const m = await getMessages();
-  const payloadResult = await input.getConfirmPayload({
-    environmentId: input.environmentId,
-    input: { threadId: input.threadId, messageId: input.messageId },
-  });
-  if (payloadResult._tag === "Failure") {
-    return {
-      ok: false,
-      message: m(msg("Could not prepare message for signing.")),
-      interrupted: isAtomCommandInterrupted(payloadResult),
-    };
-  }
-  const payload = payloadResult.value;
-  const check = validateConfirmPayload(
-    {
-      environmentId: input.environmentId,
-      threadId: input.threadId,
-      messageId: input.messageId,
-      text: input.text,
-      sentAt: input.sentAt,
-      ...(input.attachmentCount !== undefined ? { attachmentCount: input.attachmentCount } : {}),
-    },
-    payload,
-  );
-  if (!check.ok) {
-    return {
-      ok: false,
-      message: m(
-        msg(
-          "The server returned a different message than the one on screen. Signing was cancelled.",
-        ),
-      ),
-    };
-  }
-  const signed = await signDesktopStatement({
-    environmentId: payload.environmentId,
-    threadId: payload.threadId,
-    messageId: payload.messageId,
-    kind: "confirm",
-    text: payload.text,
-    sent: payload.sentAt,
-    files: payload.files,
-    ...(payload.contextSha256 ? { contextSha256: payload.contextSha256 } : {}),
-    ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
-    ...(input.fingerprint !== undefined ? { fingerprint: input.fingerprint } : {}),
-  }).catch((error: unknown) => ({
-    ok: false as const,
-    message: error instanceof Error ? error.message : m(msg("Could not sign this message.")),
-  }));
-  if (!signed.ok) {
-    return { ok: false, message: signed.message };
-  }
-  const confirmed = await input.confirmMessage({
-    environmentId: input.environmentId,
-    input: {
-      statement: signed.statement,
-      armored: signed.armored,
-      text: payload.text,
-    },
-  });
-  if (confirmed._tag === "Failure") {
-    return {
-      ok: false,
-      message: m(msg("Could not save signature on this server.")),
-      interrupted: isAtomCommandInterrupted(confirmed),
-    };
-  }
-  return { ok: true };
+  return backSignMessage(input, signDesktopStatement, await getMessages());
 }
 
 export interface ComposerReplacingMessage {

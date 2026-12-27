@@ -1,12 +1,15 @@
 import { RegistryContext } from "@effect/atom-react";
 import {
   EnvironmentId,
+  MessageId,
+  ThreadId,
   ProjectId,
   ProviderInstanceId,
   ScheduledTaskId,
   type ScheduledTask,
 } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import * as Cause from "effect/Cause";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -17,6 +20,7 @@ const { Children, mocks } = vi.hoisted(() => ({
     upsert: vi.fn(),
     alert: vi.fn(),
     tasks: [] as ScheduledTask[],
+    signingProject: null as string | null,
     timePicker: null as {
       value: Date;
       onValueChange: (event: unknown, selected: Date) => void;
@@ -141,6 +145,20 @@ vi.mock("../../state/server", () => ({
     upsertScheduledTask: { permissionAtom: () => Atom.make(true) },
   },
 }));
+vi.mock("../../state/signedMessages", async () => ({
+  activeMobileSigningKey: (await import("../../identity/signingKeys")).activeMobileSigningKey,
+  useMobileSigningKeysLoadState: () => ({
+    status: "ready",
+    state: {
+      supported: true,
+      keys: mocks.signingProject ? [{ fingerprint: "A".repeat(40) }] : [],
+      defaultFingerprint: mocks.signingProject ? "B".repeat(40) : null,
+      projectKeyOverrides: mocks.signingProject
+        ? { [JSON.stringify(["environment", mocks.signingProject])]: "A".repeat(40) }
+        : {},
+    },
+  }),
+}));
 vi.mock("../../state/compute", () => ({ useNewThreadPlace: () => null }));
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: () => ({ data: { tasks: mocks.tasks, threads: [] } }),
@@ -155,6 +173,7 @@ import { editDraft } from "./scheduledTaskDraft";
 import {
   scheduledTaskEditorSessionAtom,
   startScheduledTaskEditor,
+  updateScheduledTaskEditor,
 } from "./scheduled-task-editor-state";
 import { SettingsScheduledTaskEditRouteScreen } from "./SettingsScheduledTasksRouteScreen";
 
@@ -167,11 +186,27 @@ beforeEach(() => {
   mocks.alert.mockReset();
   mocks.upsert.mockReset();
   mocks.timePicker = null;
+  mocks.signingProject = null;
   mocks.upsert.mockResolvedValue({ _tag: "Success" });
   const task: ScheduledTask = {
     id: ScheduledTaskId.make("task"),
     title: "Task",
     prompt: "Prompt",
+    signature: {
+      verdict: { is: "valid" },
+      checkedAt: "2026-10-22T00:00:00.000Z",
+      armored: "signature",
+      fingerprint: "A".repeat(40),
+      statement: {
+        version: 1,
+        signers: ["github:person"],
+        to: { environmentId: EnvironmentId.make("environment"), threadId: ThreadId.make("task") },
+        id: MessageId.make("task"),
+        date: "2026-10-22T00:00:00.000Z",
+        kind: "schedule",
+        files: [],
+      },
+    },
     enabled: true,
     schedule: { type: "fixed_time", timeOfDay: "05:00" },
     projectId: ProjectId.make("project"),
@@ -232,10 +267,116 @@ describe("scheduled task batched edits", () => {
       input: expect.objectContaining({
         id: "task",
         requireExisting: true,
+        keepExistingSignature: true,
         schedule: { type: "interval", everyMs: 3_600_000 },
       }),
     });
   });
+
+  it("preserves a signed MCP task when a mobile user edits its title", async () => {
+    const task: ScheduledTask = { ...mocks.tasks[0]!, createdBy: "agent", creationSource: "mcp" };
+    mocks.tasks = [task];
+    act(() =>
+      updateScheduledTaskEditor(
+        (editor) => editor && { ...editor, draft: { ...editDraft(task), title: "Renamed" } },
+        null,
+      ),
+    );
+    await act(async () => button("Save changes").click());
+    expect(mocks.upsert).toHaveBeenCalledOnce();
+    const input = mocks.upsert.mock.calls[0]![0].input;
+    expect(input).toMatchObject({
+      id: task.id,
+      title: "Renamed",
+      creationSource: "mobile",
+      keepExistingSignature: true,
+    });
+    expect(input.createdBy).not.toBe("agent");
+  });
+
+  it("requests a new signature when creating a task from the same prompt", async () => {
+    act(() =>
+      updateScheduledTaskEditor(
+        (editor) => editor && { ...editor, draft: { ...editor.draft, task: null } },
+        null,
+      ),
+    );
+    await act(async () => button("Create task").click());
+    expect(mocks.upsert).toHaveBeenCalledOnce();
+    const input = mocks.upsert.mock.calls[0]![0].input;
+    expect(input).not.toHaveProperty("keepExistingSignature");
+    expect(input).not.toHaveProperty("sendUnsigned");
+    expect(input).not.toHaveProperty("id");
+  });
+
+  it("warns about losing the signature only on a changed prompt without a project key", () => {
+    const warning = "Saving this prompt edit from this client will drop its signature.";
+    const changePrompt = (prompt: string) =>
+      act(() =>
+        updateScheduledTaskEditor(
+          (editor) => editor && { ...editor, draft: { ...editor.draft, prompt } },
+          null,
+        ),
+      );
+    expect(container.textContent).not.toContain(warning);
+    changePrompt(" Prompt ");
+    expect(container.textContent).not.toContain(warning);
+    changePrompt("Revised");
+    expect(container.textContent).toContain(warning);
+    mocks.signingProject = "project";
+    changePrompt("Revised again");
+    expect(container.textContent).not.toContain(warning);
+  });
+
+  it("warns about a destination change without a signing key", () => {
+    act(() =>
+      updateScheduledTaskEditor(
+        (editor) =>
+          editor && { ...editor, draft: { ...editor.draft, projectId: ProjectId.make("other") } },
+        null,
+      ),
+    );
+    expect(container.textContent).toContain(
+      "This device has no signing key for the new destination.",
+    );
+  });
+
+  it("signs the updated prompt and keeps the edit open on signing failure", async () => {
+    mocks.upsert.mockResolvedValueOnce(
+      AsyncResult.failure(Cause.fail(new Error("Key unavailable"))),
+    );
+    await act(async () => {
+      updateScheduledTaskEditor(
+        (editor) =>
+          editor && {
+            ...editor,
+            draft: { ...editor.draft, prompt: " Updated " },
+          },
+        null,
+      );
+      button("Save changes").click();
+    });
+    expect(mocks.upsert).toHaveBeenCalledOnce();
+    const input = mocks.upsert.mock.calls[0]![0].input;
+    expect(input.prompt).toBe("Updated");
+    expect(input).not.toHaveProperty("keepExistingSignature");
+    expect(input).not.toHaveProperty("sendUnsigned");
+    expect(mocks.alert).toHaveBeenCalledWith("Could not save task", "Key unavailable");
+    expect(appAtomRegistry.get(scheduledTaskEditorSessionAtom)?.current?.draft.prompt).toBe(
+      " Updated ",
+    );
+  });
+
+  it.each([
+    { threadId: ThreadId.make("other-thread") },
+    { projectId: ProjectId.make("other-project") },
+  ])("requests a fresh signature when the live destination changes: %o", async (change) => {
+    mocks.tasks[0] = { ...mocks.tasks[0]!, ...change };
+    await act(async () => button("Save changes").click());
+    expect(mocks.upsert).toHaveBeenCalledOnce();
+    expect(mocks.upsert.mock.calls[0]![0].input).not.toHaveProperty("keepExistingSignature");
+  });
+
   it("keeps a fixed time on a DST spring-forward day in the phone's zone", () => {
     const editor = appAtomRegistry.get(scheduledTaskEditorSessionAtom)?.current;
     if (!editor) throw new Error("Missing editor");

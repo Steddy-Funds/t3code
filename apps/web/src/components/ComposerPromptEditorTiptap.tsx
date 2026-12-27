@@ -140,6 +140,7 @@ import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor
 import { resolveDiffThemeName } from "~/lib/diffRendering";
 import { isElementOfAnyWindow } from "~/lib/ownerWindow";
 import { isRichTextFormattingShortcut } from "~/keybindings";
+import { typingPlace } from "~/lib/typingPlace";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { isThreadNavigationShortcut } from "~/keybindings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -2224,7 +2225,7 @@ function ComposerPromptEditorTiptapInner(
       ownerDocument.activeElement === ownerDocument.body ||
       ownerDocument.activeElement === editorDom
     ) {
-      editor.view.focus();
+      placeCaretIn(editor);
     }
   }, [disabled, editor]);
 
@@ -2550,7 +2551,7 @@ function ComposerPromptEditorTiptapInner(
     if (!editor) return;
     if (restoreFocusRef.current) {
       restoreFocusRef.current = false;
-      editor.view.focus();
+      placeCaretIn(editor);
       scrollTiptapCaretIntoView(editor);
     }
     return () => {
@@ -2563,7 +2564,7 @@ function ComposerPromptEditorTiptapInner(
   const focusAt = (nextCursor: number, exactExpandedCursor?: number) => {
     if (!editor) return;
     // view.focus() writes selection immediately; bare DOM focus waits 20ms and can misplace fast dictation.
-    editor.view.focus();
+    placeCaretIn(editor);
     if (snapshotRef.current.value !== latestValueRef.current) return;
     const boundedCursor = clampCollapsedComposerCursor(
       snapshotRef.current.value,
@@ -2894,6 +2895,10 @@ function selectMarkdownOffset(
 }
 
 /** Native scrolling follows only real input; explicitly reveal programmatically placed carets. */
+function placeCaretIn({ view }: TiptapEditor): void {
+  typingPlace(view.dom.ownerDocument.defaultView ?? window).placeCaret(() => view.focus());
+}
+
 function scrollTiptapCaretIntoView(editor: TiptapEditor): void {
   editor.view.dispatch(editor.state.tr.scrollIntoView());
 }

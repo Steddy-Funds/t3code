@@ -22,6 +22,8 @@ import { useFramedPage, useStillFramedPages } from "~/hooks/useFramedPage";
 import { drawFileStill } from "~/lib/fileStill";
 import { holdPagesStill } from "~/lib/framedPages";
 import { OwnerWindowContext } from "~/lib/ownerWindow";
+import { noticeDroppedTyping } from "~/lib/typingPlace";
+import { registerCommands } from "~/shortcuts/dispatcher";
 import { fakeTimers, render, stubGlobal } from "../../../test/render";
 
 import { shouldRefocusComposerOnWindowFocus } from "../ChatView.logic";
@@ -1352,9 +1354,149 @@ describe("an agent's page in the chat", () => {
     await expect.element(chat.message).toHaveValue("one");
   });
 
+  it("types where the reader clicks", async () => {
+    await using chat = await openChat(REPORT_KEYS);
+    const onNotice = vi.fn<(isDropping: boolean) => void>();
+    using _notice = { [Symbol.dispose]: noticeDroppedTyping(onNotice) };
+    await userEvent.click(chat.open);
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+    chat.message.element().focus();
+    await userEvent.keyboard("one");
+    await expect.element(chat.message).toHaveValue("");
+    expect(onNotice.mock.calls).toEqual([[true]]);
+    await userEvent.click(chat.message);
+    await userEvent.keyboard("two");
+    await expect.element(chat.message).toHaveValue("two");
+    expect(onNotice.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("types into what its shortcut opens once Ctrl or Cmd is let go", async () => {
+    await using chat = await openChat(`<script>
+      addEventListener("keydown", ({ key, code, metaKey, ctrlKey }) => {
+        const params = { key, code, metaKey, ctrlKey };
+        if (key === "f") {
+          parent.postMessage({ jsonrpc: "2.0", method: "t3/notifications/keydown", params }, "*");
+        }
+      });
+      parent.postMessage({ typed: "ran" }, "*");
+    </script>`);
+    using _find = {
+      [Symbol.dispose]: registerCommands({ "chat.find": () => chat.message.element().focus() }),
+    };
+    const mod = isMacPlatform(navigator.platform) ? "Meta" : "Control";
+    await userEvent.click(chat.open);
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+    await userEvent.keyboard(`{${mod}>}{f>}`);
+    await expect.element(chat.message).toHaveFocus();
+    await userEvent.keyboard(`{/${mod}}one`);
+    await expect.element(chat.message).toHaveValue("one");
+  });
+
+  it("goes on after a short absence once the reader clicks into it", async () => {
+    await using chat = await openChat(REPORT_KEYS);
+    await userEvent.click(chat.message);
+    await userEvent.keyboard("{Tab}");
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+    let stalledAt: number | undefined;
+    let leftAt: number | undefined;
+    using _absence = vi.spyOn(document, "hasFocus").mockImplementation(() => {
+      if (stalledAt === undefined) {
+        stalledAt = performance.now();
+        while (performance.now() < stalledAt + 250);
+        return true;
+      }
+      leftAt ??= performance.now();
+      return performance.now() > leftAt + 20;
+    });
+    await vi.waitFor(() =>
+      expect(document.activeElement?.hasAttribute("data-waiting-page")).toBe(true),
+    );
+    expect(chat.isLive()).toBe(true);
+    await userEvent.click(chat.open);
+    await userEvent.keyboard("a");
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran", "a"]));
+  });
+
+  it("types into a page the reader just opened when the app stood still meanwhile", async () => {
+    await using chat = await openChat(REPORT_KEYS);
+    const now = performance.now.bind(performance);
+    using _standstill = vi
+      .spyOn(performance, "now")
+      .mockImplementation(() => now() + (document.activeElement?.matches(LIVE_PAGE) ? 600 : 0));
+    await userEvent.click(chat.open);
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+    await vi.waitFor(() => expect(chat.isShown()).toBe(true));
+    await userEvent.keyboard("a");
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran", "a"]));
+  });
+
+  const lacksFocusAfterClick = (cover: Element, from: number, until: number) => {
+    let clickedAt = Infinity;
+    cover.addEventListener("click", ({ timeStamp }) => (clickedAt = timeStamp), {
+      capture: true,
+      once: true,
+    });
+    return vi.spyOn(document, "hasFocus").mockImplementation(() => {
+      const sinceClick = performance.now() - clickedAt;
+      return !(sinceClick >= from && sinceClick < until);
+    });
+  };
+
+  it("types into a page the reader just opened when the focus comes late", async () => {
+    await using chat = await openChat(REPORT_KEYS);
+    using hasFocus = lacksFocusAfterClick(chat.open.element(), 0, 300);
+    await userEvent.click(chat.open);
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+    await vi.waitFor(() => expect(hasFocus).toHaveLastReturnedWith(true));
+    await userEvent.keyboard("a");
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran", "a"]));
+    expect(chat.isLive()).toBe(true);
+  });
+
+  it("is a copy again when the reader leaves right after opening it and stays away", async () => {
+    await using chat = await openChat(REPORT_KEYS);
+    using _away = lacksFocusAfterClick(chat.open.element(), 300, Infinity);
+    await userEvent.click(chat.open);
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+    await vi.waitFor(() => expect(chat.isLive()).toBe(false), { timeout: 3_000 });
+  });
+
+  it("waits for a click when a file's new version opens after a standstill", async () => {
+    const src = URL.createObjectURL(new Blob([FORM + REPORT_KEYS], { type: "text/html" }));
+    using _src = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const version = (number: number) => (
+      <div className="flex h-50 w-100">
+        <BrowserDocumentFrame
+          src={`${src}#${number}`}
+          title="Report"
+          pdf={false}
+          documentKey={`report:${number}`}
+          documentId="report"
+        />
+      </div>
+    );
+    await using screen = await render(version(1));
+    const livePage = () => screen.container.querySelector<HTMLIFrameElement>(LIVE_PAGE);
+    openFile(screen.container);
+    await vi.waitFor(() => expect(document.activeElement).toBe(livePage()));
+    const first = livePage();
+    const now = performance.now.bind(performance);
+    using _standstill = vi
+      .spyOn(performance, "now")
+      .mockImplementation(() => now() + (first?.isConnected === true ? 0 : 600));
+    await screen.rerender(version(2));
+    await vi.waitFor(() => expect(first?.isConnected).toBe(false));
+    await vi.waitFor(() =>
+      expect(document.activeElement?.hasAttribute("data-waiting-page")).toBe(true),
+    );
+    openFile(screen.container);
+    expect(document.activeElement).toBe(livePage());
+  });
+
   it("is a copy again once the reader switches to another window", async () => {
     await using chat = await openChat("");
-    await userEvent.click(chat.open);
+    await userEvent.click(chat.message);
+    await userEvent.keyboard("{Tab}");
     await vi.waitFor(() => expect(chat.isLive()).toBe(true));
     using _away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
     await vi.waitFor(() => expect(chat.isLive()).toBe(false));
@@ -1442,7 +1584,7 @@ describe("an agent's page in the chat", () => {
     await vi.waitFor(() => expect(chat.typedInPage).toContain("b"));
     expect(chat.typedInPage).toEqual(["ran", "b"]);
     hasFocus.mockReturnValue(false);
-    await vi.waitFor(() => expect(chat.isLive()).toBe(false));
+    await vi.waitFor(() => expect(chat.isLive()).toBe(false), { timeout: 3_000 });
   });
 
   it("takes keys again once the reader presses into a page they had left", async () => {
@@ -1729,12 +1871,16 @@ describe("a page's still copy", () => {
       [`${folder}notes.txt`]: ["p { color: red }", "text/plain"],
       [`${folder}large.css`]: ["p { color: red }".repeat(100_000), "text/css"],
     };
+    const isServerLookup = (address: string) =>
+      new URL(address, location.href).pathname === "/.well-known/t3/environment";
     using asked = vi.spyOn(window, "fetch").mockImplementation(async (address) => {
+      if (isServerLookup(String(address))) return new Response(null, { status: 404 });
       const [body, type] = files[String(address)] ?? expect.fail(`Asked for ${String(address)}`);
       return new Response(body, { headers: { "content-type": type } });
     });
     const drawn = await drawFileStill(`${folder}page.html`, new AbortController().signal);
-    expect(asked.mock.calls.map(([address]) => String(address)).sort()).toEqual(
+    const askedFor = asked.mock.calls.map(([address]) => String(address));
+    expect(askedFor.filter((address) => !isServerLookup(address)).sort()).toEqual(
       Object.keys(files).sort(),
     );
     const copy = new DOMParser().parseFromString((await drawn?.text()) ?? "", "text/html");

@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 
 import { ComposerHandleContext } from "../composerHandleContext";
 import { OwnerWindowContext } from "../lib/ownerWindow";
+import { typingPlace } from "../lib/typingPlace";
 import { moveWorkspaceFocus, startWorkspaceFocusIn } from "../lib/workspaceFocus";
 import { usePanelAnimationSettings } from "../panelAnimations";
 import type { AppRouter } from "../router";
@@ -48,13 +49,14 @@ import { SharedTooltipProvider } from "./ui/shared-tooltip";
  * to show that place: in the window of the thread it names, or else in the main window, which
  * comes to the front.
  */
-function createPopoutRouter(router: AppRouter): AppRouter {
+function createPopoutRouter(router: AppRouter, view: Window): AppRouter {
   const navigate = (options: NavigateOptions) => {
     const location = router.buildLocation(options);
     const target = useThreadPopoutStore
       .getState()
       .popouts.find((popout) => isThreadRoutePathname(location.pathname, popout.threadRef));
     if (target === undefined) {
+      if (!typingPlace(view).isInFrame()) typingPlace(window).userIsHere();
       void window.desktopBridge?.revealWindow();
       return router.navigate(options);
     }
@@ -117,7 +119,7 @@ function startPopoutWindow(view: Window): () => void {
 function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
   const { threadRef, ChatView } = popout;
   const router = useRouter();
-  const [popoutRouter] = useState(() => createPopoutRouter(router));
+  const [popoutRouter] = useState(() => createPopoutRouter(router, popout.window));
   const shell = useQuietThreadShell(threadRef);
   const shellStatus = useEnvironmentShellStatus(threadRef.environmentId);
   // An archived or deleted thread leaves the shell, so its own detail says which it was.

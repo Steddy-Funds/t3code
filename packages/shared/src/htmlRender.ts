@@ -25,6 +25,7 @@ import {
   FILE_PREVIEW_SCROLL_RESTORED_METHOD,
   FILE_WINDOW_METHOD,
   PAGE_ENTERED_METHOD,
+  PAGE_STARTED_METHOD,
   STILL_PARAM,
   STILL_THEME_PARAM,
 } from "./htmlRender/protocol.ts";
@@ -835,6 +836,7 @@ window.addEventListener("message",e=>{
     if(e.data.method===${scriptValue(PAGE_ENTERED_METHOD)}){
       if(!live||!frame.contentWindow)return;
       if(document.activeElement!==frame)frame.focus();
+      frame.contentWindow.focus();
       frame.contentWindow.postMessage(e.data,"*");
       return;
     }
@@ -853,6 +855,7 @@ window.addEventListener("message",e=>{
     return;
   }
   if(e.data.method===${scriptValue(COMPOSER_PANEL_OPENING_CLICK_METHOD)}){takeThePointer();return}
+  if(e.data.method===${scriptValue(PAGE_STARTED_METHOD)}){if(secret===null)send(${scriptValue({ jsonrpc: "2.0", method: PAGE_STARTED_METHOD })});return}
   if(e.data.method===${scriptValue(FILE_WINDOW_METHOD)}){
     if(secret===null)window.parent.postMessage({jsonrpc:"2.0",method:e.data.method},"*",[...e.ports]);
     else e.ports[0]?.postMessage(null);
@@ -1034,6 +1037,15 @@ export function asksForFileWindow(data: unknown): boolean {
     data !== null &&
     (data as Record<string, unknown>).jsonrpc === "2.0" &&
     (data as Record<string, unknown>).method === FILE_WINDOW_METHOD
+  );
+}
+
+export function saysPageStarted(data: unknown): boolean {
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    (data as Record<string, unknown>).jsonrpc === "2.0" &&
+    (data as Record<string, unknown>).method === PAGE_STARTED_METHOD
   );
 }
 

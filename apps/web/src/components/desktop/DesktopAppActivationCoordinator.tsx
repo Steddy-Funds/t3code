@@ -2,6 +2,7 @@ import type { DesktopAppActivationRequest } from "@t3tools/contracts";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { useOpenLocalWorkspace } from "../../hooks/useOpenLocalWorkspace";
+import { typingPlace } from "../../lib/typingPlace";
 
 export function DesktopAppActivationCoordinator() {
   const openLocalWorkspace = useOpenLocalWorkspace();
@@ -20,6 +21,7 @@ export function DesktopAppActivationCoordinator() {
     let subscribed = true;
     const unsubscribe = activation.onRequest((request) => {
       queueRef.current = queueRef.current.then(async () => {
+        typingPlace(window).userIsHere();
         const response = await processRequest(request);
         await activation.complete(response);
       });

@@ -25,6 +25,7 @@ import { isEditableFocused } from "../lib/editableFocus";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { isTerminalFocused } from "../lib/terminalFocus";
+import { typingPlace } from "../lib/typingPlace";
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import {
   planNextReopen,
@@ -395,6 +396,7 @@ export function ReopenClosedViewShortcut() {
       });
       if (command !== "view.reopenClosed") return;
       if (blockConfirmationShortcut(event)) return;
+      typingPlace(window).noteCommand(command, event);
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat) enqueueReopen();

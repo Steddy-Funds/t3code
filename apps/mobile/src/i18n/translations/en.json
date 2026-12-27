@@ -17797,7 +17797,11 @@
   "88b2820d4a37265a": ["\"", ["mail"], "\" can't be answered any more"],
   "7b4549a40d8164d1": "Couldn't save dictated reply",
   "08e94bd1f0d60dff": "You picked an option, so these words weren't used",
-  "a7f35d2f24cb7601": ["You left \"", ["bundle"], "\" before dictation finished. Your words were kept in the draft."],
+  "a7f35d2f24cb7601": [
+    "You left \"",
+    ["bundle"],
+    "\" before dictation finished. Your words were kept in the draft."
+  ],
   "aea3f3237504fc05": ["You left \"", ["bundle"], "\" before dictation finished."],
   "802c2f17566cc3ae": "Retry transcription"
 }

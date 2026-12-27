@@ -19602,7 +19602,11 @@
   "88b2820d4a37265a": ["Na „", ["mail"], "” nie można już odpowiedzieć"],
   "7b4549a40d8164d1": "Nie udało się zapisać podyktowanej odpowiedzi",
   "08e94bd1f0d60dff": "Wybrano opcję, więc te słowa nie zostały użyte",
-  "a7f35d2f24cb7601": ["Opuszczono „", ["bundle"], "” przed zakończeniem dyktowania. Twoje słowa zostały zachowane w wersji roboczej."],
+  "a7f35d2f24cb7601": [
+    "Opuszczono „",
+    ["bundle"],
+    "” przed zakończeniem dyktowania. Twoje słowa zostały zachowane w wersji roboczej."
+  ],
   "aea3f3237504fc05": ["Opuszczono „", ["bundle"], "” przed zakończeniem dyktowania."],
   "802c2f17566cc3ae": "Ponów transkrypcję"
 }

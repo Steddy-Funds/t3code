@@ -18302,7 +18302,11 @@
   "88b2820d4a37265a": ["Il n’est plus possible de répondre à « ", ["mail"], " »"],
   "7b4549a40d8164d1": "Impossible d’enregistrer la réponse dictée",
   "08e94bd1f0d60dff": "Vous avez choisi une option, ces mots n'ont donc pas été utilisés",
-  "a7f35d2f24cb7601": ["Vous avez quitté « ", ["bundle"], " » avant la fin de la dictée. Vos mots ont été conservés dans le brouillon."],
+  "a7f35d2f24cb7601": [
+    "Vous avez quitté « ",
+    ["bundle"],
+    " » avant la fin de la dictée. Vos mots ont été conservés dans le brouillon."
+  ],
   "aea3f3237504fc05": ["Vous avez quitté « ", ["bundle"], " » avant la fin de la dictée."],
   "802c2f17566cc3ae": "Relancer la transcription"
 }

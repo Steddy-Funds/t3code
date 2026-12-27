@@ -257,214 +257,218 @@ export function OpenMailBundle(props: {
 
       <MailVoiceProvider group={bundleVoiceOwnerKey(environmentId, bundle.id)}>
         <ScreenContent surface="screen">
-        <MailViewportProvider viewport={viewport}>
-          <ScrollComponent
-            ref={scrollRef}
-            className="flex-1"
-            contentInsetAdjustmentBehavior="never"
-            contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="interactive"
-            scrollEventThrottle={120}
-            onLayout={(event) => {
-              const nextHeight = event.nativeEvent.layout.height;
-              if (nextHeight > 0 && Math.abs(nextHeight - viewportHeight) >= 1) {
-                setViewportHeight(nextHeight);
+          <MailViewportProvider viewport={viewport}>
+            <ScrollComponent
+              ref={scrollRef}
+              className="flex-1"
+              contentInsetAdjustmentBehavior="never"
+              contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="interactive"
+              scrollEventThrottle={120}
+              onLayout={(event) => {
+                const nextHeight = event.nativeEvent.layout.height;
+                if (nextHeight > 0 && Math.abs(nextHeight - viewportHeight) >= 1) {
+                  setViewportHeight(nextHeight);
+                }
+              }}
+              onContentSizeChange={() => setLayoutVersion((version) => version + 1)}
+              onScroll={(event) => {
+                const nextBand =
+                  Math.floor(
+                    Math.max(0, event.nativeEvent.contentOffset.y) / BUNDLE_SCROLL_BAND_PX,
+                  ) * BUNDLE_SCROLL_BAND_PX;
+                if (nextBand !== scrollBand) setScrollBand(nextBand);
+              }}
+              refreshControl={
+                <RefreshControl
+                  refreshing={pullRefreshing && control.isRefreshing}
+                  onRefresh={handleRefresh}
+                  progressViewOffset={Platform.OS === "ios" ? 60 : undefined}
+                />
               }
-            }}
-            onContentSizeChange={() => setLayoutVersion((version) => version + 1)}
-            onScroll={(event) => {
-              const nextBand =
-                Math.floor(Math.max(0, event.nativeEvent.contentOffset.y) / BUNDLE_SCROLL_BAND_PX) *
-                BUNDLE_SCROLL_BAND_PX;
-              if (nextBand !== scrollBand) setScrollBand(nextBand);
-            }}
-            refreshControl={
-              <RefreshControl
-                refreshing={pullRefreshing && control.isRefreshing}
-                onRefresh={handleRefresh}
-                progressViewOffset={Platform.OS === "ios" ? 60 : undefined}
-              />
-            }
-            contentContainerStyle={{
-              paddingHorizontal: 16,
-              paddingTop: 12,
-              paddingBottom: composerHeight + 28,
-            }}
-          >
-            <View
-              ref={contentRef}
-              collapsable={false}
-              className="w-full self-center"
-              style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
+              contentContainerStyle={{
+                paddingHorizontal: 16,
+                paddingTop: 12,
+                paddingBottom: composerHeight + 28,
+              }}
             >
               <View
-                style={{ borderBottomWidth: StyleSheet.hairlineWidth }}
-                className="flex-row items-start gap-3 border-border pb-4"
+                ref={contentRef}
+                collapsable={false}
+                className="w-full self-center"
+                style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
               >
                 <View
-                  accessible={false}
-                  importantForAccessibility="no-hide-descendants"
-                  className="mt-1 shrink-0"
+                  style={{ borderBottomWidth: StyleSheet.hairlineWidth }}
+                  className="flex-row items-start gap-3 border-border pb-4"
                 >
-                  <SymbolView
-                    name="square.stack.3d.up"
-                    size={22}
-                    tintColorClassName="accent-icon-muted"
-                  />
-                </View>
-                <View className="min-w-0 flex-1 gap-1">
-                  <Text
-                    accessibilityRole="header"
-                    textRole="title"
-                    className="font-t3-bold text-foreground"
-                    style={titleDir ? { writingDirection: titleDir } : undefined}
+                  <View
+                    accessible={false}
+                    importantForAccessibility="no-hide-descendants"
+                    className="mt-1 shrink-0"
                   >
-                    {bundle.title}
-                  </Text>
-                  <View className="flex-row flex-wrap items-center gap-2">
-                    <Text textRole="caption" className="text-foreground-muted">
-                      {gt`${{ count: bundle.mails.length }} asks`}
-                      {" · "}
-                      <RelativeTime timestamp={bundle.queuedAt} />
+                    <SymbolView
+                      name="square.stack.3d.up"
+                      size={22}
+                      tintColorClassName="accent-icon-muted"
+                    />
+                  </View>
+                  <View className="min-w-0 flex-1 gap-1">
+                    <Text
+                      accessibilityRole="header"
+                      textRole="title"
+                      className="font-t3-bold text-foreground"
+                      style={titleDir ? { writingDirection: titleDir } : undefined}
+                    >
+                      {bundle.title}
                     </Text>
-                    {bundle.isExternal ? (
-                      <View className="rounded-md bg-subtle px-2 py-0.5">
+                    <View className="flex-row flex-wrap items-center gap-2">
+                      <Text textRole="caption" className="text-foreground-muted">
+                        {gt`${{ count: bundle.mails.length }} asks`}
+                        {" · "}
+                        <RelativeTime timestamp={bundle.queuedAt} />
+                      </Text>
+                      {bundle.isExternal ? (
+                        <View className="rounded-md bg-subtle px-2 py-0.5">
+                          <Text
+                            textRole="caption"
+                            numberOfLines={1}
+                            className="font-t3-medium text-foreground-muted"
+                          >
+                            {gt({ context: "mail from an agent outside this app" })`External`}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  </View>
+                </View>
+
+                {bundle.message ? (
+                  <Text
+                    textRole="body"
+                    className="mt-4 text-foreground/90"
+                    style={messageDir ? { writingDirection: messageDir } : undefined}
+                  >
+                    {bundle.message}
+                  </Text>
+                ) : null}
+
+                {control.blocker !== null ? (
+                  <View
+                    ref={blockerRef}
+                    collapsable={false}
+                    accessibilityLiveRegion="polite"
+                    className="mt-4 gap-3 rounded-2xl border border-danger-border bg-danger p-3.5"
+                  >
+                    <View className="flex-row items-start gap-2.5">
+                      <View
+                        className="pt-0.5"
+                        accessible={false}
+                        importantForAccessibility="no-hide-descendants"
+                      >
+                        <SymbolView
+                          name="exclamationmark.circle"
+                          size={16}
+                          tintColorClassName="accent-danger-foreground"
+                        />
+                      </View>
+                      <View className="min-w-0 flex-1 gap-1">
                         <Text
-                          textRole="caption"
-                          numberOfLines={1}
-                          className="font-t3-medium text-foreground-muted"
+                          textRole="footnote"
+                          className="font-t3-semibold text-danger-foreground"
                         >
-                          {gt({ context: "mail from an agent outside this app" })`External`}
+                          {control.blocker.title}
                         </Text>
+                        <Text textRole="caption" className="text-foreground-muted">
+                          {control.blocker.description}
+                        </Text>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={gt`Dismiss`}
+                        onPress={control.dismissBlocker}
+                        hitSlop={8}
+                        className="size-7 items-center justify-center active:opacity-70"
+                      >
+                        <SymbolView
+                          name="xmark"
+                          size={13}
+                          tintColorClassName="accent-danger-foreground"
+                        />
+                      </Pressable>
+                    </View>
+                    {blockerMailId !== null && blockerRowIndex >= 0 ? (
+                      <View className="self-start">
+                        <Button
+                          label={gt`View row ${{ row: blockerRowIndex + 1 }}`}
+                          size="compact"
+                          tone="secondary"
+                          onPress={() => jumpToRow(blockerMailId)}
+                        />
                       </View>
                     ) : null}
                   </View>
-                </View>
-              </View>
+                ) : null}
 
-              {bundle.message ? (
-                <Text
-                  textRole="body"
-                  className="mt-4 text-foreground/90"
-                  style={messageDir ? { writingDirection: messageDir } : undefined}
-                >
-                  {bundle.message}
-                </Text>
-              ) : null}
-
-              {control.blocker !== null ? (
-                <View
-                  ref={blockerRef}
-                  collapsable={false}
-                  accessibilityLiveRegion="polite"
-                  className="mt-4 gap-3 rounded-2xl border border-danger-border bg-danger p-3.5"
-                >
-                  <View className="flex-row items-start gap-2.5">
+                <View className="mt-4 overflow-hidden rounded-2xl border border-border bg-card">
+                  {control.rows.map((row, index) => (
                     <View
-                      className="pt-0.5"
-                      accessible={false}
-                      importantForAccessibility="no-hide-descendants"
+                      key={row.summary.id}
+                      style={index > 0 ? { borderTopWidth: StyleSheet.hairlineWidth } : undefined}
+                      className={index > 0 ? "border-border" : undefined}
                     >
-                      <SymbolView
-                        name="exclamationmark.circle"
-                        size={16}
-                        tintColorClassName="accent-danger-foreground"
+                      <MailBundleItemRow
+                        row={row}
+                        icon={
+                          row.detail?.icon ??
+                          (row.summary.iconId === undefined ? null : icons[row.summary.iconId])
+                        }
+                        control={control}
+                        isBlockerRow={control.blocker?.mailIds.includes(row.summary.id) ?? false}
+                        scrollToElement={scrollToElement}
+                        onScrollToQuestion={scrollToQuestion}
+                        onRegisterNode={registerRowNode}
+                        onRegisterQuestionNode={registerQuestionNode}
                       />
                     </View>
-                    <View className="min-w-0 flex-1 gap-1">
-                      <Text textRole="footnote" className="font-t3-semibold text-danger-foreground">
-                        {control.blocker.title}
-                      </Text>
-                      <Text textRole="caption" className="text-foreground-muted">
-                        {control.blocker.description}
-                      </Text>
-                    </View>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={gt`Dismiss`}
-                      onPress={control.dismissBlocker}
-                      hitSlop={8}
-                      className="size-7 items-center justify-center active:opacity-70"
-                    >
-                      <SymbolView
-                        name="xmark"
-                        size={13}
-                        tintColorClassName="accent-danger-foreground"
-                      />
-                    </Pressable>
-                  </View>
-                  {blockerMailId !== null && blockerRowIndex >= 0 ? (
-                    <View className="self-start">
-                      <Button
-                        label={gt`View row ${{ row: blockerRowIndex + 1 }}`}
-                        size="compact"
-                        tone="secondary"
-                        onPress={() => jumpToRow(blockerMailId)}
-                      />
-                    </View>
-                  ) : null}
+                  ))}
                 </View>
-              ) : null}
-
-              <View className="mt-4 overflow-hidden rounded-2xl border border-border bg-card">
-                {control.rows.map((row, index) => (
-                  <View
-                    key={row.summary.id}
-                    style={index > 0 ? { borderTopWidth: StyleSheet.hairlineWidth } : undefined}
-                    className={index > 0 ? "border-border" : undefined}
-                  >
-                    <MailBundleItemRow
-                      row={row}
-                      icon={
-                        row.detail?.icon ??
-                        (row.summary.iconId === undefined ? null : icons[row.summary.iconId])
-                      }
-                      control={control}
-                      isBlockerRow={control.blocker?.mailIds.includes(row.summary.id) ?? false}
-                      scrollToElement={scrollToElement}
-                      onScrollToQuestion={scrollToQuestion}
-                      onRegisterNode={registerRowNode}
-                      onRegisterQuestionNode={registerQuestionNode}
-                    />
-                  </View>
-                ))}
               </View>
-            </View>
-          </ScrollComponent>
-        </MailViewportProvider>
+            </ScrollComponent>
+          </MailViewportProvider>
 
-        <KeyboardStickyView
-          enabled={deviceType !== "duo-unfolded" || composerFocused}
-          pointerEvents="box-none"
-          style={StyleSheet.absoluteFill}
-          offset={{ closed: 0, opened: composerBottomInset }}
-        >
-          <View
+          <KeyboardStickyView
+            enabled={deviceType !== "duo-unfolded" || composerFocused}
             pointerEvents="box-none"
-            style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
-            onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}
+            style={StyleSheet.absoluteFill}
+            offset={{ closed: 0, opened: composerBottomInset }}
           >
             <View
               pointerEvents="box-none"
-              className="w-full gap-1.5 self-center px-3 pb-1"
-              style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
+              style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
+              onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}
             >
-              <MailboxAwayNotice environmentId={environmentId} />
-              {listVisible ? null : <MailBundleNotice />}
-              {listVisible ? null : (
-                <MailUndoNotice openMailKey={`${environmentId}:${bundle.leadMailId}`} />
-              )}
+              <View
+                pointerEvents="box-none"
+                className="w-full gap-1.5 self-center px-3 pb-1"
+                style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
+              >
+                <MailboxAwayNotice environmentId={environmentId} />
+                {listVisible ? null : <MailBundleNotice />}
+                {listVisible ? null : (
+                  <MailUndoNotice openMailKey={`${environmentId}:${bundle.leadMailId}`} />
+                )}
+              </View>
+              <MailBundleComposer
+                control={control}
+                bottomInset={composerBottomInset}
+                contentMaxWidth={contentMaxWidth}
+                onScrollToRow={scrollToRow}
+                onFocusChange={setComposerFocused}
+              />
             </View>
-            <MailBundleComposer
-              control={control}
-              bottomInset={composerBottomInset}
-              contentMaxWidth={contentMaxWidth}
-              onScrollToRow={scrollToRow}
-              onFocusChange={setComposerFocused}
-            />
-          </View>
-        </KeyboardStickyView>
+          </KeyboardStickyView>
         </ScreenContent>
       </MailVoiceProvider>
     </View>

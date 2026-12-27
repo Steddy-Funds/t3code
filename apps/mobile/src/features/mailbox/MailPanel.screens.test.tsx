@@ -27,6 +27,7 @@ import {
   type MailPanel,
   type MailReply,
   type MailSaveDraftResult,
+  MailboxUnreachableError,
   type OpenMailQuestion,
   type ServerConfig,
   WS_METHODS,
@@ -240,7 +241,7 @@ async function installAppRpc(options: {
               ) =>
                 Effect.tryPromise({
                   try: () => Promise.resolve(activeAppRpc.current!.reply?.(input) ?? HELD_RESULT),
-                  catch: (cause) => cause,
+                  catch: () => new MailboxUnreachableError({ environmentId: ENV }),
                 }),
               [WS_METHODS.mailboxSaveDraft]: (
                 input: Parameters<NonNullable<RpcHandlers["saveDraft"]>>[0],
@@ -1462,9 +1463,7 @@ describe("MailRouteScreen agent panel", () => {
 
     const policyRegion = dom.querySelector('[aria-label="Policy agent"]')!;
     await act(async () => {
-      policyRegion
-        .querySelector<HTMLElement>('[role="radio"][aria-label="Always allow"]')!
-        .click();
+      policyRegion.querySelector<HTMLElement>('[role="radio"][aria-label="Always allow"]')!.click();
     });
     await act(async () => {
       dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
@@ -1497,7 +1496,6 @@ describe("MailRouteScreen agent panel", () => {
             comments: [],
           },
           delivery: { reached: "not_yet" },
-          undoUntil: null,
         },
       ],
     };

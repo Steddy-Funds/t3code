@@ -64,11 +64,7 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-const isMailSettledInView = (
-  view: MailboxView,
-  mailId: MailId,
-  viewChanged: boolean,
-): boolean => {
+const isMailSettledInView = (view: MailboxView, mailId: MailId, viewChanged: boolean): boolean => {
   const found = view.mails.find(({ id }) => id === mailId);
   if (found !== undefined) {
     return found.status.state === "held" || found.status.state === "closed";

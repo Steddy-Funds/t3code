@@ -84,7 +84,9 @@ function keepAnswerWords(asked: AskedInMail, words: string): WhyMailDictationNot
   });
   if (!written.ok) return written.why;
   if (written.target === "answer") {
-    changeMailDraft(mailRef, (before) => withMailAnswer(before, question.id, { typed: written.words }));
+    changeMailDraft(mailRef, (before) =>
+      withMailAnswer(before, question.id, { typed: written.words }),
+    );
     return null;
   }
   changeMailDraft(mailRef, (before) => ({ ...before, text: written.text }));

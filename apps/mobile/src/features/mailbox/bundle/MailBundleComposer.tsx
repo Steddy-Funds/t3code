@@ -170,9 +170,7 @@ export function MailBundleComposer(props: {
           if (!loadedMailIds.has(mail.id)) return [];
           if (isMailBeingAnswered({ environmentId, mailId: mail.id })) return [];
           const detail = readLoadedMail({ environmentId, mailId: mail.id });
-          return detail !== null && isBundleMailTheirs(detail)
-            ? [{ mailId: mail.id, detail }]
-            : [];
+          return detail !== null && isBundleMailTheirs(detail) ? [{ mailId: mail.id, detail }] : [];
         });
         const written = writeLoadedBundleSharedText({
           environmentId,

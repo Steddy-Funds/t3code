@@ -458,202 +458,198 @@ function installBundleRpc(harness: BundleHarness) {
               }),
             ),
           [WS_METHODS.mailboxGet]: (input: { readonly mailId: MailId }) =>
-                Effect.suspend(() => {
-                  const current = activeHarness!;
-                  if (current.failGetIds.has(input.mailId)) {
-                    return Effect.fail(new MailboxUnreachableError({ environmentId: ENV }));
-                  }
-                  if (current.holdGetResolvers.has(input.mailId)) {
-                    return Effect.callback<MailDetail>((resume) => {
-                      current.holdGetResolvers.set(input.mailId, () => {
-                        const latest = activeHarness?.mails.get(input.mailId)?.detail;
-                        if (latest !== undefined) resume(Effect.succeed(latest));
-                      });
-                    });
-                  }
-                  const stored = current.mails.get(input.mailId);
-                  if (stored === undefined) {
-                    return Effect.fail(new MailboxUnreachableError({ environmentId: ENV }));
-                  }
-                  return Effect.succeed(stored.detail);
-                }),
-              [WS_METHODS.mailboxReply]: (input: MailReplyInput) =>
-                Effect.suspend<
-                  MailHeldResult,
-                  MailMovedOnError | RpcClientError.RpcClientError,
-                  never
-                >(() => {
-                  const current = activeHarness!;
-                  current.replyCalls.push(input);
-                  if (current.movedOnOnce !== null) {
-                    const moved = current.movedOnOnce;
-                    current.movedOnOnce = null;
-                    const stored = current.mails.get(moved.mailId);
-                    if (stored !== undefined) {
-                      const newest =
-                        stored.detail.messages.reduce((max, { seq }) => Math.max(max, seq), 0) + 1;
-                      stored.revision += 1;
-                      stored.detail = {
-                        ...stored.detail,
-                        revision: stored.revision,
-                        messages: [
-                          ...stored.detail.messages,
-                          {
-                            id: nextMsgId(),
-                            seq: newest,
-                            at: AT,
-                            by: "agent",
-                            body: moved.body,
-                            files: [],
-                          },
-                        ],
-                      };
-                      current.publish();
-                      return Effect.fail(new MailMovedOnError({ mailId: moved.mailId, newest }));
-                    }
-                  }
-                  const mode = current.nextReplyMode;
-                  current.nextReplyMode = "ok";
-                  if (mode === "cut_before") {
-                    return Effect.fail(lostTransportError());
-                  }
-                  const held = commitBatchReply(current, input, {
-                    publish: mode !== "cut_after",
+            Effect.suspend(() => {
+              const current = activeHarness!;
+              if (current.failGetIds.has(input.mailId)) {
+                return Effect.fail(new MailboxUnreachableError({ environmentId: ENV }));
+              }
+              if (current.holdGetResolvers.has(input.mailId)) {
+                return Effect.callback<MailDetail>((resume) => {
+                  current.holdGetResolvers.set(input.mailId, () => {
+                    const latest = activeHarness?.mails.get(input.mailId)?.detail;
+                    if (latest !== undefined) resume(Effect.succeed(latest));
                   });
-                  if (mode === "cut_after") {
-                    return Effect.fail(lostTransportError());
-                  }
-                  return Effect.succeed(held);
-                }),
-              [WS_METHODS.mailboxDone]: (input: MailDoneInput) =>
-                Effect.suspend<MailHeldResult, RpcClientError.RpcClientError, never>(() => {
-                  const current = activeHarness!;
-                  current.doneCalls.push(input);
-                  const mode = current.nextDoneMode;
-                  current.nextDoneMode = "ok";
-                  if (mode === "cut_before") {
-                    return Effect.fail(lostTransportError());
-                  }
-                  const heldUntil = current.undoWindowMs > 0 ? UNDO_UNTIL : AT;
-                  for (const item of input.mails) {
-                    const stored = current.mails.get(item.mailId);
-                    if (stored === undefined) continue;
-                    stored.revision += 1;
-                    stored.detail = {
-                      ...stored.detail,
-                      revision: stored.revision,
-                      status:
-                        current.undoWindowMs > 0
-                          ? { state: "held", outcome: "done", undoUntil: heldUntil }
-                          : { state: "closed", outcome: "done", closedAt: AT },
-                    };
-                  }
-                  current.publish();
-                  return Effect.succeed({ now: AT, undoUntil: heldUntil } satisfies MailHeldResult);
-                }),
-              [WS_METHODS.mailboxDelay]: (input: MailDelayInput) =>
-                Effect.sync(() => {
-                  const current = activeHarness!;
-                  current.delayCalls.push(input);
-                  for (const mailId of input.mailIds) {
-                    const stored = current.mails.get(mailId);
-                    if (stored === undefined) continue;
-                    stored.revision += 1;
-                    stored.detail = {
-                      ...stored.detail,
-                      revision: stored.revision,
-                      status:
-                        input.until === null
-                          ? { state: "open" }
-                          : { state: "delayed", until: input.until },
-                    };
-                  }
-                  current.publish();
-                  return { delayed: true };
-                }),
-              [WS_METHODS.mailboxUndo]: (input: MailUndoInput) =>
-                Effect.suspend(() => {
-                  const current = activeHarness!;
-                  current.undoCalls.push(input);
-                  if (current.undoTooLateOnce) {
-                    current.undoTooLateOnce = false;
-                    return Effect.fail(
-                      new MailUndoTooLateError({ mailId: input.mails[0]!.mailId }),
-                    );
-                  }
-                  if (current.onUndoApply !== null) {
-                    current.onUndoApply(input);
-                    current.publish();
-                    for (const item of input.mails) {
-                      appAtomRegistry.refresh(
-                        mailboxEnvironment.mail({
-                          environmentId: ENV,
-                          input: { mailId: item.mailId },
-                        }),
-                      );
-                    }
-                    return Effect.succeed({ undone: true });
-                  }
-                  for (const item of input.mails) {
-                    const stored = current.mails.get(item.mailId);
-                    if (stored === undefined) continue;
-                    stored.revision += 1;
-                    stored.detail = {
-                      ...stored.detail,
-                      revision: stored.revision,
-                      status: { state: "open" },
-                      messages: (item.messageId === null
-                        ? stored.detail.messages
-                        : stored.detail.messages.filter(
-                            ({ id }) => id !== item.messageId,
-                          )) as MailDetail["messages"],
-                    };
-                  }
-                  current.publish();
-                  for (const item of input.mails) {
-                    appAtomRegistry.refresh(
-                      mailboxEnvironment.mail({
-                        environmentId: ENV,
-                        input: { mailId: item.mailId },
-                      }),
-                    );
-                  }
-                  return Effect.succeed({ undone: true });
-                }),
-              [WS_METHODS.mailboxSaveDraft]: (input: MailSaveDraftInput) =>
-                Effect.sync((): MailSaveDraftResult => {
-                  const stored = activeHarness?.mails.get(input.mailId);
-                  const draft: MailReplyDraft = { reply: input.reply, savedAt: AT };
+                });
+              }
+              const stored = current.mails.get(input.mailId);
+              if (stored === undefined) {
+                return Effect.fail(new MailboxUnreachableError({ environmentId: ENV }));
+              }
+              return Effect.succeed(stored.detail);
+            }),
+          [WS_METHODS.mailboxReply]: (input: MailReplyInput) =>
+            Effect.suspend<MailHeldResult, MailMovedOnError | RpcClientError.RpcClientError, never>(
+              () => {
+                const current = activeHarness!;
+                current.replyCalls.push(input);
+                if (current.movedOnOnce !== null) {
+                  const moved = current.movedOnOnce;
+                  current.movedOnOnce = null;
+                  const stored = current.mails.get(moved.mailId);
                   if (stored !== undefined) {
-                    stored.detail = { ...stored.detail, draft };
+                    const newest =
+                      stored.detail.messages.reduce((max, { seq }) => Math.max(max, seq), 0) + 1;
+                    stored.revision += 1;
+                    stored.detail = {
+                      ...stored.detail,
+                      revision: stored.revision,
+                      messages: [
+                        ...stored.detail.messages,
+                        {
+                          id: nextMsgId(),
+                          seq: newest,
+                          at: AT,
+                          by: "agent",
+                          body: moved.body,
+                          files: [],
+                        },
+                      ],
+                    };
+                    current.publish();
+                    return Effect.fail(new MailMovedOnError({ mailId: moved.mailId, newest }));
                   }
-                  return { outcome: "saved", draft };
-                }),
-              [WS_METHODS.attachmentsCreateUploadUrl]: () =>
-                Effect.sync(() => {
-                  const attachmentId = `att-${nextIdNum++}`;
-                  return {
-                    attachmentId,
-                    relativeUrl: `/api/attachments/upload/${attachmentId}`,
-                    expiresAt: Date.parse(AT) + 60_000,
-                  };
-                }),
-              [WS_METHODS.attachmentsDelete]: () => Effect.void,
-              [WS_METHODS.mailboxAddFile]: (input: {
-                readonly mailId: MailId;
-                readonly attachmentId: string;
-                readonly name: string;
-              }) =>
-                Effect.sync(() => {
-                  activeHarness?.addedFiles.push({ mailId: input.mailId, name: input.name });
-                  const hex = `${nextIdNum++}`.padStart(64, "a").slice(-64);
-                  return {
-                    sha256: hex,
-                    name: input.name,
-                    mimeType: "application/pdf",
-                    bytes: 256,
-                  } as unknown as MailFile;
-                }),
+                }
+                const mode = current.nextReplyMode;
+                current.nextReplyMode = "ok";
+                if (mode === "cut_before") {
+                  return Effect.fail(lostTransportError());
+                }
+                const held = commitBatchReply(current, input, {
+                  publish: mode !== "cut_after",
+                });
+                if (mode === "cut_after") {
+                  return Effect.fail(lostTransportError());
+                }
+                return Effect.succeed(held);
+              },
+            ),
+          [WS_METHODS.mailboxDone]: (input: MailDoneInput) =>
+            Effect.suspend<MailHeldResult, RpcClientError.RpcClientError, never>(() => {
+              const current = activeHarness!;
+              current.doneCalls.push(input);
+              const mode = current.nextDoneMode;
+              current.nextDoneMode = "ok";
+              if (mode === "cut_before") {
+                return Effect.fail(lostTransportError());
+              }
+              const heldUntil = current.undoWindowMs > 0 ? UNDO_UNTIL : AT;
+              for (const item of input.mails) {
+                const stored = current.mails.get(item.mailId);
+                if (stored === undefined) continue;
+                stored.revision += 1;
+                stored.detail = {
+                  ...stored.detail,
+                  revision: stored.revision,
+                  status:
+                    current.undoWindowMs > 0
+                      ? { state: "held", outcome: "done", undoUntil: heldUntil }
+                      : { state: "closed", outcome: "done", closedAt: AT },
+                };
+              }
+              current.publish();
+              return Effect.succeed({ now: AT, undoUntil: heldUntil } satisfies MailHeldResult);
+            }),
+          [WS_METHODS.mailboxDelay]: (input: MailDelayInput) =>
+            Effect.sync(() => {
+              const current = activeHarness!;
+              current.delayCalls.push(input);
+              for (const mailId of input.mailIds) {
+                const stored = current.mails.get(mailId);
+                if (stored === undefined) continue;
+                stored.revision += 1;
+                stored.detail = {
+                  ...stored.detail,
+                  revision: stored.revision,
+                  status:
+                    input.until === null
+                      ? { state: "open" }
+                      : { state: "delayed", until: input.until },
+                };
+              }
+              current.publish();
+              return { delayed: true };
+            }),
+          [WS_METHODS.mailboxUndo]: (input: MailUndoInput) =>
+            Effect.suspend(() => {
+              const current = activeHarness!;
+              current.undoCalls.push(input);
+              if (current.undoTooLateOnce) {
+                current.undoTooLateOnce = false;
+                return Effect.fail(new MailUndoTooLateError({ mailId: input.mails[0]!.mailId }));
+              }
+              if (current.onUndoApply !== null) {
+                current.onUndoApply(input);
+                current.publish();
+                for (const item of input.mails) {
+                  appAtomRegistry.refresh(
+                    mailboxEnvironment.mail({
+                      environmentId: ENV,
+                      input: { mailId: item.mailId },
+                    }),
+                  );
+                }
+                return Effect.succeed({ undone: true });
+              }
+              for (const item of input.mails) {
+                const stored = current.mails.get(item.mailId);
+                if (stored === undefined) continue;
+                stored.revision += 1;
+                stored.detail = {
+                  ...stored.detail,
+                  revision: stored.revision,
+                  status: { state: "open" },
+                  messages: (item.messageId === null
+                    ? stored.detail.messages
+                    : stored.detail.messages.filter(
+                        ({ id }) => id !== item.messageId,
+                      )) as MailDetail["messages"],
+                };
+              }
+              current.publish();
+              for (const item of input.mails) {
+                appAtomRegistry.refresh(
+                  mailboxEnvironment.mail({
+                    environmentId: ENV,
+                    input: { mailId: item.mailId },
+                  }),
+                );
+              }
+              return Effect.succeed({ undone: true });
+            }),
+          [WS_METHODS.mailboxSaveDraft]: (input: MailSaveDraftInput) =>
+            Effect.sync((): MailSaveDraftResult => {
+              const stored = activeHarness?.mails.get(input.mailId);
+              const draft: MailReplyDraft = { reply: input.reply, savedAt: AT };
+              if (stored !== undefined) {
+                stored.detail = { ...stored.detail, draft };
+              }
+              return { outcome: "saved", draft };
+            }),
+          [WS_METHODS.attachmentsCreateUploadUrl]: () =>
+            Effect.sync(() => {
+              const attachmentId = `att-${nextIdNum++}`;
+              return {
+                attachmentId,
+                relativeUrl: `/api/attachments/upload/${attachmentId}`,
+                expiresAt: Date.parse(AT) + 60_000,
+              };
+            }),
+          [WS_METHODS.attachmentsDelete]: () => Effect.void,
+          [WS_METHODS.mailboxAddFile]: (input: {
+            readonly mailId: MailId;
+            readonly attachmentId: string;
+            readonly name: string;
+          }) =>
+            Effect.sync(() => {
+              activeHarness?.addedFiles.push({ mailId: input.mailId, name: input.name });
+              const hex = `${nextIdNum++}`.padStart(64, "a").slice(-64);
+              return {
+                sha256: hex,
+                name: input.name,
+                mimeType: "application/pdf",
+                bytes: 256,
+              } as unknown as MailFile;
+            }),
           [WS_METHODS.mailboxOpened]: () => Effect.void,
           [WS_METHODS.mailboxLeft]: () => Effect.void,
         });

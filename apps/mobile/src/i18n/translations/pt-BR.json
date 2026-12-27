@@ -18185,7 +18185,11 @@
   "88b2820d4a37265a": ["Não é mais possível responder a \"", ["mail"], "\""],
   "7b4549a40d8164d1": "Não foi possível salvar a resposta ditada",
   "08e94bd1f0d60dff": "Você escolheu uma opção, então estas palavras não foram usadas",
-  "a7f35d2f24cb7601": ["Você saiu de \"", ["bundle"], "\" antes que o ditado terminasse. Suas palavras foram mantidas no rascunho."],
+  "a7f35d2f24cb7601": [
+    "Você saiu de \"",
+    ["bundle"],
+    "\" antes que o ditado terminasse. Suas palavras foram mantidas no rascunho."
+  ],
   "aea3f3237504fc05": ["Você saiu de \"", ["bundle"], "\" antes que o ditado terminasse."],
   "802c2f17566cc3ae": "Tentar transcrever novamente"
 }

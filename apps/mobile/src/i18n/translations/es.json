@@ -18225,7 +18225,11 @@
   "88b2820d4a37265a": ["Ya no se puede responder a «", ["mail"], "»"],
   "7b4549a40d8164d1": "No se pudo guardar la respuesta dictada",
   "08e94bd1f0d60dff": "Elegiste una opción, así que no se usaron estas palabras",
-  "a7f35d2f24cb7601": ["Saliste de \"", ["bundle"], "\" antes de que terminara el dictado. Tus palabras se guardaron en el borrador."],
+  "a7f35d2f24cb7601": [
+    "Saliste de \"",
+    ["bundle"],
+    "\" antes de que terminara el dictado. Tus palabras se guardaron en el borrador."
+  ],
   "aea3f3237504fc05": ["Saliste de \"", ["bundle"], "\" antes de que terminara el dictado."],
   "802c2f17566cc3ae": "Reintentar transcripción"
 }

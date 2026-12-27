@@ -125,7 +125,7 @@ describe("mailDictation", () => {
     expect(
       isBundleMailTheirs({ status: { state: "delayed", until: "2026-12-28T10:00:00.000Z" } }),
     ).toBe(true);
-    expect(isBundleMailTheirs({ status: { state: "incoming" } })).toBe(false);
+    expect(isBundleMailTheirs({ status: { state: "incoming", waitsFor: "writer" } })).toBe(false);
     expect(
       isBundleMailTheirs({
         status: { state: "held", outcome: "answered", undoUntil: AT },
@@ -240,7 +240,7 @@ describe("mailDictation", () => {
         readDraftText: () => "existing note",
         words: "spoken fallback",
       }),
-    ).toEqual({ ok: true, target: "reply", text: "spoken fallback\n\nexisting note" });
+    ).toEqual({ ok: true, target: "reply", text: "existing note\n\nspoken fallback" });
 
     const movedOnBundle = makeMail({
       ...movedOnSingle,
@@ -254,7 +254,7 @@ describe("mailDictation", () => {
         readDraftText: () => "shared prefix",
         words: "spoken fallback",
       }),
-    ).toEqual({ ok: true, target: "reply", text: "shared prefix\n\nspoken fallback" });
+    ).toEqual({ ok: true, target: "reply", text: "spoken fallback\n\nshared prefix" });
   });
 
   it("rejects spoken answers and replies when unloaded, sending, no longer user's turn, or too long", () => {

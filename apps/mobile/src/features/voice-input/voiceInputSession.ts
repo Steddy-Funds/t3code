@@ -281,7 +281,8 @@ export class VoiceInputSession {
 
   setOwnerFocused(ownerKey: string, focused: boolean): void {
     if (!focused && this.next?.ownerKey === ownerKey) this.settleNext(false);
-    const endsOnLeave = !focused && this.target?.ownerKey === ownerKey && this.target.endsOnLeave === true;
+    const endsOnLeave =
+      !focused && this.target?.ownerKey === ownerKey && this.target.endsOnLeave === true;
     const marksSendLeft =
       endsOnLeave &&
       this.pendingSend?.ownerKey === ownerKey &&
@@ -369,11 +370,7 @@ export class VoiceInputSession {
   }
 
   /** Finish recording and send once the audio or transcript is in the owner's draft. */
-  queueSend(
-    ownerKey: string,
-    send: () => void,
-    onLeft?: (areWordsKept: boolean) => void,
-  ): boolean {
+  queueSend(ownerKey: string, send: () => void, onLeft?: (areWordsKept: boolean) => void): boolean {
     const phase = this.controller.currentState.phase;
     if (
       this.ownerKey !== ownerKey ||
@@ -418,10 +415,7 @@ export class VoiceInputSession {
         : Promise.resolve();
     }
     if (voiceInputBlocksSubmission(this.controller.currentState)) return Promise.resolve();
-    if (
-      this.target?.ownerKey !== target.ownerKey &&
-      this.revealRecordingToRetry(target.group)
-    ) {
+    if (this.target?.ownerKey !== target.ownerKey && this.revealRecordingToRetry(target.group)) {
       return Promise.resolve();
     }
     this.settleNext(false);
@@ -493,8 +487,7 @@ export class VoiceInputSession {
     }
     const pendingSend = this.pendingSend;
     const startsNext =
-      pendingSend === null &&
-      (state.phase === "idle" || state.errorCode === "no-speech");
+      pendingSend === null && (state.phase === "idle" || state.errorCode === "no-speech");
     const holdsUpOthers = pendingSend !== null || (this.next !== null && !startsNext);
     const sendStep = pendingSend
       ? resolvePendingDictationSend({

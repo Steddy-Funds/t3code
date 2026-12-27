@@ -686,10 +686,7 @@ describe("mobile mailbox dictation", () => {
         title: "Release checklist",
         agent: "Release Bot",
         body: "Two questions before rollout.",
-        questions: [
-          yesNoQuestion("q1", "Deploy API?"),
-          yesNoQuestion("q2", "Run migrations?"),
-        ],
+        questions: [yesNoQuestion("q1", "Deploy API?"), yesNoQuestion("q2", "Run migrations?")],
       }),
     );
     installRpc(harness);
@@ -700,10 +697,10 @@ describe("mobile mailbox dictation", () => {
 
     await click(dom.querySelector('[aria-label="Start dictation: Deploy API?"]'));
     const q1Input = dom.querySelector(
-      'input[aria-label=\'Your answer to "Deploy API?"\']',
+      "input[aria-label='Your answer to \"Deploy API?\"']",
     ) as HTMLInputElement;
     const q2Input = dom.querySelector(
-      'input[aria-label=\'Your answer to "Run migrations?"\']',
+      "input[aria-label='Your answer to \"Run migrations?\"']",
     ) as HTMLInputElement;
     expect(q1Input.disabled).toBe(true);
     expect(q2Input.disabled).toBe(false);
@@ -729,10 +726,7 @@ describe("mobile mailbox dictation", () => {
         title: "Rollout order",
         agent: "Release Bot",
         body: "Answer both.",
-        questions: [
-          yesNoQuestion("q1", "Deploy API?"),
-          yesNoQuestion("q2", "Run migrations?"),
-        ],
+        questions: [yesNoQuestion("q1", "Deploy API?"), yesNoQuestion("q2", "Run migrations?")],
       }),
     );
     installRpc(harness);
@@ -755,7 +749,7 @@ describe("mobile mailbox dictation", () => {
     await flush();
 
     const q1Input = dom.querySelector(
-      'input[aria-label=\'Your answer to "Deploy API?"\']',
+      "input[aria-label='Your answer to \"Deploy API?\"']",
     ) as HTMLInputElement;
     expect(q1Input.value).toBe("Stage first");
     expect(dom.querySelector('[aria-label="Stop voice input: Run migrations?"]')).not.toBeNull();
@@ -778,9 +772,11 @@ describe("mobile mailbox dictation", () => {
     await flush();
 
     const q2Input = dom.querySelector(
-      'input[aria-label=\'Your answer to "Run migrations?"\']',
+      "input[aria-label='Your answer to \"Run migrations?\"']",
     ) as HTMLInputElement;
-    const replyInput = dom.querySelector('input[aria-label="Reply to Release Bot"]') as HTMLInputElement;
+    const replyInput = dom.querySelector(
+      'input[aria-label="Reply to Release Bot"]',
+    ) as HTMLInputElement;
     expect(q2Input.value).toBe("Zero downtime");
     expect(replyInput.value).toBe("");
   });
@@ -817,7 +813,9 @@ describe("mobile mailbox dictation", () => {
     });
     await flush();
 
-    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }).text).toBe("Keep this draft");
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }).text).toBe(
+      "Keep this draft",
+    );
     expect(harness.replyCalls).toHaveLength(0);
 
     await renderNode(mailScreen(m1.detail.id));
@@ -849,7 +847,9 @@ describe("mobile mailbox dictation", () => {
     await flush();
 
     expect(harness.replyCalls).toHaveLength(1);
-    expect(readMailDraft({ environmentId: ENV, mailId: m2.detail.id }).text).toBe("Do not auto send");
+    expect(readMailDraft({ environmentId: ENV, mailId: m2.detail.id }).text).toBe(
+      "Do not auto send",
+    );
     expect(dom.textContent).toContain("Nothing was sent");
     expect(dom.textContent).toContain(
       'You left "Second approval" before dictation finished. Your words were kept in the draft.',
@@ -863,10 +863,7 @@ describe("mobile mailbox dictation", () => {
         title: "Retry check",
         agent: "Release Bot",
         body: "Answer both.",
-        questions: [
-          yesNoQuestion("q1", "Deploy API?"),
-          yesNoQuestion("q2", "Run migrations?"),
-        ],
+        questions: [yesNoQuestion("q1", "Deploy API?"), yesNoQuestion("q2", "Run migrations?")],
       }),
     );
     installRpc(harness);
@@ -886,10 +883,10 @@ describe("mobile mailbox dictation", () => {
     await flush();
 
     const q1Input = dom.querySelector(
-      'input[aria-label=\'Your answer to "Deploy API?"\']',
+      "input[aria-label='Your answer to \"Deploy API?\"']",
     ) as HTMLInputElement;
     const q2Input = dom.querySelector(
-      'input[aria-label=\'Your answer to "Run migrations?"\']',
+      "input[aria-label='Your answer to \"Run migrations?\"']",
     ) as HTMLInputElement;
     expect(dom.querySelector('[aria-label="Retry transcription: Deploy API?"]')).not.toBeNull();
 
@@ -927,7 +924,6 @@ describe("mobile mailbox dictation", () => {
         questions: [yesNoQuestion("q1", "Deploy API?")],
         combined: [
           {
-            id: "approve-all",
             label: "Approve all",
             answers: { q1: ["yes"] },
           },
@@ -1019,6 +1015,8 @@ describe("mobile mailbox dictation", () => {
     await flush();
     await click(dom.querySelector('[aria-label="Start dictation"]'));
 
+    await renderNode(<MailBundleNotice />);
+    await flush();
     await act(async () => {
       harness.updateMail(m2.detail.id, (detail) => ({
         ...detail,

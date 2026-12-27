@@ -835,7 +835,9 @@ export function useMailBundle(
 
   const uploading =
     uploads.length > 0 ||
-    rows.some((row) => (preparingByMail[mailKey({ environmentId, mailId: row.summary.id })] ?? 0) > 0);
+    rows.some(
+      (row) => (preparingByMail[mailKey({ environmentId, mailId: row.summary.id })] ?? 0) > 0,
+    );
   const isAllEmpty =
     rows.every((row) => isMailReplyEmpty(row.draft) && row.action === undefined) && !uploading;
   const takesDone =

@@ -253,7 +253,8 @@ export function useVoiceInputController(input: {
     isBusy,
     groupBusy,
     groupPreparing,
-    freezesEditor: isBusy && (!input.readResetGeneration || sendPending || input.endsOnLeave === true),
+    freezesEditor:
+      isBusy && (!input.readResetGeneration || sendPending || input.endsOnLeave === true),
     canApplySuggestion: () =>
       !latestInput.current.disabled &&
       latestInput.current.ownerKey === input.ownerKey &&

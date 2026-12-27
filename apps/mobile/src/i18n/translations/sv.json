@@ -17986,7 +17986,11 @@
   "88b2820d4a37265a": ["”", ["mail"], "” kan inte längre besvaras"],
   "7b4549a40d8164d1": "Kunde inte spara dikterat svar",
   "08e94bd1f0d60dff": "Du valde ett alternativ, så de här orden användes inte",
-  "a7f35d2f24cb7601": ["Du lämnade \"", ["bundle"], "\" innan dikteringen var klar. Dina ord sparades i utkastet."],
+  "a7f35d2f24cb7601": [
+    "Du lämnade \"",
+    ["bundle"],
+    "\" innan dikteringen var klar. Dina ord sparades i utkastet."
+  ],
   "aea3f3237504fc05": ["Du lämnade \"", ["bundle"], "\" innan dikteringen var klar."],
   "802c2f17566cc3ae": "Försök transkribera igen"
 }

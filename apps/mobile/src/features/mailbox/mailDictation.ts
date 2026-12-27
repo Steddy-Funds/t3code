@@ -82,7 +82,8 @@ export function openMailForVoice(environmentId: EnvironmentId, mailId: MailId): 
       | undefined;
     return (
       entryParams?.mailId === params.mailId &&
-      (entryParams.environmentId === undefined || entryParams.environmentId === params.environmentId)
+      (entryParams.environmentId === undefined ||
+        entryParams.environmentId === params.environmentId)
     );
   });
   if (at !== -1) {

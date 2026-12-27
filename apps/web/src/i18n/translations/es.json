@@ -1,6 +1,8 @@
 {
+  "0e4b2d3b2f5a4cd8": "Opción conservada. Reintenta para recuperar tus palabras o cierra para descartar.",
   "a412efdadf33bfca": "Este modelo admite audio. Puedes activar el audio original en los ajustes de voz.",
   "86e2b95d33827ca8": "Ajustes de voz",
+  "bf9d7a6c162c2b33": ["Termina o descarta primero la grabación en «", ["label"], "»"],
   "fb3692e31c480e22": "Grabar audio",
   "e5b62c3f63ffccc9": "Adjunta la grabación sin transcribirla cuando el modelo admita audio.",
   "50b334d6f70f8d11": "Audio original",
@@ -9564,6 +9566,7 @@
   "1b97c33e42a717f1": "El entorno del borrador no está disponible para limpiar la transcripción.",
   "1db011556ef33d67": "Se añadió la transcripción original.",
   "6efe47ed9a984825": "Falló la limpieza de la transcripción",
+  "339d87ba0cf03367": "Se agotó el tiempo de la transcripción de voz. Inténtalo de nuevo.",
   "148bdf408bc16284": "El comando t3 no está disponible.",
   "1fd1fd941607f813": "No se pudo cargar el estado del comando t3.",
   "9b0bc9933df21dd0": "El acceso a la red del escritorio no está disponible.",
@@ -28986,5 +28989,6 @@
     ]
   ],
   "e9b217ab43753d0e": [["items"], ". Elige otras opciones o edita tu respuesta antes de enviar."],
-  "e64d0e82ac82a7db": ["Listo (", ["count"], ")"]
+  "e64d0e82ac82a7db": ["Listo (", ["count"], ")"],
+  "7d64caa450476aa3": "Tu respuesta cambió en otro dispositivo, así que no se envió."
 }

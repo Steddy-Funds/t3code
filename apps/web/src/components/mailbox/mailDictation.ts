@@ -14,7 +14,11 @@ import { useEffect } from "react";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import type { VoiceInputPersistentDraft } from "~/speech/useEnvironmentSpeechInput";
-import { divertVoiceInput, whenVoiceOwnerIdle } from "~/speech/voiceInputSession";
+import {
+  activeVoiceOwnerInGroup,
+  divertVoiceInput,
+  whenVoiceOwnerIdle,
+} from "~/speech/voiceInputSession";
 import { mailboxEnvironment } from "~/state/mailbox";
 
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -35,6 +39,36 @@ export const mailAnswerVoiceOwnerKey = ({
   seq,
   question,
 }: AskedInMail): string => JSON.stringify(["mail-answer", environmentId, mailId, seq, question.id]);
+
+export function parseMailAnswerVoiceOwnerKey(ownerKey: string): {
+  readonly environmentId: EnvironmentId;
+  readonly mailId: MailRef["mailId"];
+  readonly seq: number;
+  readonly questionId: string;
+} | null {
+  try {
+    const parsed: unknown = JSON.parse(ownerKey);
+    if (
+      !Array.isArray(parsed) ||
+      parsed.length !== 5 ||
+      parsed[0] !== "mail-answer" ||
+      typeof parsed[1] !== "string" ||
+      typeof parsed[2] !== "string" ||
+      typeof parsed[3] !== "number" ||
+      typeof parsed[4] !== "string"
+    ) {
+      return null;
+    }
+    return {
+      environmentId: parsed[1] as EnvironmentId,
+      mailId: parsed[2] as MailRef["mailId"],
+      seq: parsed[3],
+      questionId: parsed[4],
+    };
+  } catch {
+    return null;
+  }
+}
 
 export function mailReplyVoiceOwnerKey(environmentId: EnvironmentId, mail: MailDetail): string {
   const openBundleId = mail.status.state === "open" ? mail.bundle?.id : undefined;
@@ -70,6 +104,39 @@ export function toastUnsavedWords({
       data: { fullDescription: true },
     }),
   );
+}
+
+export function useToastDraftChangedElsewhere() {
+  const gt = useGT();
+  return (): void => {
+    toastManager.add({
+      type: "info",
+      title: gt`Your answer changed on another device, so it wasn't sent.`,
+    });
+  };
+}
+
+export function useDivertOutsidePickedQuestion() {
+  const gt = useGT();
+  return (group: string): void => {
+    const activeOwner = activeVoiceOwnerInGroup(group);
+    if (activeOwner === null) return;
+    const parsed = parseMailAnswerVoiceOwnerKey(activeOwner);
+    if (parsed === null) return;
+    const answer = readMailDraft({
+      environmentId: parsed.environmentId,
+      mailId: parsed.mailId,
+    }).answers[parsed.questionId];
+    if (answer !== undefined && "picked" in answer) {
+      divertVoiceInput(activeOwner, (text) =>
+        toastUnsavedWords({
+          title: gt`Couldn't save dictated reply`,
+          text,
+          copyLabel: gt({ context: "verb, copies text to the clipboard" })`Copy`,
+        }),
+      );
+    }
+  };
 }
 
 export function useToastLeftBeforeSending() {
@@ -229,5 +296,10 @@ export function useSpokenReply({
     },
     open,
   };
-  return { ownerKey, persistentDraft };
+  const fitsReply = (text: string): boolean => {
+    if (text.length <= MAIL_REPLY_MAX_CHARS) return true;
+    tellNotKept("too_long", text);
+    return false;
+  };
+  return { ownerKey, persistentDraft, fitsReply };
 }

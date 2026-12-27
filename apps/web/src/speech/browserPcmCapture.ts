@@ -19,12 +19,16 @@ import {
 const isVoiceTranscriptionError = Schema.is(VoiceTranscriptionError);
 
 type PreparedBrowserTranscription = PreparedVoiceTranscription & {
-  readonly streaming?: VoiceStreamingSession & { readonly feed: (pcm: Float32Array) => void };
+  readonly streaming?: VoiceStreamingSession & {
+    readonly feed: (pcm: Float32Array) => void;
+    readonly cancel?: () => void;
+  };
 };
 
 export function createBrowserPcmCapture(
   input: {
     readonly getMicrophoneId: () => string | Promise<string>;
+    readonly keepAudioForRetry?: () => boolean;
     readonly onLevel: (level: number) => void;
     readonly onError: (failure: VoiceInputFailure) => void;
   },
@@ -33,6 +37,7 @@ export function createBrowserPcmCapture(
     canStream: () => boolean,
     /** Settles once audio flows, or once it never will; `canStream` tells which. */
     recording: Promise<void>,
+    dropStreaming: () => void,
   ) => Promise<PreparedBrowserTranscription>,
 ) {
   let stream: MediaStream | undefined;
@@ -120,8 +125,10 @@ export function createBrowserPcmCapture(
             input.onLevel(data);
             return;
           }
-          if (feed) feed(data);
-          else chunks.push(data);
+          if (feed) {
+            if (input.keepAudioForRetry?.()) chunks.push(data);
+            feed(data);
+          } else chunks.push(data);
         };
         node.onprocessorerror = () => {
           const error = translatableError(msg("Microphone processing failed."));
@@ -173,7 +180,7 @@ export function createBrowserPcmCapture(
       worklet.port.postMessage("stop");
       try {
         await pending;
-        if (!feed && chunks.length) {
+        if ((!feed || input.keepAudioForRetry?.()) && chunks.length) {
           const blob = new Blob(chunks, { type: "application/octet-stream" });
           recordingUri = URL.createObjectURL(blob);
         }
@@ -204,19 +211,59 @@ export function createBrowserPcmCapture(
         options.signal.addEventListener("abort", () => recording.resolve(), { once: true });
         let streaming: VoiceStreamingSession | undefined;
         let destination: PreparedBrowserTranscription | undefined;
-        const pending = prepare(options, canStream, recording.promise)
+        let pendingFailed = false;
+        const dropStreaming = () => {
+          streaming = undefined;
+          feed = undefined;
+        };
+        const pending = prepare(options, canStream, recording.promise, dropStreaming)
           .then((prepared) => {
             options.signal.throwIfAborted();
-            destination = prepared;
-            if (canStream() && prepared.streaming) {
-              streaming = prepared.streaming;
-              feed = prepared.streaming.feed;
-              for (const chunk of chunks) feed(chunk);
-              chunks = [];
+            if (!pendingFailed && !destination) {
+              destination = prepared;
+              if (canStream() && prepared.streaming) {
+                const rawStreaming = prepared.streaming;
+                streaming = input.keepAudioForRetry?.()
+                  ? {
+                      finish: async (finishOptions) => {
+                        const onAbort = () => {
+                          dropStreaming();
+                          rawStreaming.cancel?.();
+                        };
+                        finishOptions.signal.addEventListener("abort", onAbort, { once: true });
+                        if (finishOptions.signal.aborted) onAbort();
+                        try {
+                          return await rawStreaming.finish(finishOptions);
+                        } catch (error) {
+                          dropStreaming();
+                          throw error;
+                        } finally {
+                          finishOptions.signal.removeEventListener("abort", onAbort);
+                        }
+                      },
+                    }
+                  : rawStreaming;
+                feed = rawStreaming.feed;
+                for (const chunk of chunks) feed(chunk);
+                if (!input.keepAudioForRetry?.()) chunks = [];
+              }
             }
             return prepared;
           })
           .catch((cause: unknown) => {
+            if (
+              input.keepAudioForRetry?.() &&
+              !(isVoiceTranscriptionError(cause) && cause.code === "unavailable")
+            ) {
+              pendingFailed = true;
+              throw new VoiceTranscriptionError({
+                code: "transcription-failed",
+                ...(isVoiceTranscriptionError(cause)
+                  ? messageFromError(cause)
+                  : translatableMessage(msg("Lost the connection"))),
+                cause,
+              });
+            }
             const error = new VoiceTranscriptionError({
               code: "preparation-failed",
               ...(isVoiceTranscriptionError(cause)
@@ -236,7 +283,48 @@ export function createBrowserPcmCapture(
             return streaming;
           },
           async transcribe(uri, transcriptionOptions) {
-            const prepared = await pending;
+            if (input.keepAudioForRetry?.() && (pendingFailed || !destination)) {
+              let prepared: PreparedBrowserTranscription;
+              if (pendingFailed) {
+                prepared = await prepare(
+                  transcriptionOptions,
+                  () => false,
+                  Promise.resolve(),
+                  () => {},
+                ).catch((cause: unknown) => {
+                  pendingFailed = true;
+                  if (isVoiceTranscriptionError(cause)) throw cause;
+                  throw new VoiceTranscriptionError({
+                    code: "transcription-failed",
+                    ...translatableMessage(msg("Lost the connection")),
+                    cause,
+                  });
+                });
+                destination = prepared;
+                pendingFailed = false;
+              } else {
+                const onAbort = () => {
+                  if (!destination) pendingFailed = true;
+                };
+                transcriptionOptions.signal.addEventListener("abort", onAbort, { once: true });
+                if (transcriptionOptions.signal.aborted) onAbort();
+                try {
+                  prepared = await pending;
+                } catch (cause) {
+                  pendingFailed = true;
+                  if (isVoiceTranscriptionError(cause)) throw cause;
+                  throw new VoiceTranscriptionError({
+                    code: "transcription-failed",
+                    ...translatableMessage(msg("Lost the connection")),
+                    cause,
+                  });
+                } finally {
+                  transcriptionOptions.signal.removeEventListener("abort", onAbort);
+                }
+              }
+              return prepared.transcribe(uri, transcriptionOptions);
+            }
+            const prepared = destination ?? (await pending);
             return prepared.transcribe(uri, transcriptionOptions);
           },
         };

@@ -1,6 +1,8 @@
 {
+  "0e4b2d3b2f5a4cd8": "Valet behålls. Försök igen för att få dina ord, eller stäng för att kasta dem.",
   "a412efdadf33bfca": "Den här modellen stöder ljud. Du kan aktivera originalljud i röstinställningarna.",
   "86e2b95d33827ca8": "Röstinställningar",
+  "bf9d7a6c162c2b33": ["Slutför eller kasta inspelningen i \"", ["label"], "\" först"],
   "fb3692e31c480e22": "Spela in ljud",
   "e5b62c3f63ffccc9": "Bifoga inspelningen utan att transkribera den när modellen stöder ljud.",
   "50b334d6f70f8d11": "Originalljud",
@@ -9500,6 +9502,7 @@
   "1b97c33e42a717f1": "Utkastets miljö är inte tillgänglig för att städa transkriptionen.",
   "1db011556ef33d67": "Den ursprungliga transkriptionen lades till.",
   "6efe47ed9a984825": "Det gick inte att städa transkriptionen",
+  "339d87ba0cf03367": "Rösttranskriberingen tog för lång tid. Försök igen.",
   "148bdf408bc16284": "Kommandot t3 är inte tillgängligt.",
   "1fd1fd941607f813": "Det gick inte att läsa in statusen för kommandot t3.",
   "9b0bc9933df21dd0": "Skrivbordsappens nätverksåtkomst är inte tillgänglig.",
@@ -28721,5 +28724,6 @@
     ["items"],
     ". Välj andra alternativ eller redigera ditt svar innan du skickar."
   ],
-  "e64d0e82ac82a7db": ["Klar (", ["count"], ")"]
+  "e64d0e82ac82a7db": ["Klar (", ["count"], ")"],
+  "7d64caa450476aa3": "Ditt svar ändrades på en annan enhet och skickades därför inte."
 }

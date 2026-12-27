@@ -1,6 +1,8 @@
 {
+  "0e4b2d3b2f5a4cd8": "Option conservée. Réessayez pour récupérer vos mots, ou fermez pour l'ignorer.",
   "a412efdadf33bfca": "Ce modèle accepte les fichiers audio. Vous pouvez activer l’audio brut dans les paramètres vocaux.",
   "86e2b95d33827ca8": "Paramètres vocaux",
+  "bf9d7a6c162c2b33": ["Terminez ou supprimez d'abord l'enregistrement dans « ", ["label"], " »"],
   "fb3692e31c480e22": "Enregistrer un son",
   "e5b62c3f63ffccc9": "Joignez un enregistrement sans le transcrire si le modèle accepte les fichiers audio.",
   "50b334d6f70f8d11": "Audio brut",
@@ -9635,6 +9637,7 @@
   "1b97c33e42a717f1": "L’environnement du brouillon n’est pas disponible pour nettoyer la transcription.",
   "1db011556ef33d67": "La transcription d’origine a été ajoutée.",
   "6efe47ed9a984825": "Échec du nettoyage de la transcription",
+  "339d87ba0cf03367": "La transcription vocale a expiré. Réessayez.",
   "148bdf408bc16284": "La commande t3 n’est pas disponible.",
   "1fd1fd941607f813": "Échec du chargement de l’état de la commande t3.",
   "9b0bc9933df21dd0": "L’accès réseau de l’app desktop n’est pas disponible.",
@@ -29135,5 +29138,6 @@
     ["items"],
     ". Choisissez d’autres options ou modifiez votre réponse avant d’envoyer."
   ],
-  "e64d0e82ac82a7db": ["Terminé (", ["count"], ")"]
+  "e64d0e82ac82a7db": ["Terminé (", ["count"], ")"],
+  "7d64caa450476aa3": "Votre réponse a été modifiée sur un autre appareil et n'a donc pas été envoyée."
 }

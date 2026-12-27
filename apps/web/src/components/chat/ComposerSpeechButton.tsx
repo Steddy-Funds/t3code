@@ -83,6 +83,8 @@ type SpeechControlsProps = {
   shortcutLabel?: string | null | undefined;
   fieldName?: string | undefined;
   disabled?: boolean | undefined;
+  hasRecordingToRetry?: boolean | undefined;
+  showErrorMessage?: boolean | undefined;
   /** Compact matches the `xs` buttons beside text-field editors. */
   size?: "default" | "compact" | undefined;
   /**
@@ -195,6 +197,8 @@ export function ComposerSpeechControls(
         error={props.state.error}
         errorAction={props.state.errorAction}
         errorCode={props.state.errorCode}
+        hasRecordingToRetry={props.hasRecordingToRetry}
+        showMessage={props.showErrorMessage}
         disabled={props.disabled ?? false}
         onRetry={props.onStart}
         onDismiss={props.onCancel}

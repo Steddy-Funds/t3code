@@ -70,6 +70,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
+import { decodeSpeechPcmRequest } from "@t3tools/shared/speech";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
@@ -101,7 +102,7 @@ import { AnchoredToastProvider, ToastProvider } from "../../ui/toast";
 import { showMailQueue } from "../MailAnswered";
 import { MailboxPage } from "../MailboxPage";
 import { MailQueue } from "../MailQueue";
-import { clearSentMailDraft, readLoadedMail } from "../mailDraft";
+import { changeMailDraft, clearSentMailDraft, readLoadedMail } from "../mailDraft";
 import { clearHeldMails, getHeldMailIds } from "../mailSend";
 import { mailKey } from "../mailStorage";
 import { clearAllBundleRowActions } from "./bundleRowActions";
@@ -145,7 +146,10 @@ function stubMicrophone() {
     getTracks: () => [{ stop() {}, addEventListener() {} }],
   } as unknown as MediaStream;
   resources.use(vi.spyOn(navigator.mediaDevices, "getUserMedia").mockResolvedValue(media));
-  return { [Symbol.dispose]: () => resources.dispose() };
+  return {
+    feed: (data: Float32Array<ArrayBuffer>) => receive?.({ data }),
+    [Symbol.dispose]: () => resources.dispose(),
+  };
 }
 
 const ENV_ID = EnvironmentId.make("bundle-browser-test-env");
@@ -388,6 +392,7 @@ function createBundleController() {
   let movedOnOnce: { readonly mailId: MailId; readonly newBody: string } | null = null;
   let refusedOnce: { readonly mailId: MailId; readonly problem: string } | null = null;
   let nextReplyGate: Promise<void> | null = null;
+  let nextUndoGate: Promise<void> | null = null;
   let undoTooLateOnce: MailId | null = null;
   const failGetIds = new Set<MailId>();
 
@@ -637,6 +642,11 @@ function createBundleController() {
       [WS_METHODS.mailboxUndo]: (input: MailUndoInput) =>
         Effect.gen(function* () {
           undoCalls.push(input);
+          if (nextUndoGate !== null) {
+            const gate = nextUndoGate;
+            nextUndoGate = null;
+            yield* Effect.promise(() => gate);
+          }
           if (undoTooLateOnce !== null) {
             const mailId = undoTooLateOnce;
             undoTooLateOnce = null;
@@ -801,6 +811,7 @@ function createBundleController() {
           if (transition.kind === "disconnect") {
             return Effect.all([
               SubscriptionRef.set(sessionRef, Option.none()),
+              SubscriptionRef.set(preparedRef, Option.none()),
               SubscriptionRef.set(stateRef, {
                 ...AVAILABLE_CONNECTION_STATE,
                 desired: true,
@@ -814,6 +825,7 @@ function createBundleController() {
           }
           generation += 1;
           return Effect.all([
+            SubscriptionRef.set(preparedRef, Option.some({ ...PREPARED })),
             SubscriptionRef.set(stateRef, {
               ...AVAILABLE_CONNECTION_STATE,
               desired: true,
@@ -868,6 +880,13 @@ function createBundleController() {
   );
 
   let voiceTranscript: Promise<string> | null = null;
+  let voiceStreaming: {
+    readonly supportsStreaming: boolean;
+    readonly supportsBufferedStreaming: boolean;
+    readonly ticket?: () => Promise<Response>;
+    readonly status?: () => Promise<Response>;
+  } | null = null;
+  let voiceTranscribeAudio: Array<Array<number>> = [];
 
   const installHttp = (): Disposable => {
     const realFetch = globalThis.fetch;
@@ -898,14 +917,15 @@ function createBundleController() {
         );
       }
       if (url.pathname === "/api/voice/status") {
+        if (voiceStreaming?.status) return await voiceStreaming.status();
         return Response.json({
           supported: true,
           state: "ready",
           modelId: "test-model",
           model: "Test",
           size: 1,
-          supportsStreaming: false,
-          supportsBufferedStreaming: false,
+          supportsStreaming: voiceStreaming?.supportsStreaming ?? false,
+          supportsBufferedStreaming: voiceStreaming?.supportsBufferedStreaming ?? false,
           supportsTranslation: false,
           languages: ["en"],
           supportsLanguageDetection: false,
@@ -915,10 +935,23 @@ function createBundleController() {
           gpuDevices: [],
         });
       }
+      if (url.pathname.startsWith("/api/auth/websocket-ticket/")) {
+        if (voiceStreaming?.ticket) return await voiceStreaming.ticket();
+        return Response.json({
+          ticket: "stream-ticket",
+          expiresAt: "2030-01-01T00:00:00.000Z",
+        });
+      }
       if (url.pathname === "/api/voice/models/prepare") {
         return new Response(null, { status: 204 });
       }
       if (url.pathname === "/api/voice/transcribe") {
+        const request = new Request(input, init);
+        const bytes = new Uint8Array(await request.arrayBuffer());
+        if (bytes.byteLength > 0) {
+          const decoded = decodeSpeechPcmRequest(bytes);
+          voiceTranscribeAudio.push([...new Float32Array(decoded.pcm.slice().buffer)]);
+        }
         const text = await (voiceTranscript ?? Promise.resolve("dictated reply"));
         return Response.json({ text });
       }
@@ -982,7 +1015,10 @@ function createBundleController() {
       movedOnOnce = null;
       refusedOnce = null;
       nextReplyGate = null;
+      nextUndoGate = null;
       undoTooLateOnce = null;
+      voiceStreaming = null;
+      voiceTranscribeAudio = [];
       for (const stored of initial) mails.set(stored.detail.id, stored);
       if (!online) reconnect();
       publish();
@@ -1038,6 +1074,17 @@ function createBundleController() {
         setVoiceTranscript: (transcript: Promise<string> | null) => {
           voiceTranscript = transcript;
         },
+        setVoiceStreaming: (
+          config: {
+            readonly supportsStreaming: boolean;
+            readonly supportsBufferedStreaming: boolean;
+            readonly ticket?: () => Promise<Response>;
+            readonly status?: () => Promise<Response>;
+          } | null,
+        ) => {
+          voiceStreaming = config;
+        },
+        voiceTranscribeAudio: () => voiceTranscribeAudio,
         setAssetUrl: (sha256: MailFileHash, relativeUrl: string) => {
           assetUrls.set(sha256, relativeUrl);
         },
@@ -1050,6 +1097,13 @@ function createBundleController() {
         holdNextReply: () => {
           let release!: () => void;
           nextReplyGate = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          return release;
+        },
+        holdNextUndo: () => {
+          let release!: () => void;
+          nextUndoGate = new Promise<void>((resolve) => {
             release = resolve;
           });
           return release;
@@ -5422,19 +5476,8 @@ describe("mailbox bundles", () => {
   }>([
     {
       how: "dismissing it",
-      giveUp: (_, { screen }) =>
-        screen.getByRole("button", { name: "Dismiss voice input error" }).click(),
+      giveUp: (_, { screen }) => screen.getByRole("button", { name: "Discard recording" }).click(),
       answers: { who: { typed: "Mara does" } },
-    },
-    {
-      how: "picking an option",
-      giveUp: ({ pickYesForFirst }) => pickYesForFirst(),
-      answers: { when: { picked: ["yes"] }, who: { typed: "Mara does" } },
-    },
-    {
-      how: "typing the answer",
-      giveUp: ({ first }) => first.fill("On Friday"),
-      answers: { when: { typed: "On Friday" }, who: { typed: "Mara does" } },
     },
   ])("gives a failed recording up on $how, and Send goes", async ({ giveUp, answers }) => {
     const started = startWithTwoQuestions(57);
@@ -5463,6 +5506,7 @@ describe("mailbox bundles", () => {
     await using opened = await openBundleScreen(started.path);
     const { recordFirst, pickYesForFirst, send } = twoSpokenQuestions(env, opened);
     const transcript = Promise.withResolvers<string>();
+    void transcript.promise.catch(() => undefined);
 
     await recordFirst();
     env.setVoiceTranscript(transcript.promise);
@@ -5472,6 +5516,13 @@ describe("mailbox bundles", () => {
 
     await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
     expect(env.replyCalls()[0]!.mails[0]!.reply.answers).toEqual({ when: { picked: ["yes"] } });
+    await expect
+      .element(page.getByText("Option kept. Retry to get your words, or dismiss to discard."))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Discard recording" }).click();
+    await expect
+      .element(page.getByText("Option kept. Retry to get your words, or dismiss to discard."))
+      .not.toBeInTheDocument();
   });
 
   it("shows the words a combined answer replaces in a single mail", async () => {
@@ -5672,5 +5723,1321 @@ describe("mailbox bundles", () => {
       });
       expect(env.mail(m2).detail.draft?.reply).toMatchObject({ text: "Go ahead", answers: {} });
     }, DRAFT_SAVE_WAIT);
+  });
+
+  it("freezes mail controls and snapshots what sends while Send waits for dictation, and unfreezes on cancel, failure, hang, or disconnect", async () => {
+    const { m1 } = makeCaseIds(61);
+    const attachedFile: MailFile = {
+      sha256: MailFileHash.make("a".repeat(64)),
+      name: "plan.txt",
+      mimeType: "text/plain",
+      bytes: 12,
+    };
+    using env = controller.start([
+      makeStoredMail({
+        id: m1,
+        title: "Release freeze",
+        agent: "Release bot",
+        body: "Review this plan.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+        questions: [
+          typedQuestion("when", "When do we ship?"),
+          yesNoQuestion("notes", "Publish the notes?"),
+        ],
+        actions: [{ id: "approve", label: "Approve" }],
+        draft: {
+          savedAt: "2026-12-26T10:01:10.000Z",
+          reply: {
+            text: "Initial note",
+            answers: { notes: { picked: ["no"] } },
+            comments: [
+              {
+                id: "c-1",
+                seq: 1,
+                on: {
+                  what: "text",
+                  file: null,
+                  quote: "Review this plan.",
+                  start: 0,
+                  end: 17,
+                  prefix: "",
+                  suffix: "",
+                },
+                text: "Looks good",
+              },
+            ],
+            files: [attachedFile],
+          },
+        },
+      }),
+    ]);
+    chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+    using _microphone = stubMicrophone();
+    await using opened = await openBundleScreen(`/mailbox/${m1}`);
+    const { screen } = opened;
+    const whenInput = screen.getByRole("textbox", { name: 'Your answer to "When do we ship?"' });
+    const composer = screen.getByRole("textbox", { name: "Reply to Release bot" });
+    const approveChip = screen.getByRole("button", { name: "Approve", exact: true });
+    const putOff = screen.getByRole("button", { name: "Put off" });
+    const notesYes = screen
+      .getByRole("group", { name: "Publish the notes?" })
+      .getByRole("button", { name: "Yes", exact: true });
+
+    const finishCancel = speak(env);
+    await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Send", exact: true }).click();
+
+    await expect.element(notesYes).toBeDisabled();
+    await expect.element(whenInput).toBeDisabled();
+    await expect.element(composer).toBeDisabled();
+    await expect.element(approveChip).toBeDisabled();
+    await expect.element(putOff).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Attach files" }).query()).toBeNull();
+    expect(screen.getByRole("button", { name: "Remove plan.txt" }).query()).toBeNull();
+    expect(screen.getByRole("button", { name: "Clear", exact: true }).query()).toBeNull();
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(notesYes).toBeEnabled();
+    await expect.element(composer).toBeEnabled();
+    await expect.element(approveChip).toBeEnabled();
+    await expect.element(putOff).not.toHaveAttribute("aria-disabled", "true");
+    finishCancel("Cancelled words");
+    expect(env.replyCalls()).toHaveLength(0);
+
+    const failing = Promise.withResolvers<string>();
+    void failing.promise.catch(() => undefined);
+    env.setVoiceTranscript(failing.promise);
+    await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Send", exact: true }).click();
+    await expect.element(notesYes).toBeDisabled();
+    failing.reject(new Error("offline"));
+    await expect.element(notesYes).toBeEnabled();
+    await expect.element(composer).toBeEnabled();
+    expect(env.replyCalls()).toHaveLength(0);
+    await screen
+      .getByRole("button", { name: /Discard recording|Dismiss voice input error/u })
+      .click();
+
+    {
+      using _timers = fakeTimers();
+      const hanging = new Promise<string>(() => {});
+      env.setVoiceTranscript(hanging);
+      await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+      await expect
+        .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+        .toBeVisible();
+      await screen.getByRole("button", { name: "Send", exact: true }).click();
+      await expect.element(notesYes).toBeDisabled();
+      await vi.advanceTimersByTimeAsync(120_000);
+      await expect.element(notesYes).toBeEnabled();
+      await expect.element(composer).toBeEnabled();
+      expect(env.replyCalls()).toHaveLength(0);
+    }
+    await screen
+      .getByRole("button", { name: /Discard recording|Dismiss voice input error/u })
+      .click();
+
+    const finishDisconnect = new Promise<string>(() => {});
+    env.setVoiceTranscript(finishDisconnect);
+    await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Send", exact: true }).click();
+    await expect.element(notesYes).toBeDisabled();
+    env.disconnect("offline");
+    await expect.element(notesYes).toBeEnabled();
+    await expect.element(composer).toBeEnabled();
+    expect(env.replyCalls()).toHaveLength(0);
+    env.reconnect();
+    await expect.element(composer).toBeEnabled();
+    const dismissAfterDisconnect = screen
+      .getByRole("button", { name: /Discard recording|Dismiss voice input error/u })
+      .query();
+    if (dismissAfterDisconnect !== null) {
+      await screen
+        .getByRole("button", { name: /Discard recording|Dismiss voice input error/u })
+        .click();
+    }
+
+    const finishSend = speak(env);
+    await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Send", exact: true }).click();
+    await expect.element(notesYes).toBeDisabled();
+
+    changeMailDraft({ environmentId: ENV_ID, mailId: m1 }, (before) => ({
+      ...before,
+      text: "Mutated after click",
+      answers: { ...before.answers, notes: { picked: ["yes"] } },
+      comments: [],
+      files: [],
+    }));
+    finishSend("On Monday");
+
+    await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+    expect(env.replyCalls()[0]!.mails[0]!.reply).toEqual({
+      text: "Initial note",
+      answers: {
+        notes: { picked: ["no"] },
+        when: { typed: "On Monday" },
+      },
+      comments: [
+        {
+          id: "c-1",
+          seq: 1,
+          on: {
+            what: "text",
+            file: null,
+            quote: "Review this plan.",
+            start: 0,
+            end: 17,
+            prefix: "",
+            suffix: "",
+          },
+          text: "Looks good",
+        },
+      ],
+      files: [attachedFile],
+    });
+  });
+
+  it("freezes bundle rows, chips, files, and Put off while Send waits for dictation and sends only the click snapshot plus spoken words", async () => {
+    const { m1, m2, m3, bundle } = makeCaseIds(62);
+    const deployBundle = bundle("Bundle freeze");
+    using env = controller.start([
+      makeStoredMail({
+        id: m1,
+        title: "Deploy API",
+        agent: "Deploy bot",
+        body: "API ready.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+        bundle: deployBundle,
+        questions: [typedQuestion("when", "When do we ship?")],
+      }),
+      makeStoredMail({
+        id: m2,
+        title: "Run CI",
+        agent: "CI watcher",
+        body: "CI ready.",
+        queuedAt: "2026-12-26T10:02:00.000Z",
+        bundle: deployBundle,
+        questions: [yesNoQuestion("proceed", "Run CI?")],
+      }),
+      makeStoredMail({
+        id: m3,
+        title: "Release notes",
+        agent: "Notes bot",
+        body: "Notes ready.",
+        queuedAt: "2026-12-26T10:03:00.000Z",
+        bundle: deployBundle,
+        actions: [{ id: "approve", label: "Approve" }],
+      }),
+    ]);
+    chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+    using _microphone = stubMicrophone();
+    await using opened = await openBundleScreen(`/mailbox/${m1}`);
+    const { screen } = opened;
+    const shared = screen.getByRole("textbox", { name: "Reply to all 3" });
+    await expect.element(shared).toBeEnabled();
+    await shared.fill("Ship together");
+    await rowOf(screen, m2).getByRole("button", { name: "No", exact: true }).click();
+
+    const finish = speak(env);
+    await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Send", exact: true }).click();
+
+    await expect.element(shared).toBeDisabled();
+    await expect
+      .element(screen.getByRole("button", { name: "Put off" }))
+      .toHaveAttribute("aria-disabled", "true");
+    await expect
+      .element(rowOf(screen, m3).getByRole("button", { name: "Approve", exact: true }))
+      .toBeDisabled();
+    await expect
+      .element(rowOf(screen, m1).getByRole("button", { name: "Comment for Deploy bot" }))
+      .toBeDisabled();
+    await expect
+      .element(rowOf(screen, m1).getByRole("button", { name: "Attach file for Deploy bot" }))
+      .toBeDisabled();
+    await expect
+      .element(rowOf(screen, m2).getByRole("button", { name: "Yes", exact: true }))
+      .toBeDisabled();
+    expect(screen.getByRole("button", { name: "Attach file to a row" }).query()).toBeNull();
+
+    changeMailDraft({ environmentId: ENV_ID, mailId: m2 }, (before) => ({
+      ...before,
+      text: "Mutated after click",
+      answers: { proceed: { picked: ["yes"] } },
+    }));
+    finish("After lunch");
+
+    await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+    expect(env.replyCalls()[0]!.mails).toEqual([
+      expect.objectContaining({
+        mailId: m1,
+        reply: expect.objectContaining({
+          text: "Ship together",
+          answers: { when: { typed: "After lunch" } },
+        }),
+      }),
+      expect.objectContaining({
+        mailId: m2,
+        reply: expect.objectContaining({
+          text: "Ship together",
+          answers: { proceed: { picked: ["no"] } },
+        }),
+      }),
+      expect.objectContaining({
+        mailId: m3,
+        reply: expect.objectContaining({
+          text: "Ship together",
+          answers: {},
+        }),
+      }),
+    ]);
+  });
+
+  it("ignores a second Send or chip click while Send waits for dictation and shows Send as busy", async () => {
+    const { m1, m2, m3, bundle } = makeCaseIds(63);
+    {
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Release double click",
+          agent: "Release bot",
+          body: "Ready.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          questions: [typedQuestion("when", "When do we ship?")],
+          actions: [{ id: "approve", label: "Approve" }],
+        }),
+      ]);
+      chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+      using _microphone = stubMicrophone();
+      await using opened = await openBundleScreen(`/mailbox/${m1}`);
+      const { screen } = opened;
+      const finish = speak(env);
+      await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+      await expect
+        .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+        .toBeVisible();
+
+      const sendButton = screen.getByRole("button", { name: "Send", exact: true }).element();
+      const approveChip = screen.getByRole("button", { name: "Approve", exact: true }).element();
+      sendButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      approveChip.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+      await expect
+        .element(screen.getByRole("button", { name: "Sending", exact: true }))
+        .toBeDisabled();
+      expect(screen.getByRole("button", { name: "Send", exact: true }).query()).toBeNull();
+      expect(env.replyCalls()).toHaveLength(0);
+
+      finish("On Monday");
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(env.replyCalls()[0]!.mails[0]!.reply).toMatchObject({
+        text: "",
+        answers: { when: { typed: "On Monday" } },
+      });
+      expect(env.replyCalls()[0]!.mails[0]!.reply.action).toBeUndefined();
+    }
+
+    {
+      const deployBundle = bundle("Bundle double click");
+      using env = controller.start([
+        makeStoredMail({
+          id: m2,
+          title: "Deploy API",
+          agent: "Deploy bot",
+          body: "API ready.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          bundle: deployBundle,
+          questions: [yesNoQuestion("proceed", "Deploy API?")],
+        }),
+        makeStoredMail({
+          id: m3,
+          title: "Run CI",
+          agent: "CI watcher",
+          body: "CI ready.",
+          queuedAt: "2026-12-26T10:02:00.000Z",
+          bundle: deployBundle,
+          questions: [yesNoQuestion("proceed", "Run CI?")],
+        }),
+      ]);
+      chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+      using _microphone = stubMicrophone();
+      await using opened = await openBundleScreen(`/mailbox/${m2}`);
+      const { screen } = opened;
+      const shared = screen.getByRole("textbox", { name: "Reply to all 2" });
+      await expect.element(shared).toBeEnabled();
+      await rowOf(screen, m2).getByRole("button", { name: "No", exact: true }).click();
+
+      const finish = speak(env);
+      await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+      await expect
+        .element(screen.getByRole("button", { name: "Stop voice input", exact: true }))
+        .toBeVisible();
+
+      const sendButton = screen.getByRole("button", { name: "Send", exact: true }).element();
+      const yesRemaining = screen
+        .getByRole("button", { name: "Yes to remaining 1", exact: true })
+        .element();
+      sendButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      yesRemaining.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+      await expect
+        .element(screen.getByRole("button", { name: "Sending", exact: true }))
+        .toBeDisabled();
+      expect(screen.getByRole("button", { name: "Send", exact: true }).query()).toBeNull();
+
+      finish("Wait until tomorrow");
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(env.replyCalls()[0]!.mails).toEqual([
+        expect.objectContaining({
+          mailId: m2,
+          reply: expect.objectContaining({
+            text: "Wait until tomorrow",
+            answers: { proceed: { picked: ["no"] } },
+          }),
+        }),
+        expect.objectContaining({
+          mailId: m3,
+          reply: expect.objectContaining({
+            text: "Wait until tomorrow",
+            answers: {},
+          }),
+        }),
+      ]);
+    }
+  });
+
+  it("keeps a recording when an option is picked before or after transcription fails, retries to Copy, and discards only on click", async () => {
+    const started = startWithTwoQuestions(64);
+    using env = started.env;
+    using _microphone = stubMicrophone();
+    const copied: Array<string> = [];
+    const writeText = vi.fn(async (text: string) => {
+      copied.push(text);
+    });
+    using _clipboard = vi.spyOn(navigator.clipboard, "writeText").mockImplementation(writeText);
+    await using opened = await openBundleScreen(started.path);
+    const { screen } = opened;
+    const { first, recordFirst, pickYesForFirst } = twoSpokenQuestions(env, opened);
+
+    await recordFirst();
+    const failing = Promise.withResolvers<string>();
+    void failing.promise.catch(() => undefined);
+    env.setVoiceTranscript(failing.promise);
+    await pickYesForFirst();
+    failing.reject(new Error("offline"));
+
+    await expect
+      .element(screen.getByText("Option kept. Retry to get your words, or dismiss to discard."))
+      .toBeVisible();
+    await expect
+      .element(
+        screen
+          .getByRole("group", { name: "When do we ship?" })
+          .getByRole("button", { name: "Yes", exact: true }),
+      )
+      .toHaveAttribute("aria-pressed", "true");
+    await expect.element(first).toHaveValue("");
+
+    const retryWords = speak(env);
+    await screen.getByRole("button", { name: "Retry transcription" }).click();
+    retryWords("Spoken before picking Yes");
+
+    await expect
+      .element(page.getByText("You picked an option, so these words weren't used"))
+      .toBeVisible();
+    await expect.element(page.getByText("Spoken before picking Yes")).toBeVisible();
+    await expect
+      .element(
+        screen
+          .getByRole("group", { name: "When do we ship?" })
+          .getByRole("button", { name: "Yes", exact: true }),
+      )
+      .toHaveAttribute("aria-pressed", "true");
+    await expect.element(first).toHaveValue("");
+    await page.getByRole("button", { name: "Copy", exact: true }).click();
+    await vi.waitFor(() => expect(copied).toEqual(["Spoken before picking Yes"]));
+
+    await recordFirst();
+    const failingAgain = Promise.withResolvers<string>();
+    void failingAgain.promise.catch(() => undefined);
+    env.setVoiceTranscript(failingAgain.promise);
+    await screen.getByRole("button", { name: "Stop voice input: When do we ship?" }).click();
+    failingAgain.reject(new Error("offline again"));
+    await expect.element(screen.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+
+    await screen
+      .getByRole("group", { name: "When do we ship?" })
+      .getByRole("button", { name: "No", exact: true })
+      .click();
+    await expect
+      .element(screen.getByText("Option kept. Retry to get your words, or dismiss to discard."))
+      .toBeVisible();
+    await expect
+      .element(
+        screen
+          .getByRole("group", { name: "When do we ship?" })
+          .getByRole("button", { name: "No", exact: true }),
+      )
+      .toHaveAttribute("aria-pressed", "true");
+
+    await screen.getByRole("button", { name: "Discard recording" }).click();
+    await expect
+      .element(screen.getByText("Option kept. Retry to get your words, or dismiss to discard."))
+      .not.toBeInTheDocument();
+    await expect
+      .element(
+        screen
+          .getByRole("group", { name: "When do we ship?" })
+          .getByRole("button", { name: "No", exact: true }),
+      )
+      .toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("points to a failed recording in another mail instead of deleting it when starting a mic", async () => {
+    const { m1, m2 } = makeCaseIds(65);
+    using env = controller.start([
+      makeStoredMail({
+        id: m1,
+        title: "Deploy API",
+        agent: "API bot",
+        body: "First mail.",
+        queuedAt: "2026-12-26T10:02:00.000Z",
+        questions: [typedQuestion("proceed", "Deploy API?")],
+      }),
+      makeStoredMail({
+        id: m2,
+        title: "Run CI",
+        agent: "CI bot",
+        body: "Second mail.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+      }),
+    ]);
+    chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+    using _microphone = stubMicrophone();
+    await using opened = await openBundleScreen(`/mailbox/${m1}`, true);
+    const { screen } = opened;
+    const queue = screen.getByRole("list", { name: "Mail waiting for you" });
+
+    const failing = Promise.withResolvers<string>();
+    void failing.promise.catch(() => undefined);
+    env.setVoiceTranscript(failing.promise);
+    await screen.getByRole("button", { name: "Start voice input: Deploy API?" }).click();
+    await screen.getByRole("button", { name: "Stop voice input: Deploy API?" }).click();
+    failing.reject(new Error("offline"));
+    await expect.element(screen.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+
+    await queue.getByText("Run CI").click();
+    await expect.element(screen.getByRole("textbox", { name: "Reply to CI bot" })).toBeVisible();
+
+    await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+    await expect
+      .element(page.getByText('Finish or discard the recording in "Deploy API" first'))
+      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Discard recording" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Stop voice input", exact: true }).query(),
+    ).toBeNull();
+
+    const retryWords = speak(env);
+    await page.getByRole("button", { name: "Retry transcription" }).click();
+    retryWords("Recovered for mail A");
+    await expect
+      .element(page.getByText('Finish or discard the recording in "Deploy API" first'))
+      .not.toBeInTheDocument();
+    await expect.element(screen.getByRole("textbox", { name: "Reply to CI bot" })).toHaveValue("");
+
+    await queue.getByText("Deploy API").click();
+    await expect
+      .element(screen.getByRole("textbox", { name: 'Your answer to "Deploy API?"' }))
+      .toHaveValue("Recovered for mail A");
+
+    const failingAgain = Promise.withResolvers<string>();
+    void failingAgain.promise.catch(() => undefined);
+    env.setVoiceTranscript(failingAgain.promise);
+    await screen.getByRole("button", { name: "Start voice input: Deploy API?" }).click();
+    await screen.getByRole("button", { name: "Stop voice input: Deploy API?" }).click();
+    failingAgain.reject(new Error("offline again"));
+    await expect.element(screen.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+
+    await queue.getByText("Run CI").click();
+    await expect.element(screen.getByRole("textbox", { name: "Reply to CI bot" })).toBeVisible();
+    await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+    await expect
+      .element(page.getByText('Finish or discard the recording in "Deploy API" first'))
+      .toBeVisible();
+
+    await page.getByRole("button", { name: "Discard recording" }).click();
+    await expect
+      .element(page.getByText('Finish or discard the recording in "Deploy API" first'))
+      .not.toBeInTheDocument();
+
+    const finishMailB = speak(env);
+    await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+    await screen.getByRole("button", { name: "Stop voice input", exact: true }).click();
+    finishMailB("Fresh for mail B");
+    await expect
+      .element(screen.getByRole("textbox", { name: "Reply to CI bot" }))
+      .toHaveValue("Fresh for mail B");
+  });
+
+  it("withdraws a waiting dictated Send on Undo of an earlier reply and keeps both drafts", async () => {
+    const { m1 } = makeCaseIds(66);
+    const policyQ: OpenMailQuestion = {
+      id: "policy-deploy",
+      header: "Rule",
+      question: "Always approve staging deploys?",
+      options: [
+        { label: "Yes", value: "yes" },
+        { label: "No", value: "no" },
+      ],
+      askedBy: "policy_agent",
+    };
+    using env = controller.start(
+      [
+        makeStoredMail({
+          id: m1,
+          title: "Deploy API",
+          agent: "Deploy bot",
+          body: "Review staging deploy.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          questions: [policyQ, typedQuestion("when", "When do we ship?")],
+        }),
+      ],
+      { undoWindowMs: 10_000 },
+    );
+    chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+    using _microphone = stubMicrophone();
+    await using opened = await openBundleScreen(`/mailbox/${m1}`);
+    const { screen } = opened;
+    const policyYes = screen
+      .getByRole("group", { name: "Always approve staging deploys?" })
+      .getByRole("button", { name: "Yes", exact: true });
+    const whenInput = screen.getByRole("textbox", { name: 'Your answer to "When do we ship?"' });
+    const replyInput = screen.getByRole("textbox", { name: "Reply to Deploy bot" });
+
+    const conversationUndo = () =>
+      screen
+        .getByRole("list", { name: "Conversation" })
+        .getByRole("button", { name: "Undo", exact: true });
+
+    await policyYes.click();
+    await screen.getByRole("button", { name: "Send", exact: true }).click();
+    await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+    await expect.element(conversationUndo()).toBeVisible();
+
+    const finishQuestion = speak(env);
+    await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+    await screen.getByRole("button", { name: "Send", exact: true }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Sending", exact: true }))
+      .toBeDisabled();
+
+    await conversationUndo().click();
+    await vi.waitFor(() => expect(env.undoCalls()).toHaveLength(1));
+    await expect.element(policyYes).toHaveAttribute("aria-pressed", "true");
+
+    finishQuestion("On Monday");
+    await expect.element(whenInput).toHaveValue("On Monday");
+    await expect.element(policyYes).toHaveAttribute("aria-pressed", "true");
+    await expect.element(screen.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+    expect(env.replyCalls()).toHaveLength(1);
+    expect(page.getByText(/can't be answered any more/u).query()).toBeNull();
+
+    await whenInput.fill("");
+    await screen.getByRole("button", { name: "Send", exact: true }).click();
+    await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(2));
+    await expect.element(conversationUndo()).toBeVisible();
+
+    const finishReply = speak(env);
+    await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+    await screen.getByRole("button", { name: "Send", exact: true }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Sending", exact: true }))
+      .toBeDisabled();
+
+    const releaseUndo = env.holdNextUndo();
+    await conversationUndo().click();
+    await vi.waitFor(() => expect(env.undoCalls()).toHaveLength(2));
+
+    finishReply("Ship after lunch");
+    await vi.waitFor(() => expect(replyInput.element()).toHaveValue("Ship after lunch"));
+    releaseUndo();
+
+    await expect.element(policyYes).toHaveAttribute("aria-pressed", "true");
+    await expect.element(replyInput).toHaveValue("Ship after lunch");
+    expect(env.replyCalls()).toHaveLength(2);
+    expect(page.getByText(/can't be answered any more/u).query()).toBeNull();
+  });
+
+  it("keeps a recording across transcribing machine disconnect and when typing into a field with a failed recording", async () => {
+    const started = startWithTwoQuestions(67);
+    using env = started.env;
+    using _microphone = stubMicrophone();
+    using getUserMediaSpy = vi.spyOn(navigator.mediaDevices, "getUserMedia");
+    await using opened = await openBundleScreen(started.path);
+    const { screen } = opened;
+    const { first, recordFirst, failFirst, send } = twoSpokenQuestions(env, opened);
+
+    await recordFirst();
+    env.setVoiceTranscript(new Promise<string>(() => {}));
+    await send();
+    await expect
+      .element(screen.getByRole("button", { name: "Sending", exact: true }))
+      .toBeDisabled();
+    const micCallsAfterFirstRecord = getUserMediaSpy.mock.calls.length;
+
+    env.disconnect("offline");
+    await expect.element(screen.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Discard recording" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Sending", exact: true }))
+      .not.toBeInTheDocument();
+    expect(env.replyCalls()).toHaveLength(0);
+
+    env.reconnect();
+    await expect.element(screen.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+    const retryAfterDisconnect = speak(env);
+    await screen.getByRole("button", { name: "Retry transcription" }).click();
+    retryAfterDisconnect("Recovered after reconnect");
+    await expect.element(first).toHaveValue("Recovered after reconnect");
+    expect(getUserMediaSpy.mock.calls.length).toBe(micCallsAfterFirstRecord);
+
+    await first.fill("");
+    await recordFirst();
+    await failFirst();
+    const micCallsAfterSecondRecord = getUserMediaSpy.mock.calls.length;
+
+    env.disconnect("offline");
+    env.reconnect();
+    await expect.element(screen.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+    const retryKeptOffline = speak(env);
+    await screen.getByRole("button", { name: "Retry transcription" }).click();
+    retryKeptOffline("Kept while offline");
+    await expect.element(first).toHaveValue("Kept while offline");
+    expect(getUserMediaSpy.mock.calls.length).toBe(micCallsAfterSecondRecord);
+
+    await first.fill("");
+    await recordFirst();
+    await failFirst();
+
+    await first.fill("On Friday");
+    await expect.element(screen.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Discard recording" })).toBeVisible();
+    const retryAfterTyping = speak(env);
+    await screen.getByRole("button", { name: "Retry transcription" }).click();
+    retryAfterTyping("after lunch");
+    await expect.element(first).toHaveValue("On Friday after lunch");
+
+    await first.fill("");
+    await recordFirst();
+    await failFirst();
+
+    await first.fill("On Saturday");
+    await screen.getByRole("button", { name: "Discard recording" }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Retry transcription" }))
+      .not.toBeInTheDocument();
+    await send();
+    await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+    expect(env.replyCalls()[0]!.mails[0]!.reply.answers).toEqual({
+      when: { typed: "On Saturday" },
+    });
+  });
+
+  it("withdraws a waiting dictated Send when another device edits the same field or another field, keeps both across reopen, and offers Copy when words no longer fit", async () => {
+    {
+      const { m1 } = makeCaseIds(68);
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Release plan",
+          agent: "Release bot",
+          body: "Review this plan.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          questions: [typedQuestion("when", "When do we ship?")],
+          draft: {
+            savedAt: "2026-12-26T10:02:00.000Z",
+            reply: { text: "", answers: { when: { typed: "Ship" } }, comments: [], files: [] },
+          },
+        }),
+      ]);
+      chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+      using _microphone = stubMicrophone();
+      {
+        await using opened = await openBundleScreen(`/mailbox/${m1}`);
+        const { screen } = opened;
+        const whenInput = screen.getByRole("textbox", {
+          name: 'Your answer to "When do we ship?"',
+        });
+        await expect.element(whenInput).toHaveValue("Ship");
+
+        const finish = speak(env);
+        await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+          .toBeVisible();
+        await screen.getByRole("button", { name: "Send", exact: true }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Sending", exact: true }))
+          .toBeDisabled();
+
+        env.draftElsewhere(
+          m1,
+          { text: "", answers: { when: { typed: "Remote rewrite" } }, comments: [], files: [] },
+          { bumpRevision: true },
+        );
+        await expect
+          .element(page.getByText("Your answer changed on another device, so it wasn't sent."))
+          .toBeVisible();
+        await expect
+          .element(screen.getByRole("button", { name: "Send", exact: true }))
+          .toBeEnabled();
+
+        finish("tomorrow");
+        await expect.element(whenInput).toHaveValue("Remote rewrite tomorrow");
+        expect(env.replyCalls()).toHaveLength(0);
+        await vi.waitFor(() =>
+          expect(env.mail(m1).detail.draft?.reply.answers.when).toEqual({
+            typed: "Remote rewrite tomorrow",
+          }),
+        );
+      }
+      {
+        await using reopened = await openBundleScreen(`/mailbox/${m1}`);
+        await expect
+          .element(
+            reopened.screen.getByRole("textbox", { name: 'Your answer to "When do we ship?"' }),
+          )
+          .toHaveValue("Remote rewrite tomorrow");
+      }
+    }
+
+    {
+      const { m1 } = makeCaseIds(69);
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Release checklist",
+          agent: "Release bot",
+          body: "Two questions.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          questions: [
+            typedQuestion("when", "When do we ship?"),
+            typedQuestion("who", "Who tells support?"),
+          ],
+        }),
+      ]);
+      chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+      using _microphone = stubMicrophone();
+      {
+        await using opened = await openBundleScreen(`/mailbox/${m1}`);
+        const { screen } = opened;
+        const whenInput = screen.getByRole("textbox", {
+          name: 'Your answer to "When do we ship?"',
+        });
+        const whoInput = screen.getByRole("textbox", {
+          name: 'Your answer to "Who tells support?"',
+        });
+        const replyInput = screen.getByRole("textbox", { name: "Reply to Release bot" });
+
+        const finish = speak(env);
+        await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+          .toBeVisible();
+        await screen.getByRole("button", { name: "Send", exact: true }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Sending", exact: true }))
+          .toBeDisabled();
+
+        env.draftElsewhere(
+          m1,
+          {
+            text: "Phone note",
+            answers: { who: { typed: "Support team" } },
+            comments: [],
+            files: [],
+          },
+          { bumpRevision: true },
+        );
+        await expect
+          .element(page.getByText("Your answer changed on another device, so it wasn't sent."))
+          .toBeVisible();
+        await expect
+          .element(screen.getByRole("button", { name: "Send", exact: true }))
+          .toBeEnabled();
+
+        finish("On Friday");
+        await expect.element(whenInput).toHaveValue("On Friday");
+        await expect.element(whoInput).toHaveValue("Support team");
+        await expect.element(replyInput).toHaveValue("Phone note");
+        expect(env.replyCalls()).toHaveLength(0);
+        await vi.waitFor(() =>
+          expect(env.mail(m1).detail.draft?.reply).toEqual({
+            text: "Phone note",
+            answers: {
+              when: { typed: "On Friday" },
+              who: { typed: "Support team" },
+            },
+            comments: [],
+            files: [],
+          }),
+        );
+      }
+      {
+        await using reopened = await openBundleScreen(`/mailbox/${m1}`);
+        await expect
+          .element(
+            reopened.screen.getByRole("textbox", { name: 'Your answer to "When do we ship?"' }),
+          )
+          .toHaveValue("On Friday");
+        await expect
+          .element(
+            reopened.screen.getByRole("textbox", { name: 'Your answer to "Who tells support?"' }),
+          )
+          .toHaveValue("Support team");
+        await expect
+          .element(reopened.screen.getByRole("textbox", { name: "Reply to Release bot" }))
+          .toHaveValue("Phone note");
+      }
+    }
+
+    {
+      const { m1 } = makeCaseIds(74);
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Ship decision",
+          agent: "Release bot",
+          body: "Confirm ship.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          questions: [typedQuestion("when", "When do we ship?")],
+        }),
+      ]);
+      chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+      using _microphone = stubMicrophone();
+      const copied: Array<string> = [];
+      using _clipboard = vi
+        .spyOn(navigator.clipboard, "writeText")
+        .mockImplementation(async (text) => {
+          copied.push(text);
+        });
+      {
+        await using opened = await openBundleScreen(`/mailbox/${m1}`);
+        const { screen } = opened;
+        const whenInput = screen.getByRole("textbox", {
+          name: 'Your answer to "When do we ship?"',
+        });
+        const yesOption = screen
+          .getByRole("group", { name: "When do we ship?" })
+          .getByRole("button", { name: "Yes", exact: true });
+
+        const finish = speak(env);
+        await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+          .toBeVisible();
+        await screen.getByRole("button", { name: "Send", exact: true }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Sending", exact: true }))
+          .toBeDisabled();
+
+        env.draftElsewhere(
+          m1,
+          { text: "", answers: { when: { picked: ["yes"] } }, comments: [], files: [] },
+          { bumpRevision: true },
+        );
+        await expect
+          .element(page.getByText("Your answer changed on another device, so it wasn't sent."))
+          .toBeVisible();
+
+        finish("Wait until Monday");
+        await expect.element(yesOption).toHaveAttribute("aria-pressed", "true");
+        await expect.element(whenInput).toHaveValue("");
+        await expect.element(page.getByText("Wait until Monday")).toBeVisible();
+        expect(env.replyCalls()).toHaveLength(0);
+        await page.getByRole("button", { name: "Copy", exact: true }).click();
+        await vi.waitFor(() => expect(copied).toEqual(["Wait until Monday"]));
+      }
+      {
+        await using reopened = await openBundleScreen(`/mailbox/${m1}`);
+        await expect
+          .element(
+            reopened.screen
+              .getByRole("group", { name: "When do we ship?" })
+              .getByRole("button", { name: "Yes", exact: true }),
+          )
+          .toHaveAttribute("aria-pressed", "true");
+      }
+    }
+  });
+
+  it("withdraws a waiting bundle Send when another device edits the same field or another row, and keeps both across reopen", async () => {
+    {
+      const { m1, m2, bundle } = makeCaseIds(75);
+      const deployBundle = bundle("Same field bundle");
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Deploy API",
+          agent: "Deploy bot",
+          body: "API ready.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          bundle: deployBundle,
+        }),
+        makeStoredMail({
+          id: m2,
+          title: "Run CI",
+          agent: "CI watcher",
+          body: "CI ready.",
+          queuedAt: "2026-12-26T10:02:00.000Z",
+          bundle: deployBundle,
+        }),
+      ]);
+      chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+      using _microphone = stubMicrophone();
+      {
+        await using opened = await openBundleScreen(`/mailbox/${m1}`);
+        const { screen } = opened;
+        const shared = screen.getByRole("textbox", { name: "Reply to all 2" });
+        await expect.element(shared).toBeEnabled();
+
+        const finish = speak(env);
+        await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Stop voice input", exact: true }))
+          .toBeVisible();
+        await screen.getByRole("button", { name: "Send", exact: true }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Sending", exact: true }))
+          .toBeDisabled();
+
+        env.draftElsewhere(
+          m1,
+          { text: "Phone row 1", answers: {}, comments: [], files: [] },
+          { bumpRevision: true },
+        );
+        await expect
+          .element(page.getByText("Your answer changed on another device, so it wasn't sent."))
+          .toBeVisible();
+        await expect
+          .element(screen.getByRole("button", { name: "Send", exact: true }))
+          .toBeEnabled();
+
+        finish("Ship together");
+        await expect.element(shared).toHaveValue("Ship together");
+        expect(env.replyCalls()).toHaveLength(0);
+        await vi.waitFor(() => {
+          expect(env.mail(m1).detail.draft?.reply.text).toBe("Phone row 1\n\nShip together");
+          expect(env.mail(m2).detail.draft?.reply.text).toBe("Ship together");
+        });
+      }
+      {
+        await using reopened = await openBundleScreen(`/mailbox/${m1}`);
+        await expect
+          .element(reopened.screen.getByRole("textbox", { name: "Reply to all 2" }))
+          .toHaveValue("Ship together");
+        await expect.element(rowOf(reopened.screen, m1).getByText("Phone row 1")).toBeVisible();
+      }
+    }
+
+    {
+      const { m1, m2, bundle } = makeCaseIds(76);
+      const deployBundle = bundle("Other row bundle");
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Deploy API",
+          agent: "Deploy bot",
+          body: "API ready.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          bundle: deployBundle,
+          questions: [typedQuestion("when", "When do we ship?")],
+        }),
+        makeStoredMail({
+          id: m2,
+          title: "Run CI",
+          agent: "CI watcher",
+          body: "CI ready.",
+          queuedAt: "2026-12-26T10:02:00.000Z",
+          bundle: deployBundle,
+          questions: [yesNoQuestion("proceed", "Run CI?")],
+        }),
+      ]);
+      chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+      using _microphone = stubMicrophone();
+      {
+        await using opened = await openBundleScreen(`/mailbox/${m1}`);
+        const { screen } = opened;
+        const whenInput = screen.getByRole("textbox", {
+          name: 'Your answer to "When do we ship?"',
+        });
+
+        const finish = speak(env);
+        await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+          .toBeVisible();
+        await screen.getByRole("button", { name: "Send", exact: true }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Sending", exact: true }))
+          .toBeDisabled();
+
+        env.draftElsewhere(
+          m2,
+          { text: "Hold CI", answers: { proceed: { picked: ["no"] } }, comments: [], files: [] },
+          { bumpRevision: true },
+        );
+        await expect
+          .element(page.getByText("Your answer changed on another device, so it wasn't sent."))
+          .toBeVisible();
+        await expect
+          .element(screen.getByRole("button", { name: "Send", exact: true }))
+          .toBeEnabled();
+
+        finish("Next Tuesday");
+        await expect.element(whenInput).toHaveValue("Next Tuesday");
+        await expect
+          .element(rowOf(screen, m2).getByRole("button", { name: "No", exact: true }))
+          .toHaveAttribute("aria-pressed", "true");
+        await expect.element(rowOf(screen, m2).getByText("Hold CI")).toBeVisible();
+        expect(env.replyCalls()).toHaveLength(0);
+        await vi.waitFor(() => {
+          expect(env.mail(m1).detail.draft?.reply.answers.when).toEqual({
+            typed: "Next Tuesday",
+          });
+          expect(env.mail(m2).detail.draft?.reply).toEqual({
+            text: "Hold CI",
+            answers: { proceed: { picked: ["no"] } },
+            comments: [],
+            files: [],
+          });
+        });
+      }
+      {
+        await using reopened = await openBundleScreen(`/mailbox/${m1}`);
+        await expect
+          .element(
+            reopened.screen.getByRole("textbox", { name: 'Your answer to "When do we ship?"' }),
+          )
+          .toHaveValue("Next Tuesday");
+        await expect
+          .element(rowOf(reopened.screen, m2).getByRole("button", { name: "No", exact: true }))
+          .toHaveAttribute("aria-pressed", "true");
+        await expect.element(rowOf(reopened.screen, m2).getByText("Hold CI")).toBeVisible();
+      }
+    }
+  });
+
+  it("keeps and retries the recorded PCM when the connection drops while a streaming finish waits for Send", async () => {
+    const started = startWithTwoQuestions(70);
+    using env = started.env;
+    env.setVoiceStreaming({ supportsStreaming: true, supportsBufferedStreaming: true });
+    let finishSent = false;
+    using _socket = stubGlobal(
+      "WebSocket",
+      class extends EventTarget {
+        constructor(_url: string) {
+          super();
+          queueMicrotask(() => this.dispatchEvent(new Event("open")));
+        }
+        send(data: string | Uint8Array) {
+          if (typeof data !== "string") return;
+          const parsed = JSON.parse(data) as { type?: string };
+          if (parsed.type === "start") {
+            queueMicrotask(() =>
+              this.dispatchEvent(
+                new MessageEvent("message", { data: JSON.stringify({ type: "ready" }) }),
+              ),
+            );
+          } else if (parsed.type === "finish") {
+            finishSent = true;
+          }
+        }
+        close() {}
+      },
+    );
+    using _microphone = stubMicrophone();
+    using getUserMediaSpy = vi.spyOn(navigator.mediaDevices, "getUserMedia");
+    await using opened = await openBundleScreen(started.path);
+    const { screen } = opened;
+    const { first, recordFirst, send } = twoSpokenQuestions(env, opened);
+
+    await recordFirst();
+    const micCallsAfterRecord = getUserMediaSpy.mock.calls.length;
+    await send();
+    await vi.waitFor(() => expect(finishSent).toBe(true));
+    await expect
+      .element(screen.getByRole("button", { name: "Sending", exact: true }))
+      .toBeDisabled();
+
+    env.disconnect("offline");
+    await expect.element(screen.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Discard recording" })).toBeVisible();
+    expect(env.replyCalls()).toHaveLength(0);
+
+    env.reconnect();
+    const retryWords = speak(env);
+    await screen.getByRole("button", { name: "Retry transcription" }).click();
+    retryWords("Recovered from stream drop");
+    await expect.element(first).toHaveValue("Recovered from stream drop");
+    expect(getUserMediaSpy.mock.calls.length).toBe(micCallsAfterRecord);
+    expect(env.voiceTranscribeAudio()).toEqual([[Math.fround(0.1), Math.fround(0.2)]]);
+
+    await send();
+    await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+    expect(env.replyCalls()[0]!.mails[0]!.reply.answers).toEqual({
+      when: { typed: "Recovered from stream drop" },
+    });
+  });
+
+  it("preserves buffered PCM and prepares a fresh batch retry when the connection drops during stream preparation", async () => {
+    {
+      const started = startWithTwoQuestions(71);
+      using env = started.env;
+      const ticketGate = Promise.withResolvers<Response>();
+      void ticketGate.promise.catch(() => undefined);
+      let ticketCalls = 0;
+      env.setVoiceStreaming({
+        supportsStreaming: true,
+        supportsBufferedStreaming: true,
+        ticket: () => {
+          ticketCalls += 1;
+          return ticketGate.promise;
+        },
+      });
+      using microphone = stubMicrophone();
+      using getUserMediaSpy = vi.spyOn(navigator.mediaDevices, "getUserMedia");
+      await using opened = await openBundleScreen(started.path);
+      const { screen } = opened;
+      const { first, recordFirst, send } = twoSpokenQuestions(env, opened);
+
+      await recordFirst();
+      const micCallsAfterRecord = getUserMediaSpy.mock.calls.length;
+      await vi.waitFor(() => expect(ticketCalls).toBe(1));
+      microphone.feed(new Float32Array([0.3]));
+
+      env.disconnect("offline");
+      ticketGate.reject(new Error("socket ticket offline"));
+      await expect
+        .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+        .toBeVisible();
+
+      await screen.getByRole("button", { name: "Stop voice input: When do we ship?" }).click();
+      await expect
+        .element(screen.getByRole("button", { name: "Retry transcription" }))
+        .toBeVisible();
+      await expect.element(screen.getByRole("button", { name: "Discard recording" })).toBeVisible();
+
+      env.reconnect();
+      const retryWords = speak(env);
+      await screen.getByRole("button", { name: "Retry transcription" }).click();
+      retryWords("Recovered after failed prep");
+      await expect.element(first).toHaveValue("Recovered after failed prep");
+      expect(getUserMediaSpy.mock.calls.length).toBe(micCallsAfterRecord);
+      expect(env.voiceTranscribeAudio()).toEqual([
+        [Math.fround(0.1), Math.fround(0.2), Math.fround(0.3)],
+      ]);
+
+      await send();
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(env.replyCalls()[0]!.mails[0]!.reply.answers).toEqual({
+        when: { typed: "Recovered after failed prep" },
+      });
+    }
+
+    {
+      const started = startWithTwoQuestions(72);
+      using env = started.env;
+      let ticketCalls = 0;
+      env.setVoiceStreaming({
+        supportsStreaming: true,
+        supportsBufferedStreaming: true,
+        ticket: () => {
+          ticketCalls += 1;
+          return new Promise<Response>(() => {});
+        },
+      });
+      using _microphone = stubMicrophone();
+      using getUserMediaSpy = vi.spyOn(navigator.mediaDevices, "getUserMedia");
+      await using opened = await openBundleScreen(started.path);
+      const { screen } = opened;
+      const { first, recordFirst } = twoSpokenQuestions(env, opened);
+
+      await recordFirst();
+      const micCallsAfterRecord = getUserMediaSpy.mock.calls.length;
+      await vi.waitFor(() => expect(ticketCalls).toBe(1));
+      await screen.getByRole("button", { name: "Stop voice input: When do we ship?" }).click();
+
+      env.disconnect("offline");
+      await expect
+        .element(screen.getByRole("button", { name: "Retry transcription" }))
+        .toBeVisible();
+
+      env.reconnect();
+      const retryWords = speak(env);
+      await screen.getByRole("button", { name: "Retry transcription" }).click();
+      retryWords("Recovered after hanging prep");
+      await expect.element(first).toHaveValue("Recovered after hanging prep");
+      expect(getUserMediaSpy.mock.calls.length).toBe(micCallsAfterRecord);
+      expect(env.voiceTranscribeAudio()).toEqual([[Math.fround(0.1), Math.fround(0.2)]]);
+    }
+  });
+
+  it("keeps a failed recording for Retry with Copy when an option is picked by number key", async () => {
+    const started = startWithTwoQuestions(73);
+    using env = started.env;
+    using _microphone = stubMicrophone();
+    const copied: Array<string> = [];
+    using _clipboard = vi.spyOn(navigator.clipboard, "writeText").mockImplementation(async (t) => {
+      copied.push(t);
+    });
+    await using opened = await openBundleScreen(started.path);
+    const { screen } = opened;
+    const { first, recordFirst, failFirst } = twoSpokenQuestions(env, opened);
+    const yesOption = screen
+      .getByRole("group", { name: "When do we ship?" })
+      .getByRole("button", { name: "Yes", exact: true });
+
+    await recordFirst();
+    await failFirst();
+
+    (yesOption.element() as HTMLButtonElement).focus();
+    await userEvent.keyboard("1");
+
+    await expect.element(yesOption).toHaveAttribute("aria-pressed", "true");
+    await expect
+      .element(screen.getByText("Option kept. Retry to get your words, or dismiss to discard."))
+      .toBeVisible();
+
+    const retryWords = speak(env);
+    await screen.getByRole("button", { name: "Retry transcription" }).click();
+    retryWords("Spoken before pressing 1");
+
+    await expect
+      .element(page.getByText("You picked an option, so these words weren't used"))
+      .toBeVisible();
+    await expect.element(page.getByText("Spoken before pressing 1")).toBeVisible();
+    await expect.element(yesOption).toHaveAttribute("aria-pressed", "true");
+    await expect.element(first).toHaveValue("");
+    await page.getByRole("button", { name: "Copy", exact: true }).click();
+    await vi.waitFor(() => expect(copied).toEqual(["Spoken before pressing 1"]));
   });
 });

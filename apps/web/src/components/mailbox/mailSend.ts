@@ -36,10 +36,12 @@ import { create } from "zustand";
 import { isElectron } from "~/env";
 import { randomUUID } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { withdrawVoiceSubmissions } from "~/speech/voiceInputSession";
 import { mailboxEnvironment } from "~/state/mailbox";
 
 import { clearMailBundleRowActions, restoreBundleRowActions } from "./bundle/bundleRowActions";
-import { clearSentMailDraft, putBackUndoneMail } from "./mailDraft";
+import { bundleVoiceOwnerKey } from "./bundle/mailBundle.logic";
+import { clearSentMailDraft, putBackUndoneMail, readLoadedMail } from "./mailDraft";
 import { keptPerMail, mailKey, type MailRef } from "./mailStorage";
 import { withMarkedCopies } from "./markedMailCopies";
 
@@ -349,7 +351,7 @@ function clearUnclearSend(key: string, isSingleMail: boolean): void {
   if (isSingleMail) unclearSendsV1.write(key, null);
 }
 
-type MailChange = "answer" | "delay";
+type MailChange = "answer" | "delay" | "undo";
 
 const useSendingMails = create<{ readonly mails: ReadonlyMap<string, MailChange> }>(() => ({
   mails: new Map(),
@@ -768,9 +770,21 @@ const TERMINAL_UNDO_ERRORS: ReadonlySet<string | null> = new Set([
 
 export function undoMail(held: UndoableMail): Promise<MailUndoResult> {
   const ids = heldMailIdsOf(held);
+  const voiceGroups = new Set<string>();
+  if (held.bundleId !== undefined) {
+    voiceGroups.add(bundleVoiceOwnerKey(held.environmentId, held.bundleId));
+  }
+  for (const mailId of ids) {
+    voiceGroups.add(JSON.stringify(["mail-reply", held.environmentId, mailId]));
+    const bundleId = readLoadedMail({ environmentId: held.environmentId, mailId })?.bundle?.id;
+    if (bundleId !== undefined) {
+      voiceGroups.add(bundleVoiceOwnerKey(held.environmentId, bundleId));
+    }
+  }
+  withdrawVoiceSubmissions(voiceGroups);
   const refs = ids.map((mailId) => ({ environmentId: held.environmentId, mailId }));
   return oneAtATime<MailUndoResult>(
-    held.kind === "delay" ? "delay" : "answer",
+    held.kind === "delay" ? "delay" : "undo",
     refs,
     { state: "busy" },
     async () => {

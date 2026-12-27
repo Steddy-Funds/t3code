@@ -25,7 +25,8 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
   const gt = useGT();
   const m = useMessages();
   const { session } = useRetainedVoiceInputSession(useVoiceTranscriptionDestination());
-  const { state, target } = useVoiceInputSessionSnapshot(session);
+  const { state, target, hasRecordingToRetry, wordsSetAside, waitingRecordingPromptCount } =
+    useVoiceInputSessionSnapshot(session);
   const presented = useVoiceOwnerPresented(target?.ownerKey ?? null);
   // The draft's own composer shows this note while it is on screen; off screen it shows here.
   const heardNothing = useQuietNoSpeech(
@@ -39,18 +40,27 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
     target.attachRecording && state.phase === "transcribing"
       ? gt`Saving…`
       : (resolveSpeechPresentation(state, null, m).status ?? "");
+  const waitingPrompt =
+    target.group != null &&
+    state.phase === "error" &&
+    hasRecordingToRetry &&
+    waitingRecordingPromptCount > 0
+      ? gt`Finish or discard the recording in "${{ label: threadLabel }}" first`
+      : null;
+  const showFullMessage = waitingPrompt !== null || (target.group != null && wordsSetAside);
 
   return (
     <div className="pointer-events-none fixed inset-x-0 top-3 z-100 flex justify-center px-4">
       <div
         className={cn(
-          VOICE_LEVEL_PILL_SURFACE,
-          "pointer-events-auto flex max-w-full items-center gap-1 rounded-full p-0.5 [-webkit-app-region:no-drag]",
+          showFullMessage ? "bg-popover text-foreground shadow-lg" : VOICE_LEVEL_PILL_SURFACE,
+          "pointer-events-auto flex max-w-full items-center gap-1 p-0.5 [-webkit-app-region:no-drag]",
+          showFullMessage ? "rounded-2xl" : "rounded-full",
           // Drops into place from the top of the window, as the composer's capsule rises.
           "origin-top transition-[opacity,translate,scale] duration-260 ease-out starting:-translate-y-[3px] starting:scale-94 starting:opacity-0 motion-reduce:transition-none",
         )}
       >
-        {state.phase === "error" ? (
+        {waitingPrompt !== null ? null : state.phase === "error" ? (
           <Button
             type="button"
             size="sm-pill"
@@ -94,11 +104,16 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
           </span>
         ) : state.phase === "error" ? (
           <VoiceInputErrorPill
-            error={state.error}
+            error={waitingPrompt ?? state.error}
             errorAction={
               target.attachRecording && state.errorAction === "retry" ? null : state.errorAction
             }
             errorCode={state.errorCode}
+            hasRecordingToRetry={target.group != null && hasRecordingToRetry}
+            showMessage={showFullMessage}
+            onMessageClick={
+              waitingPrompt !== null && target.open ? () => target.open?.() : undefined
+            }
             onRetry={() => void session.start(target)}
             onDismiss={() => session.cancel()}
           />

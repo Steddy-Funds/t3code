@@ -858,6 +858,15 @@ describe("MailPush service end-to-end against localhost HTTPS push service", () 
         expect(always503Hits).toBe(4);
         expect(pauses).toEqual([1000, 2000, 4000]);
 
+        pauses.length = 0;
+        yield* push.notify(sampleNotice(), {
+          reached: [],
+          onReached: () => Effect.void,
+          stillWanted: Effect.sync(() => always503Hits === 4),
+        });
+        expect(always503Hits).toBe(5);
+        expect(pauses).toEqual([1000]);
+
         const sql = Context.get(deps, SqlClient.SqlClient);
         const kept = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM mailbox_push`;
         expect(kept[0]?.count).toBe(1);

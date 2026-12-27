@@ -30,6 +30,7 @@ import * as ServerConfig from "../config.ts";
 import * as StillCopies from "../htmlRender/StillCopies.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as MailApns from "./MailApns.ts";
 import * as MailArrivals from "./MailArrivals.ts";
 import type { MailCarrier } from "./mailCarrier.ts";
 import * as MailCarriers from "./MailCarriers.ts";
@@ -43,6 +44,7 @@ import * as MailWriter from "./MailWriter.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 
 interface Helpers {
+  readonly apns?: typeof MailApns.layer;
   readonly wake?: MailScreener.MailScreener["Service"]["wake"];
   readonly write?: MailWriter.MailWriter["Service"]["write"];
   readonly userWords?: MailCarrier["userWords"];
@@ -51,13 +53,15 @@ interface Helpers {
 }
 
 const layerMailbox = ({
+  apns = MailApns.layer,
   wake = () => Effect.succeed(false),
   write = () => Effect.succeed(null),
   userWords = () => Effect.succeed({ found: "no_message" }),
   notify = () => Effect.succeed({ reached: 0 }),
   draw = () => Effect.void,
 }: Helpers) =>
-  Layer.mergeAll(Mailbox.layer, MailArrivals.layer, MailScreening.layer).pipe(
+  Layer.mergeAll(Mailbox.layerWithApns, MailArrivals.layer, MailScreening.layer).pipe(
+    Layer.provide(apns),
     Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
     Layer.provide(
       Layer.mergeAll(

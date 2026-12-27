@@ -450,14 +450,18 @@ export function starts(
       if (state === "failed" || (!receipt.target && (quote?.validUntilMs ?? 0) <= now)) continue;
       const made = yield* recoverCreate(operationId).pipe(Effect.option);
       const right = (yield* store.grants.get(ComputeGrantId.make(operationId)))?.value.scope;
-      const roots = right?.kind === "sandbox" ? right.roots : [threadRoot(threadId)];
       if (Option.isNone(made)) {
         if (!receipt.target && adapterId) silent.add(adapterId);
       } else if (
         made.value &&
         made.value.status !== "stopping" &&
         !hasEnded(made.value, made.value, now) &&
-        !(yield* isTaken(store, threadId, made.value, roots)) &&
+        !(yield* isTaken(
+          store,
+          threadId,
+          made.value,
+          right?.kind === "sandbox" ? right.roots : [threadRoot(threadId, made.value)],
+        )) &&
         (!quote || (yield* usable(made.value, sizeOf(made.value, quote.resources))))
       )
         target = made.value;
@@ -659,13 +663,14 @@ export function starts(
     if (ending) yield* Fiber.await(ending);
     endings.delete(threadId);
     const find = Effect.gen(function* () {
-      const { least } = yield* wants(threadId);
+      const { least, own } = yield* wants(threadId);
       const { binding } = (yield* readBinding(store, threadId)).status;
       // Made for an earlier start or move, so its project may have asked for something else then.
       const asWanted = (made: ComputeSandboxTarget, has: ComputeResources) =>
         (binding !== null && sameTarget(binding.target, made)) ||
-        !least ||
-        (has.cpuMillicores >= least.cpuMillicores && has.memoryBytes >= least.memoryBytes);
+        ((!own || made.unshared === true) &&
+          (!least ||
+            (has.cpuMillicores >= least.cpuMillicores && has.memoryBytes >= least.memoryBytes)));
       // The thread's own files would take the place of what its jobs do or left there.
       const isFree = Effect.fnUntraced(function* (made: ComputeSandboxTarget) {
         if (binding && sameTarget(binding.target, made)) return true;

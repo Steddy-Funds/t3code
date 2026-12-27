@@ -314,6 +314,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     /** While a start that costs money waits for its turn. */
     whileWaiting: Effect.void,
     createdName: "created",
+    ownDisk: false,
     createdSample: sample,
     sizedAsAsked: false,
     projects: new Map<ThreadId, ProjectId>(),
@@ -419,6 +420,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           ...made,
           product: input.product,
           expiresAtMs: validUntilMs,
+          ...(state.ownDisk && { ownDisk: true as const }),
           sample: state.sizedAsAsked
             ? { ...sample, total: input.resources, available: input.resources }
             : state.createdSample,
@@ -1691,7 +1693,14 @@ it.effect(
       }
       const [fifth, sixth, seventh] = ["fifth", "sixth", "seventh"].map((id) => ThreadId.make(id));
       assert.equal(yield* start(fifth!), "box 2");
+      state.ownDisk = true;
       assert.equal(yield* start(sixth!), "box 3");
+      const roots = Effect.fnUntraced(function* (id: ThreadId) {
+        return (yield* service.binding({ kind: "thread", threadId: id }, { threadId: id })).binding
+          ?.roots;
+      });
+      assert.match((yield* roots(fifth!))?.[0] ?? "", /^\/home\/t3-/);
+      assert.deepEqual(yield* roots(sixth!), [threadRoot(sixth!, { ownDisk: true })]);
       // Threads that wait for their next message leave room. The fullest is filled first.
       state.inTurn = false;
       assert.oneOf(yield* start(seventh!), ["box 1", "box 2"]);
@@ -1987,6 +1996,87 @@ it.effect.each([
       yield* service.list(owner, { threadId });
       assert.equal(yield* start(thirdId), "box 2");
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("lets other threads into a sandbox a person made, but not into an agent's", () =>
+  Effect.gen(function* () {
+    const { service } = yield* roomy;
+    const guest: ComputeActor = { kind: "thread", threadId: thirdId };
+    const open = service
+      .list(guest, { threadId: thirdId })
+      .pipe(Effect.map((rows) => rows.map(({ target }) => target.targetId)));
+    const input = { ...create, maxCostMicros: 100, ttlSeconds: 4 * 3600 };
+    const byAgent = yield* service.create(owner, input);
+    assert.deepEqual(yield* open, []);
+    const joining = { ...bind, threadId: thirdId, target: ref(byAgent) };
+    assert.equal((yield* service.bind(guest, joining).pipe(Effect.flip)).code, "denied");
+    const byPerson = yield* service.create(admin, { ...input, clientRequestId: "by a person" });
+    assert.deepEqual(yield* open, [byPerson.targetId]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps a thread that wants a sandbox of its own apart, in its later ones too", () =>
+  Effect.gen(function* () {
+    const { service, start, state, store } = yield* roomy;
+    yield* service.wantOwnSandbox(threadId, true);
+    const together = [threadId, thirdId];
+    const [own, shared] = yield* Effect.forEach(together, start, { concurrency: "unbounded" });
+    assert.sameMembers([own, shared], ["box 1", "box 2"]);
+    assert.include(
+      computeInstructions((yield* service.session(owner, { threadId }))!),
+      "Only this thread and its subagents can work in this sandbox.",
+    );
+    yield* store.delegations.insert(childOf(threadId, otherId));
+    assert.equal(yield* start(otherId), own);
+    // One that never had a sandbox can ask again without it.
+    yield* service.wantOwnSandbox(fourthId, true);
+    yield* service.wantOwnSandbox(fourthId, false);
+    assert.equal(yield* start(fourthId), shared);
+
+    const endsAndGoesOn = Effect.fnUntraced(function* (name: string | undefined) {
+      state.targets = state.targets.filter((row) => row.name !== name);
+      yield* service.list(owner, { threadId });
+      return yield* start(threadId);
+    });
+    assert.equal(yield* endsAndGoesOn(own), "box 3");
+    const change = Effect.fnUntraced(function* (to: "machine" | "sandbox") {
+      const { revision: bindingRevision } = yield* service.binding(owner, { threadId });
+      yield* service.switchTo(owner, { threadId, bindingRevision, clientRequestId: to, to });
+    });
+    yield* change("machine");
+    assert.isNotNull(yield* service.applySwitch(threadId));
+    yield* service.wantOwnSandbox(threadId, false);
+    yield* change("sandbox");
+    assert.equal(yield* endsAndGoesOn("box 3"), "box 4");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps a thread that made its sandbox apart later too, until it joins a shared one", () =>
+  Effect.gen(function* () {
+    const { service, start, state } = yield* roomy;
+    assert.equal(yield* start(thirdId), "box 1");
+    const shared = state.targets.find(({ name }) => name === "box 1")!;
+    const bindTo = Effect.fnUntraced(function* (target: ComputeSandboxTarget) {
+      const { revision: expectedRevision } = yield* service.binding(owner, { threadId });
+      const clientRequestId = `into ${target.name}`;
+      const source = { kind: "revision", commit: "a".repeat(40) } as const;
+      const to = { threadId, expectedRevision, clientRequestId, target: ref(target), source };
+      yield* service.bind(owner, to);
+    });
+    const end = Effect.fnUntraced(function* (name: string) {
+      state.targets = state.targets.filter((row) => row.name !== name);
+      yield* service.list(owner, { threadId });
+    });
+    const input = { ...create, maxCostMicros: 100, ttlSeconds: 4 * 3600 };
+    yield* bindTo(yield* service.create(owner, input));
+    yield* end("box 2");
+    assert.equal(yield* start(threadId), "box 3");
+    yield* end("box 3");
+    yield* bindTo(shared);
+    yield* end("box 1");
+    assert.equal(yield* start(threadId), "box 4");
+    assert.equal(yield* start(thirdId), "box 4");
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each(["comes back", "stays away", "had no room"] as const)(

@@ -50,7 +50,15 @@ import {
 import { makeInstances, type ComputeInstances, type InstanceOptions } from "./Instances.ts";
 import { GIVEN_UP_AFTER } from "./Limits.ts";
 import type { SandboxRow } from "./SandboxProvider.ts";
-import { BOOT_GUARD, go, NODE, NODE_BUILDS, start, workerPath } from "./worker/Bootstrap.ts";
+import {
+  BOOT_GUARD,
+  go,
+  NO_DISK,
+  NODE,
+  NODE_BUILDS,
+  start,
+  workerPath,
+} from "./worker/Bootstrap.ts";
 import { makeUpload } from "./Upload.ts";
 import { workerBundle, type WorkerBundle } from "./worker/Bundle.ts";
 import { connectWorker, frameStream } from "./worker/Host.ts";
@@ -65,6 +73,8 @@ const FIRST_RETRY_MS = 5 * 60_000;
 const SILENT_MS = 15_000;
 /** Looks further apart than this don't tell that nothing answered between them. */
 const LOOKS_WITHIN_MS = 2 * 60_000;
+/** How long one that was silent has to answer before its earlier silence no longer counts. */
+const STEADY_MS = 30_000;
 export const STOP_AHEAD_MS = COMPUTE_STOP_AHEAD_MS;
 /** The longest wait before one that runs past its time is asked to stop once more. */
 const STOP_AGAIN_MS = 15 * 60_000;
@@ -85,6 +95,7 @@ const Managed = Schema.Struct({
   createdAt: Schema.NullOr(Schema.String),
   product: Schema.String,
   docker: Schema.optionalKey(Schema.Literal(true)),
+  ownDisk: Schema.optionalKey(Schema.Literal(true)),
   expiresAtMs: NonNegativeInt,
   cost: ComputeReuseCost,
   /** The boot T3 first reached it in. Another one means that it stopped in between. */
@@ -130,8 +141,15 @@ interface Session {
   next: Deferred.Deferred<ComputeWorkerChannel, ComputeFailure>;
   /** When the connection was lost. Null while its create is under way. */
   waitingSince: number | null;
-  /** The first and the latest of the looks in a row that found it running and got no answer. */
-  silent: { readonly sinceMs: number; readonly lookedAtMs: number } | null;
+  /**
+   * The first of the looks in a row that found it running and got no answer, and the latest look.
+   * An answer ends the row only once it has lasted: `answersSinceMs` is when that began.
+   */
+  silent: {
+    readonly sinceMs: number;
+    readonly lookedAtMs: number;
+    readonly answersSinceMs?: number;
+  } | null;
   fiber: Fiber.Fiber<void> | null;
   /** The latest worker came by the provider's command and hasn't answered, so it may be damaged. */
   doubtful: boolean;
@@ -405,6 +423,11 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
           /^t3-boot ([0-9a-f-]{36}) (\d+\.\d+) (\S+) (\S+)$/.exec(line) ?? [];
         if (bootId && machine && node)
           return Deferred.succeed(booted, { bootId, uptime: Number(uptime), machine, node });
+        if (line === NO_DISK)
+          return Effect.logWarning("A sandbox got no disk of its own for its threads", {
+            name: row.name,
+            reason: attempt?.stderr,
+          });
         if (attempt && line.trim()) attempt.stderr = quoted(line);
         return Effect.void;
       }),
@@ -489,6 +512,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     const owner = operationId();
     const script = start(target, owner, {
       docker: sandbox.docker === true,
+      ownDisk: sandbox.ownDisk === true,
       local: driver.local,
       ownMemoryBytes: driver.ownMemoryBytes,
       worker: digest(bundle),
@@ -696,16 +720,26 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
   /**
    * Since when a running sandbox has not answered, once that is long enough to give it up. Time in
    * which nobody looked doesn't count: T3 was off, its machine slept, or the provider was out of
-   * reach too. The session goes on trying, and one that answers after all is back.
+   * reach too. The session goes on trying, and one that answers after all is back. One that only
+   * answered for a moment has been silent since before that.
    */
   const givenUpSince = (session: Session, answers: boolean, now: number) => {
     const { silent, line, waitingSince } = session;
     // A create that never had a worker has its own end.
-    if (answers || (!line && waitingSince === null)) {
+    if (!line && waitingSince === null) {
       session.silent = null;
       return null;
     }
-    const sinceMs = silent && now - silent.lookedAtMs <= LOOKS_WITHIN_MS ? silent.sinceMs : now;
+    const before = silent && now - silent.lookedAtMs <= LOOKS_WITHIN_MS ? silent : null;
+    if (answers) {
+      const { sinceMs, answersSinceMs = now } = before ?? {};
+      session.silent =
+        sinceMs !== undefined && now - answersSinceMs < STEADY_MS
+          ? { sinceMs, lookedAtMs: now, answersSinceMs }
+          : null;
+      return null;
+    }
+    const sinceMs = before?.sinceMs ?? now;
     session.silent = { sinceMs, lookedAtMs: now };
     return now - sinceMs >= GIVEN_UP_AFTER ? sinceMs : null;
   };
@@ -729,10 +763,12 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
 
   const targetOf = (
     { adapter: { environmentId, provider } }: ComputeRoute,
-    { targetId, generation, adapterId, resourceId, product, docker, expiresAtMs, cost }: Managed,
+    sandbox: Managed,
     row: SandboxRow,
-  ) =>
-    ({
+  ) => {
+    const { targetId, generation, adapterId, resourceId, product, docker, ownDisk } = sandbox;
+    const { expiresAtMs, cost } = sandbox;
+    return {
       kind: "sandbox",
       targetId,
       generation,
@@ -742,6 +778,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       resourceId,
       product,
       ...(docker && { docker }),
+      ...(ownDisk && { ownDisk }),
       name: row.name.trim().slice(0, 256) || resourceId,
       status: row.status,
       channelReady: false,
@@ -750,7 +787,8 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       expiresAtMs,
       sample: null,
       cost,
-    }) satisfies ComputeSandboxTarget;
+    } satisfies ComputeSandboxTarget;
+  };
 
   /** From here on the sandbox is T3's own, until it ends. */
   const adopt = Effect.fn("ComputeDrivers.adopt")(function* (
@@ -766,6 +804,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
   ) {
     const { adapterId } = route.adapter;
     const { resourceId, createdAt } = row;
+    const { ownDisk } = (yield* instanceOf(route.adapter)).driver;
     const targetId = ComputeTargetId.make(fingerprint([adapterId, resourceId]));
     const sandbox: Managed = {
       adapterId,
@@ -775,6 +814,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       createdAt,
       product,
       ...(docker && { docker }),
+      ...(ownDisk && { ownDisk }),
       expiresAtMs,
       cost,
       ...(row.claim && { mark: row.claim }),

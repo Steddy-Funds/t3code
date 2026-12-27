@@ -29,6 +29,7 @@ import type { ComputeService } from "./ComputeService.ts";
 import {
   failure,
   keepFolder,
+  madeByThread,
   newReceipt,
   openThread,
   publicResult,
@@ -97,6 +98,8 @@ type Preparing = {
   readonly planned: boolean;
   /** It brings files there, which nobody needs if it fails. */
   readonly fills: boolean;
+  /** It isn't a move of T3's or a child's start in its parent's sandbox. */
+  readonly named: boolean;
   /** Where the thread's `keep` folder is, if it is in no sandbox. */
   readonly keptIn?: ComputeDigest;
 };
@@ -470,6 +473,7 @@ export function bindings(
     return {
       ...(sandbox && { sandboxName: sandbox.name }),
       ...(sandbox?.docker && { docker: true as const }),
+      ...(sandbox?.unshared && { unshared: true as const }),
       ...(host && { hostName: host.name }),
       ...(names.length && { savedValues: names }),
       machines: mayAskToDeploy ? machines : machines.filter(({ access }) => access),
@@ -642,6 +646,7 @@ export function bindings(
             ...carried(status),
             ...kept(status),
             ...(status.pickedAdapterId && { pickedAdapterId: status.pickedAdapterId }),
+            ...(status.ownSandbox && { ownSandbox: true }),
             threadId,
             revision,
             binding: next,
@@ -675,9 +680,26 @@ export function bindings(
           prior && silent ? { jobs: yield* jobsLeft(store, prior, old?.silentSinceMs) } : null,
         planned: "quietSinceMs" in input,
         fills,
+        named: "source" in input,
         ...(status.keptIn && { keptIn: status.keptIn }),
       },
     } satisfies { preparing: Preparing };
+  });
+
+  /**
+   * One the thread made for itself counts as asking for a sandbox of its own, and joining a shared
+   * one ends that. T3 never picks a shared one for a thread that asked.
+   */
+  const wantsOwn = Effect.fnUntraced(function* (
+    { next: { threadId, target }, named }: Preparing,
+    before: boolean,
+  ) {
+    const row = (yield* store.targets.get(target.targetId))?.value;
+    if (!row?.unshared && !row?.docker) return before && !named;
+    if (before || !row.unshared) return before;
+    return (yield* store.operations.ofTarget(target.targetId)).some(
+      ({ value }) => value.verb === "create" && value.threadId === threadId && madeByThread(value),
+    );
   });
 
   const publish = Effect.fn("ComputeController.publish")(function* (
@@ -763,6 +785,7 @@ export function bindings(
       ...from,
       ...(continued && { continued }),
       ...(status.pickedAdapterId && { pickedAdapterId: status.pickedAdapterId }),
+      ...((yield* wantsOwn(state, status.ownSandbox === true)) && { ownSandbox: true }),
       threadId: next.threadId,
       revision: next.revision,
       binding: { ...next, state: "bound", skillDigest, snapshotDigest: workspace.snapshotDigest },
@@ -920,6 +943,7 @@ export function bindings(
             // The next sandbox is still the thread's own choice.
             ...((switched || status.onMachine) &&
               status.pickedAdapterId && { pickedAdapterId: status.pickedAdapterId }),
+            ...(status.ownSandbox && { ownSandbox: true }),
             ...(switched && {
               onMachine: {
                 ...switched.record,

@@ -6,6 +6,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import { ComputeTargetRef, type ComputeWorkerFrame } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
@@ -16,7 +17,7 @@ import { makeGuestWorkspace } from "../workspace/GuestWorkspace.ts";
 import { makeAccounts } from "./Accounts.ts";
 import { encodeFrame } from "./Frames.ts";
 import { serveWorker } from "./Guest.ts";
-import { imageNode } from "./Processes.ts";
+import { imageNode, STATE } from "./Processes.ts";
 import { makeSupervisor } from "./Supervisor.ts";
 
 const readTarget = Schema.decodeUnknownEffect(ComputeTargetRef);
@@ -48,9 +49,12 @@ const main = Effect.gen(function* () {
   if (mode === "files")
     return yield* serve(yield* makeSupervisor({ target, environment: process.env }));
 
+  // On the threads' disk, whichever that is. Paths are only used where no link is in them.
+  const stateDir = yield* (yield* FileSystem.FileSystem).realPath(STATE);
   yield* serve(
     yield* makeSupervisor({
       target,
+      disk: stateDir,
       environment: { ...process.env, SHELL: "/bin/bash", TMPDIR: "/tmp" },
       node: yield* Effect.promise(() => imageNode(jobPath)),
       accounts: yield* makeAccounts({
@@ -68,7 +72,7 @@ const main = Effect.gen(function* () {
         ],
       }),
       ...makeGuestWorkspace({
-        stateDir: "/var/lib/t3-compute",
+        stateDir,
         skillsDir: "/opt/t3-compute/skills",
         attachmentsDir: attachmentsDirectory,
       }),

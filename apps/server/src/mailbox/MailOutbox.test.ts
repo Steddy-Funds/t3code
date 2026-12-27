@@ -141,7 +141,10 @@ describe("mail over a link", () => {
       Effect.gen(function* () {
         const { desk, laptop } = yield* linkedMachines;
         const { outbox, until } = yield* laptop.start;
-        const { id: mailId } = yield* outbox.send({ caller: agent, draft: picksAColour });
+        const { id: mailId } = yield* outbox.send({
+          caller: agent,
+          draft: { ...picksAColour, questions: [] },
+        });
         const ref = { caller: agent, mailId };
         const read = outbox.read(ref);
         yield* untilMailIs(desk.mailbox, "open", mailId);

@@ -14,6 +14,7 @@ import * as Path from "effect/Path";
 import * as ServerConfig from "../../../config.ts";
 import { isHtmlFile } from "../../../htmlRender/HtmlRender.ts";
 import * as MailOutbox from "../../../mailbox/MailOutbox.ts";
+import { onTheirClock } from "../../../mailbox/mailReplyMessage.ts";
 import { mailScreenedIn } from "../../../mailbox/mailScreenerChat.ts";
 import * as MailScreening from "../../../mailbox/MailScreening.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -221,12 +222,13 @@ const summary = ({
 const afterReply = (
   { status, mailboxName }: MailOutbox.SentMail,
   caller: MailOutbox.MailCaller,
+  timeZone?: string,
 ) => {
   switch (status.state) {
     case "quiet":
       return "Added quietly under Answered. They marked this mail Done. If they must act now, ask in `questions`. For news they need now, send a new mail.";
     case "waiting":
-      return `The mailbox on ${mailboxName} holds this reply until ${status.deliverAt}. Say nothing before then.`;
+      return `The mailbox on ${mailboxName} holds this reply until ${onTheirClock(status.deliverAt, timeZone)}. Say nothing before then.`;
     case "open":
       return `The mail is open in front of the user. ${whereTheAnswerGoes(caller)}`;
     case "queued":
@@ -445,7 +447,8 @@ const make = Effect.gen(function* () {
                 ),
               ),
             );
-            return { mail: summary(mail), next: afterReply(mail, caller) };
+            const next = afterReply(mail, caller, (yield* clock.current)?.timeZone);
+            return { mail: summary(mail), next };
           }),
         { linkedCallers: "allowed" },
       ),

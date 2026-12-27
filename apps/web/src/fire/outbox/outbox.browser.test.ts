@@ -1,0 +1,390 @@
+import { MessageSigningFailedError } from "@t3tools/client-runtime/operations";
+import {
+  EnvironmentId,
+  FireError,
+  FireInput,
+  readView,
+  type SnapShotSource,
+  type ViewContextRecord,
+} from "@t3tools/contracts";
+import { toKindScopedComposerContextId } from "@t3tools/shared/composerContextReferences";
+import * as Schema from "effect/Schema";
+import { expect, it } from "vite-plus/test";
+import { randomUUID } from "~/lib/utils";
+import { fireView } from "../view/pieces";
+import { createFireCaptures } from "./captures";
+import type { FireEntryPicture } from "./database";
+import { deliverNext } from "./delivery";
+import { isLocallyFiredThread } from "./index";
+import { transcribeRecording } from "./runner";
+import { createFireEntries, pendingPicture } from "./store";
+import type { FireTransport } from "./submission";
+
+const isInput = Schema.is(FireInput);
+const attic = EnvironmentId.make("attic");
+const time = "2026-12-26T12:00:00.000Z";
+const source: SnapShotSource = {
+  kind: "snap-shot",
+  capturedAt: time,
+  appName: "Banking",
+  windowTitle: "Private receipts",
+  accessibleText: "invoice number",
+};
+const view: ViewContextRecord = {
+  version: 1,
+  kind: "view",
+  label: "Release captain",
+  contextId: toKindScopedComposerContextId("view", "example"),
+  payload: {
+    client: "desktop",
+    page: "thread",
+    inFront: false,
+    lastLink: { url: "https://example.org/secret", at: time },
+    future: { id: 3 },
+  },
+};
+const paste = { id: "paste", name: "pasted.png", mimeType: "image/png", blob: new Blob(["paste"]) };
+const capture = {
+  id: "aa",
+  captureId: "aa",
+  name: "Banking.png",
+  mimeType: "image/png",
+  blob: new Blob(["screen"]),
+  source,
+};
+const signal = new AbortController().signal;
+
+function device() {
+  const database = "fire-test-" + randomUUID();
+  const clients = new Set<ReturnType<typeof createFireEntries>>();
+  const originKey = "t3:fire:origin-threads";
+  const original = localStorage.getItem(originKey);
+  function connect() {
+    const client = createFireEntries(database);
+    clients.add(client);
+    return client;
+  }
+  return {
+    connect,
+    async [Symbol.asyncDispose]() {
+      for (const client of clients) await client.close();
+      if (original !== null) localStorage.setItem(originKey, original);
+      else localStorage.removeItem(originKey);
+      await new Promise<void>((resolve, reject) => {
+        const remove = indexedDB.deleteDatabase(database);
+        remove.onsuccess = () => resolve();
+        remove.onerror = () => reject(remove.error);
+      });
+    },
+  };
+}
+
+function connection() {
+  const uploaded: string[] = [];
+  const released: string[] = [];
+  const signed: Array<{ input: FireInput; pictures: readonly FireEntryPicture[] }> = [];
+  const sent: FireInput[] = [];
+  const target = { connected: true, label: "attic", desktop: true, signedOnly: false };
+  const transport: FireTransport = {
+    target: () => target,
+    upload: async (_id, picture) => {
+      uploaded.push(picture.name);
+      return "file-" + uploaded.length;
+    },
+    release: (_id, file) => {
+      released.push(file);
+    },
+    sign: async (environmentId, input, pictures) => {
+      signed.push({ input, pictures });
+      return {
+        statement: {
+          version: 1,
+          signers: ["person:test"],
+          kind: "message",
+          date: input.firedAt,
+          to: { environmentId, threadId: input.threadId },
+          id: input.messageId,
+          files: [],
+        },
+        armored: "submission-" + signed.length,
+      };
+    },
+    send: async (_id, input) => {
+      sent.push(input);
+    },
+  };
+  return { transport, target, uploaded, signed, sent, released };
+}
+
+it("keeps hidden bytes on disk through an offline restart, but never uploads or signs their metadata", async () => {
+  await using disk = device();
+  const store = disk.connect();
+  const { transport, target, uploaded, signed, sent } = connection();
+  target.connected = false;
+  const entry = await store.create(attic, view);
+  await store.edit(entry.id, {
+    text: "/review this",
+    viewLeftOut: ["lastLink"],
+    pictures: [{ ...capture, hidden: true }, paste],
+  });
+  const queued = await store.fire(entry.id);
+  expect(await deliverNext(store, transport, attic, signal)).toBe("offline");
+  expect(uploaded).toEqual([]);
+  await store.close();
+  const again = disk.connect();
+  await again.refresh();
+  expect(await again.all()[0]!.pictures[0]!.blob.text()).toBe("screen");
+  target.connected = true;
+  expect(await deliverNext(again, transport, attic, signal)).toBe("sent");
+  expect(uploaded).toEqual(["pasted.png"]);
+  expect(signed[0]!.pictures.map((p) => p.id)).toEqual(["paste"]);
+  expect(signed[0]!.input.text).toMatch(/^\[Release captain\].*\n\/review this$/);
+  expect(fireView(signed[0]!.input)?.payload).toMatchObject({
+    future: { id: 3 },
+    leftOut: ["lastLink"],
+  });
+  expect(JSON.stringify(sent)).not.toMatch(/Banking|Private receipts|invoice number|example.org/);
+  expect(isInput(sent[0])).toBe(true);
+  expect(sent[0]!.signature?.statement.date).toBe(queued!.input.firedAt);
+  expect(isLocallyFiredThread(entry.input.threadId)).toBe(true);
+  expect(again.all()).toHaveLength(0);
+});
+
+it("signs just words and pastes on a fire-only server, and reuses exactly that wire message after a lost reply", async () => {
+  await using disk = device();
+  const first = disk.connect();
+  const { transport, target, uploaded, signed, sent } = connection();
+  const entry = await first.create(attic, view);
+  await first.edit(entry.id, { text: "What is this?", pictures: [capture, paste] });
+  await first.fire(entry.id);
+  target.desktop = false;
+  const uncertain = {
+    ...transport,
+    send: async (env: EnvironmentId, input: FireInput) => {
+      await transport.send(env, input);
+      throw new DOMException("disconnected", "NetworkError");
+    },
+  };
+  await expect(deliverNext(first, uncertain, attic, signal)).rejects.toThrow("disconnected");
+  expect(signed[0]!.input.text).toBe("What is this?");
+  expect(signed[0]!.input.context).toBeUndefined();
+  expect(signed[0]!.pictures.map((item) => item.id)).toEqual(["paste"]);
+  expect(await first.open(entry.id)).toBeUndefined();
+  await first.edit(entry.id, { text: "too late" });
+  await first.remove(entry.id);
+  expect(first.all()[0]!.state).toBe("sending");
+  await first.close();
+  const restarted = disk.connect();
+  await restarted.refresh();
+  target.desktop = true;
+  expect(await deliverNext(restarted, transport, attic, signal)).toBe("sent");
+  expect(sent).toEqual([sent[0], sent[0]]);
+  expect(uploaded).toEqual(["pasted.png"]);
+  expect(signed).toHaveLength(1);
+  expect(restarted.all()).toHaveLength(0);
+});
+
+it("keeps queue order and drops the obsolete signature when an edit races with reconnection", async () => {
+  await using disk = device();
+  const store = disk.connect();
+  const { transport, sent, signed, released } = connection();
+  const first = await store.create(attic, view, capture);
+  const second = await store.create(attic, view);
+  await store.edit(first.id, { text: "old" });
+  await store.edit(second.id, { text: "next" });
+  await store.fire(first.id);
+  await store.fire(second.id);
+  const signing = Promise.withResolvers<void>();
+  const unlock = Promise.withResolvers<void>();
+  const draft = deliverNext(
+    store,
+    {
+      ...transport,
+      sign: async (...args) => {
+        signing.resolve();
+        await unlock.promise;
+        return transport.sign(...args);
+      },
+    },
+    attic,
+    signal,
+  );
+  await signing.promise;
+  const otherTab = disk.connect();
+  await otherTab.open(first.id);
+  await otherTab.edit(first.id, { text: "new", pictures: [{ ...capture, hidden: true }] });
+  unlock.resolve();
+  expect(await draft).toBe("changed");
+  expect(released).toEqual(["file-1"]);
+  expect(sent).toEqual([]);
+  await store.refresh();
+  expect(await deliverNext(store, transport, attic, signal)).toBe("idle");
+  await otherTab.fire(first.id);
+  await store.refresh();
+  expect(await deliverNext(store, transport, attic, signal)).toBe("sent");
+  expect(await deliverNext(store, transport, attic, signal)).toBe("sent");
+  expect(sent.map((message) => message.text.split("\n").at(-1))).toEqual(["new", "next"]);
+  expect(sent[0]!.commandId).toBe(first.input.commandId);
+  expect(sent[0]!.threadId).toBe(first.input.threadId);
+  expect(sent[0]!.messageId).toBe(first.input.messageId);
+  expect(sent[0]!.signature!.armored).toBe("submission-2");
+  expect(sent[0]!.attachments).toHaveLength(0);
+  expect(signed).toHaveLength(3);
+});
+
+it("never turns a failed signature into an unsigned retry after restart, even if the key disappears", async () => {
+  await using disk = device();
+  const first = disk.connect();
+  const { transport, sent } = connection();
+  const entry = await first.create(attic, view);
+  await first.edit(entry.id, { text: "review" });
+  await first.fire(entry.id);
+  const locked: FireTransport = {
+    ...transport,
+    sign: async () => {
+      throw new MessageSigningFailedError({ message: "Keychain locked" });
+    },
+  };
+  expect(await deliverNext(first, locked, attic, signal)).toBe("stuck");
+  await first.close();
+  const again = disk.connect();
+  await again.refresh();
+  expect(again.all()[0]).toMatchObject({ state: "not_signed", signingError: "Keychain locked" });
+  expect(await deliverNext(again, transport, attic, signal)).toBe("idle");
+  await again.retry(entry.id);
+  expect(
+    await deliverNext(again, { ...transport, sign: async () => undefined }, attic, signal),
+  ).toBe("stuck");
+  expect(sent).toEqual([]);
+  await again.sendUnsigned(entry.id);
+  expect(await deliverNext(again, locked, attic, signal)).toBe("sent");
+  expect(sent).toHaveLength(1);
+  expect(sent[0]!.signature).toBeUndefined();
+});
+
+it("a signed-only refusal stays editable and only retries with a signature", async () => {
+  await using disk = device();
+  const store = disk.connect();
+  const { transport, sent } = connection();
+  const entry = await store.create(attic, view);
+  await store.edit(entry.id, { text: "review" });
+  await store.fire(entry.id);
+  const guarded: FireTransport = {
+    ...transport,
+    sign: async () => undefined,
+    send: async () => {
+      throw new FireError({
+        reason: "refused",
+        detail: "Signed messages only",
+        signedOnly: { reason: "unsigned" },
+      });
+    },
+  };
+  expect(await deliverNext(store, guarded, attic, signal)).toBe("stuck");
+  await store.sendUnsigned(entry.id);
+  expect(store.all()[0]).toMatchObject({ state: "not_signed", signedOnly: { reason: "unsigned" } });
+  await store.retry(entry.id);
+  expect(await deliverNext(store, transport, attic, signal)).toBe("sent");
+  expect(sent[0]!.signature).toBeDefined();
+});
+
+it("saves the recording before transcription and inserts recovered speech before the first typed key", async () => {
+  await using disk = device();
+  const first = disk.connect();
+  const { transport, sent } = connection();
+  const entry = await first.create(attic, view);
+  await first.recordSpeech(entry.id, new Blob(["audio"]), 9100, 0, "grant");
+  await first.type(entry.id, "a");
+  await first.fire(entry.id);
+  await transcribeRecording(
+    first,
+    first.record(entry.id)!,
+    async () => {
+      throw new Error("Offline");
+    },
+    signal,
+  );
+  expect(first.all()[0]).toMatchObject({ state: "untranscribed", recordingDurationMs: 9100 });
+  await first.close();
+  const store = disk.connect();
+  await store.refresh();
+  expect(await deliverNext(store, transport, attic, signal)).toBe("idle");
+  await store.retry(entry.id);
+  await transcribeRecording(
+    store,
+    store.record(entry.id)!,
+    async (blob, grant) => {
+      expect(grant).toBe("grant");
+      expect(await blob.text()).toBe("audio");
+      return "Please add";
+    },
+    signal,
+  );
+  expect(store.all()[0]!.input.text).toBe("Please add a");
+  expect(await store.all()[0]!.recording!.text()).toBe("audio");
+  await deliverNext(store, transport, attic, signal);
+  expect(sent[0]!.text.endsWith("Please add a")).toBe(true);
+});
+
+it("acknowledges only durable captures, deduplicates consecutive screenshots, and drops a late capture after four seconds", async () => {
+  await using disk = device();
+  const store = disk.connect();
+  const observer = disk.connect();
+  const { transport, uploaded, sent } = connection();
+  const canvas = document.createElement("canvas");
+  canvas.width = 4;
+  canvas.height = 4;
+  const dataUrl = canvas.toDataURL();
+  const acknowledged: string[] = [];
+  const discarded: string[] = [];
+  const captures = createFireCaptures(
+    store,
+    {
+      readCapture: async (id) => ({
+        id,
+        name: capture.name,
+        mimeType: "image/png",
+        dataUrl,
+        source,
+        sizeBytes: 1,
+      }),
+      acknowledgeCapture: async (id) => {
+        await observer.refresh();
+        const saved = observer.all()[0]!.pictures.find((picture) => picture.id === id);
+        expect(saved?.blob.size).toBeGreaterThan(0);
+        expect(saved?.source).toEqual(source);
+        acknowledged.push(id);
+      },
+      discardCapture: async (id) => {
+        discarded.push(id);
+      },
+    },
+    () => {},
+    () => {},
+  );
+  await captures.receive({ id: "aa", state: "ready" });
+  const entry = await store.create(attic, view, pendingPicture("aa"));
+  await captures.attached("aa");
+  await store.updatePictures(entry.id, (current) => [
+    ...current,
+    pendingPicture("bb"),
+    pendingPicture("cc"),
+  ]);
+  await captures.receive({ id: "bb", state: "ready" });
+  expect(acknowledged).toEqual(["aa"]);
+  expect(discarded).toEqual(["bb"]);
+  await store.fire(entry.id);
+  expect(store.all()[0]!.state).toBe("draft");
+  await store.edit(entry.id, { text: "look" });
+  const queued = await store.fire(entry.id);
+  expect(queued!.state).toBe("capturing");
+  const now = Date.parse(queued!.input.firedAt);
+  await captures.expire(entry.id, now + 3999);
+  expect(await deliverNext(store, transport, attic, signal)).toBe("idle");
+  await captures.expire(entry.id, now + 4000);
+  expect(await deliverNext(store, transport, attic, signal)).toBe("sent");
+  expect(uploaded).toEqual(["Banking.png"]);
+  expect(discarded).toContain("cc");
+  expect(sent[0]!.attachments[0]).toMatchObject({ source });
+  expect(readView(fireView(sent[0]!)!.payload)).toMatchObject({ inFront: false });
+});

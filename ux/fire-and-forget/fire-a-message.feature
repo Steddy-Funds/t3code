@@ -10,6 +10,7 @@ Feature: Fire a message
   Code: apps/web/src/speech/voiceInputSession.ts
   Code: apps/web/src/threadPopoutStore.ts
   Code: apps/web/src/fire/FireHost.tsx
+  Code: apps/web/src/fire/box/FireBox.browser.test.tsx
   Code: apps/web/src/fire/box/FireBox.tsx
   Code: apps/web/src/fire/box/FireSession.tsx
   Code: apps/web/src/fire/box/FireSurface.tsx
@@ -23,12 +24,14 @@ Feature: Fire a message
   Code: apps/web/src/fire/outbox/delivery.ts
   Code: apps/web/src/fire/outbox/index.ts
   Code: apps/web/src/fire/outbox/origin.ts
+  Code: apps/web/src/fire/outbox/outbox.browser.test.ts
   Code: apps/web/src/fire/outbox/runner.ts
   Code: apps/web/src/fire/outbox/store.ts
   Code: apps/web/src/fire/outbox/submission.ts
   Code: apps/web/src/fire/outbox/transcribe.ts
   Code: apps/web/src/fire/view/index.ts
   Code: apps/web/src/fire/view/pieces.ts
+  Code: apps/web/src/fire/view/view.browser.test.tsx
   Code: apps/web/src/i18n/translations/de.json
   Code: apps/web/src/i18n/translations/en.json
   Code: apps/web/src/i18n/translations/es.json

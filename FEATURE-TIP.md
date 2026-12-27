@@ -239,6 +239,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Explanation lines under section titles, in dialogs and beside fields in Settings sit behind an (i) or are gone; costs, permissions, warnings and setup steps stay (builds on #465)                                                                                         | #470                                                             | 920fa08 |
 | A started thread shows branch and workspace in one place, the details card or the strip under the composer, and a tooltip that repeats its label opens only while the label is cut off (builds on #465)                                                                    | #472                                                             | 613e846 |
 | Agents' updates after Done stay quietly under Answered, and a reply can wait for its time ("ask me Monday") under Delayed, with Bring back now (builds on #464)                                                                                                            | #474                                                             | b57e69e |
+| Fire and forget, desktop floating panel: shared-renderer non-activating `ElectronNSPanel`, main-frame sender-validated panel IPC, native `NSWorkspace` frontmost check, hidden-on-close survival, and pre-capture/Wayland hooks (builds on #457, #471)                         | #476                                                             | 8ddf4d9 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

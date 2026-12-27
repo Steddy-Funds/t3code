@@ -71,7 +71,7 @@ export async function deliverNext(
   if (
     !row ||
     !isQueued(row) ||
-    row.sendError ||
+    row.entry.sendError ||
     (row.entry.state !== "waiting" && row.entry.state !== "sending")
   )
     return "idle";
@@ -104,8 +104,7 @@ export async function deliverNext(
       await entries.commit(row, {
         ...row,
         wire: undefined,
-        sendError: error.detail,
-        entry: { ...row.entry, state: "waiting" },
+        entry: { ...row.entry, state: "waiting", sendError: error.detail || error.message },
       });
     } else {
       throw error;

@@ -44,6 +44,7 @@ function withoutErrors(entry: FireEntry) {
   const {
     transcriptionError: _transcription,
     signingError: _signing,
+    sendError: _send,
     signedOnly: _signedOnly,
     ...rest
   } = entry;
@@ -73,7 +74,7 @@ function edited(row: FireRecord, patch: Edit): FireRecord {
     },
   };
   return changed
-    ? { ...row, entry: next, wire: undefined, unsigned: false, sendError: undefined }
+    ? { ...row, entry: next, wire: undefined, unsigned: false }
     : { ...row, entry: next };
 }
 
@@ -124,7 +125,6 @@ export function createFireEntries(name = FIRE_DATABASE) {
           ...row,
           wire: undefined,
           unsigned: action === "unsigned",
-          sendError: undefined,
           editing: draftRetry ? row.editing : false,
           order: draftRetry ? row.order : (row.order ?? order),
           entry: {
@@ -197,13 +197,12 @@ export function createFireEntries(name = FIRE_DATABASE) {
     },
     async open(id: string) {
       const entry = await revise(id, (row) => {
-        const { closedAt: _closed, ...entry } = row.entry;
+        const { closedAt: _closed, sendError: _send, ...entry } = row.entry;
         return {
           ...row,
           editing: true,
           wire: undefined,
           unsigned: false,
-          sendError: undefined,
           entry: {
             ...entry,
             updatedAt: new Date().toISOString(),
@@ -303,12 +302,15 @@ export function createFireEntries(name = FIRE_DATABASE) {
       });
     },
     async remove(id: string) {
+      await revise(id, (row) => ({
+        ...row,
+        entry: { ...row.entry, deletedAt: new Date().toISOString() },
+      }));
+    },
+    async purge(id: string) {
       const captures: DesktopSnapShotId[] = [];
       await change(id, (row) => {
-        if (row.entry.state === "sending") return row;
-        if (row.order === undefined && !row.entry.deletedAt) {
-          return { ...row, entry: { ...row.entry, deletedAt: new Date().toISOString() } };
-        }
+        if (!row.entry.deletedAt || row.entry.state === "sending") return row;
         for (const picture of row.entry.pictures)
           if (picture.captureId) captures.push(picture.captureId);
         return undefined;

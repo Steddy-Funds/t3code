@@ -34,6 +34,7 @@ export interface FireEntry {
   readonly recordingDurationMs?: number;
   readonly transcriptionError?: string;
   readonly signingError?: string;
+  readonly sendError?: string;
   readonly signedOnly?: SignedOnlyRejection;
   readonly viewLeftOut?: ReadonlyArray<string>;
   readonly pictures: ReadonlyArray<FireEntryPicture>;
@@ -64,7 +65,6 @@ export interface FireRecord {
       }
     | undefined;
   readonly previousRecordings?: ReadonlyArray<Blob> | undefined;
-  readonly sendError?: string | undefined;
 }
 
 export const FIRE_DATABASE = "t3-fire-outbox";

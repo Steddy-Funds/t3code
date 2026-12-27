@@ -102,7 +102,7 @@ export function startFireOutbox(options: {
       if (
         !row ||
         !isQueued(row) ||
-        row.sendError ||
+        row.entry.sendError ||
         (row.entry.state !== "waiting" && row.entry.state !== "sending")
       )
         continue;

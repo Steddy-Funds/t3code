@@ -76,11 +76,11 @@ export function useFireNotices() {
           actionProps: { children: gt`Retry`, onClick: retry },
         };
       }
-      if (row.sendError) {
+      if (entry.sendError) {
         return {
           type: "error",
           timeout: 0,
-          title: row.sendError,
+          title: entry.sendError,
           actionProps: { children: gt`Edit`, onClick: () => openFireBox({ entryId: entry.id }) },
           data: { secondaryActionProps: { children: gt`Retry`, onClick: retry } },
         };
@@ -120,7 +120,7 @@ export function useFireNotices() {
       for (const row of fireEntries.records()) {
         const { entry } = row;
         if (entry.deletedAt || (!isQueued(row) && entry.state !== "untranscribed")) continue;
-        const status = row.sendError
+        const status = entry.sendError
           ? "refused"
           : entry.state === "transcribing" ||
               entry.state === "untranscribed" ||

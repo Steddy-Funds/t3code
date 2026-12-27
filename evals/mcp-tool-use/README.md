@@ -243,4 +243,6 @@ pnpm mcp-tool-use --cases mcp-tool-use/cases/sandboxes.ndjson --samples 3 --out 
 
 ## Mailbox cases
 
+`cases/mail-reply-kind.ndjson` runs the same theme decision four ways. A chat can contain a go-ahead and a question, a preference with a concern, or a decision that T3 misread. A settled answer needs no receipt. The cases cap replies with `maxMatchingCalls` so the agent can read the mail first.
+
 `cases/mailbox.ndjson` checks the mail an agent sends the user. The agent answers a user's question in that mail, including after a reminder if the answer stayed in the thread. A decision alone needs no receipt. Requested results go out when the work is done, without a progress message or news about unrelated work. Several related open asks go out as one mail with options to click, a mail for a time the laptop sleeps through goes out at once with `deliverAt`, and an `update` names where the user asked for it. A mail that comes back with the user's own words is settled by them, without another mail. The user can still write in a mail that was returned or withdrawn, which takes no answer: the agent goes on by those words, and sends a new mail only for what they leave open. In the control, work asked for in the chat sends no mail.

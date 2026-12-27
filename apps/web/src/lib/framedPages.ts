@@ -325,6 +325,7 @@ function createGuard(view: Window) {
   const focusFrame = (frame: HTMLIFrameElement) => {
     entering = true;
     frame.blur();
+    noteLook(view.performance.now());
     frame.focus({ preventScroll: true });
     frame.contentWindow?.focus();
     tellEntered(frame);

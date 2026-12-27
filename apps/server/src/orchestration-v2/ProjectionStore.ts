@@ -142,6 +142,11 @@ import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFol
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
 import * as PurgedThreadUsage from "./purgedThreadUsage.ts";
+import {
+  budgetResumeOrder,
+  inBudgetOrder,
+  type BudgetResumeOrder,
+} from "../budget/budgetPolicy.ts";
 import { threadBudgetForShell } from "../budget/threadBudgetForShell.ts";
 import { UNREAD_STEER_ITEM_TYPES } from "./unreadSteer.ts";
 import {
@@ -7154,6 +7159,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ORDER BY t.thread_id
         `;
         const candidates: Array<LimitRecoveryRow> = [];
+        const order = new Map<ThreadId, BudgetResumeOrder>();
         for (const row of rows) {
           const thread = yield* decodeThreadPayload(row.payload_json);
           const item = yield* decodeTurnItemPayload(row.failure_payload_json);
@@ -7162,6 +7168,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             row.last_error,
           );
           if (summary.lastErrorClass !== "usage_limit") continue;
+          if (row.is_our_budget === 1) order.set(thread.id, budgetResumeOrder(thread));
           candidates.push({
             id: thread.id,
             providerInstanceId: thread.providerInstanceId,
@@ -7188,7 +7195,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             snoozedUntil: thread.snoozedUntil ?? null,
           });
         }
-        return candidates;
+        return inBudgetOrder(candidates, (candidate) => order.get(candidate.id));
       },
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );

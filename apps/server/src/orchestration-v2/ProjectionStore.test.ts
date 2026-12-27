@@ -82,7 +82,9 @@ import {
   providerThreadUpdatedEvent,
   runEvent,
   threadCreatedEvent,
+  turnItemUpdatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
+import { firstBudget } from "../budget/budgetChange.ts";
 
 declare module "node:sqlite" {
   interface StatementSync {
@@ -5401,6 +5403,90 @@ it.effect("lists every thread in the shell snapshot past SQLite's bound variable
     ]);
     assert.strictEqual(unscoped.threads.length, threadCount);
     assert.strictEqual(active.threads.length, threadCount);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("orders gateway budget recoveries for the settlement and resume sweeps", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const now = yield* DateTime.now;
+    const resetAt = DateTime.formatIso(DateTime.add(now, { minutes: 5 }));
+    const cases = [
+      ["a-low", ["priority:low"], 1],
+      ["b-undated", [], null],
+      ["c-background", ["backgrounded"], 10],
+      ["d-high", ["priority:high"], null],
+      ["e-later", ["priority:normal"], 20],
+    ] as const;
+    for (const [name, tags, minutes] of cases) {
+      const threadId = ThreadId.make(`gateway:${name}`);
+      const runId = RunId.make(`run:${threadId}`);
+      const budget =
+        minutes === null
+          ? null
+          : firstBudget(
+              ThreadBudgetId.make(name),
+              {
+                usd: null,
+                hard: false,
+                dueAt: DateTime.add(now, { minutes }),
+                wentOnTo: {},
+              },
+              now,
+              { usedUsd: 0, machines: [] },
+            );
+      const thread = makeThread(threadId, now, {
+        tags,
+        budget,
+        limitRecovery: { runId, resetAt, autoResume: true },
+      });
+      yield* store.apply(threadCreatedEvent(`create:${threadId}`, thread));
+      yield* store.apply(
+        runEvent(
+          `fail:${threadId}`,
+          "run.created",
+          makeRun(threadId, runId, now, { status: "failed", completedAt: now }),
+        ),
+      );
+      yield* store.apply(
+        turnItemUpdatedEvent(`item:${threadId}`, {
+          id: TurnItemId.make(`error:${threadId}`),
+          threadId,
+          runId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "failed",
+          title: "Budget reached",
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          type: "error",
+          failure: {
+            class: "usage_limit",
+            outage: "key_budget",
+            message: "Budget reached",
+            resetAt,
+            code: null,
+            retryable: null,
+          },
+        }),
+      );
+    }
+    for (const autoResume of [false, true]) {
+      const rows = yield* store.getLimitRecoveryCandidates({
+        now: DateTime.makeUnsafe(resetAt),
+        autoResume,
+        snooze: false,
+      });
+      assert.deepEqual(
+        rows.map(({ id }) => id.slice(8)),
+        ["d-high", "c-background", "e-later", "b-undated", "a-low"],
+      );
+    }
   }).pipe(Effect.provide(layerTest)),
 );
 

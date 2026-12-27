@@ -18,6 +18,8 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
+  StoredThreadTags,
+  ThreadBudget,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -33,6 +35,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { budgetResumeOrder, compareBudgetResumes } from "../budget/budgetPolicy.ts";
 import { forkParked } from "../serverActivation.ts";
 import type { StartBlock } from "./DelegateLaunches.ts";
 
@@ -298,6 +301,7 @@ export const SETTLED_EFFECT_RETENTION = Duration.days(7);
 const PRUNE_BATCH_SIZE = 500;
 
 export interface OrchestrationEffectV2 {
+  readonly resumesBudget?: boolean;
   readonly id: string;
   readonly commandId: CommandId;
   readonly threadId: ThreadId;
@@ -441,6 +445,7 @@ type EffectRow = {
   readonly last_error: string | null;
 };
 
+const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const encodeRequest = Schema.encodeSync(Schema.fromJsonString(OrchestrationEffectRequestV2));
 const decodeRequest = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationEffectRequestV2),
@@ -474,12 +479,29 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       titles: yield* Queue.dropping<void>(64),
       housekeeping: yield* Queue.dropping<void>(64),
     } satisfies Record<EffectLane, Queue.Queue<void>>;
+    let lastBlocks: ReadonlyArray<StartBlock> | undefined;
+    let reopened: string[] = [];
+    const blockedByBudget = (blocks: ReadonlyArray<StartBlock>) => sql`EXISTS (
+      SELECT 1 FROM json_each(${JSON.stringify(blocks)}) block
+      WHERE block.value ->> 0 = r.provider_instance_id
+        AND block.value ->> 1 = json_extract(r.payload_json, '$.modelSelection.model')
+        AND (block.value ->> 2 IS NULL OR block.value ->> 2 = COALESCE(json_extract(r.payload_json, '$.gatewayKey'), 'own'))
+    )`;
+    const readOrder = Schema.decodeUnknownOption(
+      Schema.fromJsonString(
+        Schema.Struct({
+          tags: Schema.optional(StoredThreadTags),
+          budget: Schema.optional(Schema.NullOr(ThreadBudget)),
+        }),
+      ),
+    );
     const cancellationSignals = new Map<string, Deferred.Deferred<void>>();
     const settledSignals = new Map<string, Deferred.Deferred<void>>();
     const signalSettled = (effectIds: ReadonlyArray<string>) =>
       Effect.forEach(
         effectIds,
         (effectId) => {
+          if (reopened.length) reopened = reopened.filter((id) => id !== effectId);
           const signal = settledSignals.get(effectId);
           if (signal === undefined) return Effect.void;
           settledSignals.delete(effectId);
@@ -544,12 +566,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                   AND json_extract(m.payload_json, '$.createdBy') = 'agent'
                   AND (json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
                     OR json_extract(t.payload_json, '$.delegatedFrom') IS NOT NULL
-                    OR EXISTS (
-                      SELECT 1 FROM json_each(${JSON.stringify(budgetBlocks)}) block
-                      WHERE block.value ->> 0 = r.provider_instance_id
-                        AND block.value ->> 1 = json_extract(r.payload_json, '$.modelSelection.model')
-                        AND (block.value ->> 2 IS NULL OR block.value ->> 2 = COALESCE(json_extract(r.payload_json, '$.gatewayKey'), 'own'))
-                    ))
+                    OR ${blockedByBudget(budgetBlocks)})
               )`
             : sql`1 = 1`
         }
@@ -892,6 +909,57 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
               AND ${excludeRestartContinuations ? sql`candidate.effect_type != 'provider-runtime.continue'` : sql`1 = 1`}
           `;
           const first = sql`ORDER BY candidate.available_at, candidate.created_at, candidate.effect_id LIMIT 1`;
+          let pick = sql`SELECT candidate.effect_id ${eligible} ${first}`;
+          if (lane === "turns") {
+            const blocks = delegateFilter ? (budgetBlocks ?? []) : [];
+            const opened = (lastBlocks ?? []).filter(
+              ([provider, model, key]) =>
+                !blocks.some(
+                  ([p, m, k]) => p === provider && m === model && (k === null || k === key),
+                ),
+            );
+            if (lastBlocks === undefined || opened.length) {
+              const waiting = yield* sql<{
+                readonly effect_id: string;
+                readonly payload_json: string;
+              }>`
+                SELECT candidate.effect_id, t.payload_json
+                FROM orchestration_v2_effect_outbox candidate
+                JOIN orchestration_v2_projection_runs r ON r.run_id = json_extract(candidate.payload_json, '$.runId')
+                JOIN orchestration_v2_projection_threads t ON t.thread_id = r.thread_id
+                JOIN orchestration_v2_projection_messages m ON m.message_id = json_extract(r.payload_json, '$.userMessageId')
+                WHERE candidate.status = 'pending' AND candidate.available_at <= ${nowIso}
+                  AND candidate.effect_type IN ('provider-turn.start', 'provider-turn.restart')
+                  AND json_extract(m.payload_json, '$.createdBy') = 'agent'
+                  AND (${blockedByBudget(opened)}
+                    OR json_extract(r.payload_json, '$.limitedByBudget') = 1
+                    OR json_extract(r.payload_json, '$.resumesBudget') = 1
+                    OR candidate.effect_id IN (SELECT value FROM json_each(${encodeIds(reopened)})))
+                ORDER BY candidate.available_at, candidate.created_at, candidate.effect_id
+              `;
+              reopened = waiting
+                .map((row) => ({
+                  id: row.effect_id,
+                  order: budgetResumeOrder(
+                    Option.getOrElse(readOrder(row.payload_json), () => ({})),
+                  ),
+                }))
+                .sort((a, b) => compareBudgetResumes(a.order, b.order))
+                .map(({ id }) => id);
+            }
+            lastBlocks = blocks;
+            if (reopened.length > 1) {
+              pick = sql`
+                WITH released AS (SELECT key, value FROM json_each(${encodeIds(reopened)}))
+                SELECT CASE WHEN oldest.effect_id IN (SELECT value FROM released)
+                  THEN (SELECT candidate.effect_id ${eligible}
+                    AND candidate.effect_id IN (SELECT value FROM released)
+                    ORDER BY (SELECT key FROM released WHERE value = candidate.effect_id) LIMIT 1)
+                  ELSE oldest.effect_id END
+                FROM (${pick}) oldest
+              `;
+            }
+          }
           const demoteDeletedThreadCleanup = lane === undefined || lane === "housekeeping";
           const deletedThreadCleanup = sql`
             candidate.effect_type IN (
@@ -930,7 +998,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                         ${eligible} ${first}
                       ) AS oldest
                     `
-                  : sql`SELECT candidate.effect_id ${eligible} ${first}`
+                  : pick
               }
             )
             RETURNING *
@@ -939,10 +1007,14 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             const rows = yield* claimStatement.pipe(Effect.withTracerEnabled(false));
             const row = rows[0];
             if (row === undefined) return Option.none();
+            const resumesBudget = reopened.includes(row.effect_id);
+            if (resumesBudget) reopened = reopened.filter((id) => id !== row.effect_id);
             const decoded = yield* Effect.result(rowToEffect(row));
             if (Result.isSuccess(decoded)) {
               cancellationSignals.set(row.effect_id, Deferred.makeUnsafe<void>());
-              return Option.some(decoded.success);
+              return Option.some(
+                resumesBudget ? { ...decoded.success, resumesBudget } : decoded.success,
+              );
             }
             // Left running, an unreadable row would block every later effect on its thread.
             yield* Effect.logWarning("Failing an orchestration effect this build cannot decode", {

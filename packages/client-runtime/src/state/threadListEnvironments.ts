@@ -1,4 +1,4 @@
-import { loadPriorityControlsShown } from "./loadPause.ts";
+import { threadPriorityControlsShown } from "./loadPause.ts";
 import {
   resolveEnvironmentMachineKind,
   type EnvironmentId,
@@ -119,7 +119,7 @@ function selectEnvironment(
     isConnected,
     providers,
     machineKind,
-    loadPrioritySupported: loadPriorityControlsShown(config),
+    loadPrioritySupported: threadPriorityControlsShown(config),
     threadAutoSettleOptOut,
     snoozePresets,
   };

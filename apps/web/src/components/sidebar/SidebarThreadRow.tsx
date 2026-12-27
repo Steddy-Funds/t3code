@@ -41,6 +41,7 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 
+import { threadPriorityBadge } from "@t3tools/client-runtime/state/loadPause";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   AlarmClockIcon,
@@ -1090,6 +1091,24 @@ const NO_INTENT_PREFETCH = {
   onPointerDown: undefined,
 } as const;
 
+function ThreadPriorityBadge({ thread }: { thread: SidebarThreadSummary }) {
+  const gt = useGT();
+  const priority = threadPriorityBadge(thread.source);
+  if (!priority) return null;
+  return (
+    <span
+      className={cn(
+        "shrink-0 rounded px-1 text-3xs font-medium",
+        priority === "high" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground",
+      )}
+    >
+      {priority === "high"
+        ? gt({ context: "thread priority" })`High`
+        : gt({ context: "thread priority" })`Low`}
+    </span>
+  );
+}
+
 export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
   const gt = useGT();
   const messages = useMessages();
@@ -1792,6 +1811,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "title":
         return (
           <>
+            <ThreadPriorityBadge thread={thread} />
             {title}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">
@@ -2083,6 +2103,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {outline ? projectFavicon : null}
             {parentLink}
             {draftIndicator}
+            <ThreadPriorityBadge thread={thread} />
             {title}
             {outline ? (
               // The title keeps most of the line: a long machine name truncates first.
@@ -2659,6 +2680,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
         ) : null}
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-2.5">
+            <ThreadPriorityBadge thread={thread} />
             <span
               ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
               className={cn(

@@ -351,6 +351,9 @@ const make = Effect.gen(function* () {
           {
             ...limitHeader,
             ...senderHeader,
+            ...((input.tool === "t3_thread_read" || input.tool === "t3_thread_list") && {
+              [McpInvocationContext.HIGH_PRIORITY_HEADER]: "1",
+            }),
             ...(input.spendsSpareTokens && { [McpInvocationContext.SPARE_TOKENS_HEADER]: "1" }),
             ...(input.questionCursor === undefined
               ? {}

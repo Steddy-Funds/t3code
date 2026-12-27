@@ -77,7 +77,7 @@ import {
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
 import { effectiveThreadPriority, threadAutonomy, type ThreadAutonomy } from "@t3tools/contracts";
 import {
-  loadPriorityControlsShown,
+  threadPriorityControlsShown,
   threadPriorityChoice,
   type ThreadPriorityChoice,
 } from "@t3tools/client-runtime/state/loadPause";
@@ -551,9 +551,10 @@ function ThreadDetailsPriority(props: { environmentId: EnvironmentId; threadId: 
   const setPriority = useOrchestrationCommand(threadEnvironment.setPriority, {
     reportFailure: false,
   });
-  if (!thread || !loadPriorityControlsShown(config)) return null;
+  if (!thread || !threadPriorityControlsShown(config)) return null;
   const choice = threadPriorityChoice(thread.source);
-  const effective = effectiveThreadPriority(thread.source) === "low" ? "Low" : "Normal";
+  const current = effectiveThreadPriority(thread.source);
+  const effective = current === "high" ? gt`High` : current === "low" ? gt`Low` : gt`Normal`;
   const change = async (priority: ThreadPriorityChoice) => {
     const result = await setPriority({
       environmentId: props.environmentId,
@@ -587,8 +588,11 @@ function ThreadDetailsPriority(props: { environmentId: EnvironmentId; threadId: 
                 if (value !== choice) void change(value);
               }}
             >
-              <MenuRadioItem value="low">{gt`Low`}</MenuRadioItem>
+              {config?.environment.capabilities.threadPriorityHigh === true && (
+                <MenuRadioItem value="high">{gt`High`}</MenuRadioItem>
+              )}
               <MenuRadioItem value="normal">{gt`Normal`}</MenuRadioItem>
+              <MenuRadioItem value="low">{gt`Low`}</MenuRadioItem>
               <MenuRadioItem value="default">{gt`Default (low when backgrounded)`}</MenuRadioItem>
             </MenuRadioGroup>
           </MenuPopup>

@@ -1588,7 +1588,9 @@ describe("sidebar row controls", () => {
           [
             proj.environmentId,
             {
-              environment: { capabilities: { threadPromotion: true, loadPause: true } },
+              environment: {
+                capabilities: { threadPromotion: true, loadPause: true, threadPriorityHigh: true },
+              },
               settings: { machineResources: { loadManagement: { enabled: true } } },
             } as unknown as EnvironmentServerConfig,
           ],
@@ -1671,6 +1673,23 @@ describe("sidebar row controls", () => {
     expect(present).not.toHaveBeenCalled();
   });
 
+  it.each(["high", "low", "normal"] as const)(
+    "shows only high and low priority in the list (%s)",
+    async (priority) => {
+      const thread = row();
+      const { card, dispose } = await renderRow({
+        ...thread,
+        source: { ...thread.source, tags: [`priority:${priority}`] },
+      });
+      await using _dispose = dispose;
+      expect(card.element().textContent).not.toContain("Normal");
+      if (priority !== "normal")
+        await expect
+          .element(card.getByText(priority === "high" ? "High" : "Low", { exact: true }))
+          .toBeVisible();
+    },
+  );
+
   it("offers our own entries in the row menu and runs each one", async () => {
     vi.mocked(readPinTagMenuState).mockReturnValue({
       options: [{ slug: "incident", label: "Incident" }],
@@ -1721,6 +1740,7 @@ describe("sidebar row controls", () => {
         { threadId, tag: BACKGROUNDED_THREAD_TAG, tagged: true },
       ],
       ["resume-load-pause", threadEnvironment.resumeLoadPause, { threadId }],
+      ["priority:high", threadEnvironment.setPriority, { threadId, priority: "high" }],
       ["priority:low", threadEnvironment.setPriority, { threadId, priority: "low" }],
       ["demote", threadEnvironment.setPromoted, { threadId, promoted: false }],
     ] as const;

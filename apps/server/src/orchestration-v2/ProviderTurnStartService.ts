@@ -62,6 +62,7 @@ import {
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
 } from "./Adapters/ClaudeAdapterSupport.ts";
 import { withTurnStartLease, withTurnStartReservation } from "../workspace/workspaceLease.ts";
+import { budgetResumeOrder } from "../budget/budgetPolicy.ts";
 import { BudgetBeforeTurn, BudgetTurnLine } from "../budget/BudgetTurnLine.ts";
 import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
@@ -4468,6 +4469,14 @@ export const layer: Layer.Layer<
                   ...input.launchSlot,
                   setLimitedUntil,
                   waitsForBudgetOnly: !isDelegated,
+                  resumesBudget:
+                    input.launchSlot.resumesBudget === true ||
+                    run.resumesBudget === true ||
+                    run.limitedByBudget === true,
+                  readBudgetOrder: projectionStore.getThread(input.threadId).pipe(
+                    Effect.map(budgetResumeOrder),
+                    Effect.orElseSucceed(() => budgetResumeOrder(thread)),
+                  ),
                   readGatewayKey,
                 },
                 run.modelSelection.model,

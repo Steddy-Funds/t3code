@@ -156,6 +156,7 @@ const makeWorld = () => ({
   failsToWrite: false,
   failsToCount: false,
   countsFromEarlierMs: 0,
+  resumed: [] as ThreadId[],
   pausedAtUsd: new Map<ThreadId, number | undefined>(),
   failsToStop: new Set<ThreadId>(),
   turnsEndBeforeSteer: false,
@@ -260,6 +261,10 @@ const startServer = (world: World) =>
       Layer.succeed(BudgetCounting.BudgetCounting, counting),
       Layer.succeed(BudgetPauses.BudgetPauses, {
         ...pauses,
+        goOn: (at) =>
+          pauses
+            .goOn(at)
+            .pipe(Effect.tap(() => Effect.sync(() => world.resumed.push(at.threadId)))),
         stop: (at, reason) =>
           world.failsToStop.has(at.threadId)
             ? Effect.die("still making its sandbox")
@@ -1930,6 +1935,34 @@ describe("what is used", () => {
         assert.equal((yield* server.budgets.read(top)).budget?.usedUsd, 45);
       }),
     ),
+  );
+
+  it.effect(
+    "reopens the shared budget by explicit priority and due date, ignoring the background shelf",
+    () =>
+      scenario((world) =>
+        Effect.gen(function* () {
+          const server = yield* startServer(world);
+          const top = yield* working(world, "top");
+          yield* server.budgets.set(user, { threadId: top, usd: 10, hard: true });
+          for (const [name, tags, minutes] of [
+            ["a-low", ["priority:low"], 1],
+            ["b-later", ["priority:normal"], 20],
+            ["c-background", ["backgrounded"], 10],
+            ["d-high", ["priority:high"], null],
+          ] as const) {
+            const threadId = yield* working(world, name, { under: top });
+            yield* patchThread(threadId, { tags });
+            if (minutes !== null)
+              yield* server.budgets.set(agent(top), { threadId, dueAt: yield* inMinutes(minutes) });
+          }
+          yield* TestClock.adjust("1 second");
+          yield* spend(world, top, 11);
+          yield* server.refresh;
+          yield* server.budgets.goOn(user, { threadId: top, usd: 20 });
+          assert.deepEqual(world.resumed, ["d-high", "c-background", "b-later", "top", "a-low"]);
+        }),
+      ),
   );
 
   it.effect("holds up no change of a budget while a machine keeps its answer back", () =>

@@ -628,6 +628,7 @@ describe("thread management actions and snooze reasons", () => {
 
     expect(await actions.setThreadBackgrounded(thread, true)).toBe(true);
     expect(await actions.setThreadPriority(thread, "low")).toBe(true);
+    expect(await actions.setThreadPriority(thread, "high")).toBe(true);
     expect(await actions.setThreadAutonomy(thread, "on")).toBe(true);
     expect(state.requests).toEqual([
       {
@@ -641,6 +642,11 @@ describe("thread management actions and snooze reasons", () => {
         input: { threadId: thread.id, priority: "low" },
       },
       {
+        action: "setPriority",
+        environmentId: primaryEnvironmentId,
+        input: { threadId: thread.id, priority: "high" },
+      },
+      {
         action: "setAutonomy",
         environmentId: primaryEnvironmentId,
         input: { threadId: thread.id, autonomy: "on" },
@@ -651,7 +657,7 @@ describe("thread management actions and snooze reasons", () => {
     expect(await actions.setThreadBackgrounded(denied, false)).toBe(false);
     expect(await actions.setThreadPriority(denied, "normal")).toBe(false);
     expect(await actions.setThreadAutonomy(denied, "off")).toBe(false);
-    expect(state.requests).toHaveLength(3);
+    expect(state.requests).toHaveLength(4);
   });
 });
 describe("bulk thread actions", () => {

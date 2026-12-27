@@ -1202,7 +1202,7 @@ function listItemFromShell(
     ...threadSnooze(shell, nowMs),
     ...(isBackgroundedThread(shell) ? { backgrounded: true as const } : {}),
     ...(shell.fired && { fired: true as const }),
-    ...threadLoadState(shell),
+    ...threadLoadState(scope, shell),
     ...threadBudgetStop(shell),
     pinned: false,
     ...threadPin(shell, pinCatalog),
@@ -1227,10 +1227,13 @@ function threadPin(shell: OrchestrationV2ThreadShell, pinCatalog: PinCatalog) {
   return pinTag === null ? {} : { pinned: true, pinTag };
 }
 
-function threadLoadState(shell: OrchestrationV2ThreadShell) {
+function threadLoadState(scope: McpInvocationScope, shell: OrchestrationV2ThreadShell) {
+  const effectivePriority = effectiveThreadPriority(shell);
   return {
     ...(loadPauseCauseOf(shell) === undefined ? {} : { loadPaused: true as const }),
-    effectivePriority: effectiveThreadPriority(shell),
+    ...(effectivePriority === "high" && scope.acceptsHighPriority === false
+      ? {}
+      : { effectivePriority }),
   };
 }
 
@@ -1334,7 +1337,7 @@ function threadDetail(
     ...threadSnooze(shell, nowMs),
     ...(isBackgroundedThread(shell) ? { backgrounded: true as const } : {}),
     ...(shell.fired && { fired: true as const }),
-    ...threadLoadState(shell),
+    ...threadLoadState(scope, shell),
     ...threadBudgetStop(shell),
     ...(budget && { budget }),
     ...(pausedByBudget && { pausedByBudget }),

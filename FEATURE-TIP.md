@@ -229,6 +229,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Mobile Settings menu includes a permanent Usage row (opening to Limits by default) in both React Native and Nitro clients, with search keywords and overflow deduplication                       | #458                                                             | 0647000 |
 | Quick action chips above the chat, mail and mail-bundle composers scroll freely at full size and opacity without snapping or edge fade, keeping native scroll arrows (builds on #454, #326)      | #461                                                             | 63f79ad |
 | T3 no longer copies an agent's last thread message into the user's mail: agents write only what the user needs, with one reminder for an open question (builds on #453)                          | #464                                                             | a03605b |
+| Thread priority gains high alongside normal and low (lists show only high and low), plan deadlines are permitted on `due`, and reopened budgets resume explicit high, nearest due date, normal, then explicit low without changing load pause | #463                                                             | aa8a5c6 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

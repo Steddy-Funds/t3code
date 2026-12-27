@@ -15,6 +15,7 @@ import {
   PEER_LINK_MAIL_ANSWERS_ROUTE,
   PEER_LINK_MAIL_KEY_HEADER,
   PEER_LINK_MAIL_ROUTE,
+  PEER_LINK_MAIL_SCHEDULED_REPLIES_ROUTE,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -90,6 +91,122 @@ const onTwoMachines = <A, E, R>(body: Effect.Effect<A, E, R>) =>
   );
 
 describe("mail over a link", () => {
+  it.effect("keeps a timed answer at the mailbox while the sending machine sleeps", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const first = yield* laptop.start;
+        const { id: mailId } = yield* first.outbox.send({ caller: agent, draft: picksAColour });
+        const ref = { caller: agent, mailId };
+        const read = first.outbox.read(ref);
+        yield* untilMailIs(desk.mailbox, "open", mailId);
+        yield* desk.mailbox.reply(says("later", words("Ask again in half an hour."), 1, mailId));
+        yield* TestClock.adjust("10 seconds");
+        yield* first.until(read, isState("answered"));
+        const deliverAt = at("10:30:00");
+        const said = { body: "Which colour shall we order?", deliverAt };
+        const input = { ...ref, said, waitForMailbox: true, clientRequestId: "later" };
+        const sent = yield* first.outbox.reply(input);
+        assert.deepStrictEqual(sent.status, { state: "waiting", deliverAt, atMailbox: true });
+        assert.strictEqual(sent.mailboxName, "Desk");
+        assert.include(laptop.wire.calls, `POST ${PEER_LINK_MAIL_SCHEDULED_REPLIES_ROUTE}`);
+        const waiting = yield* read;
+        assert.deepStrictEqual(waiting.status, { state: "answered" });
+        assert.deepInclude(waiting.waitingReply, { deliverAt, atMailbox: true });
+        assert.deepStrictEqual(saidIn(waiting.messages), ["1 agent", "2 user"]);
+        assert.deepStrictEqual(
+          (yield* first.outbox.reply(input)).waitingReply,
+          waiting.waitingReply,
+        );
+        yield* first.stop;
+        yield* setTime("10:30:00");
+        yield* untilMailIs(desk.mailbox, "open", mailId);
+        const detail = yield* desk.mailbox.get({ mailId });
+        assert.deepStrictEqual(saidIn(detail.messages), ["1 agent", "2 user", "3 agent"]);
+        const next = yield* laptop.start;
+        const after = yield* next.until(
+          next.outbox.read(ref),
+          ({ messages }) => messages.length === 3,
+        );
+        assert.strictEqual(after.waitingReply, undefined);
+        assert.strictEqual(after.status.state, "open");
+        assert.strictEqual(after.messages.at(-1)?.at, deliverAt);
+        assert.deepStrictEqual(saidIn(after.messages), saidIn(detail.messages));
+      }),
+    ),
+  );
+
+  it.effect("reports what the mailbox did after Done, even with the sender a step behind", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const { outbox, until } = yield* laptop.start;
+        const { id: mailId } = yield* outbox.send({ caller: agent, draft: picksAColour });
+        const ref = { caller: agent, mailId };
+        const read = outbox.read(ref);
+        yield* untilMailIs(desk.mailbox, "open", mailId);
+        yield* until(read, isState("open"));
+        yield* desk.mailbox.done({ mails: [{ mailId, lastSeen: 1 }], surface: "web" });
+        const reply = (said: Parameters<typeof outbox.reply>[0]["said"]) =>
+          outbox.reply({ ...ref, said, waitForMailbox: true });
+        assert.strictEqual((yield* reply({ body: "One more detail." })).status.state, "quiet");
+        yield* TestClock.adjust("10 seconds");
+        yield* until(read, isState("closed"));
+        const later = { body: "Tomorrow?", deliverAt: at("11:00:00") };
+        const first = yield* reply(later);
+        const second = yield* reply({ ...later, deliverAt: at("12:00:00") });
+        assert.notStrictEqual(second.waitingReply?.id, first.waitingReply?.id);
+        const kept = yield* outbox.withdraw(ref);
+        assert.strictEqual(kept.cancelledReplyId, second.waitingReply!.id);
+        assert.strictEqual(kept.waitingReply, undefined);
+        assert.strictEqual(kept.status.state, "closed");
+        yield* reply(later);
+        const back = yield* reply({
+          body: "And the frame?",
+          questions: [{ ...colour, id: "frame" }],
+        });
+        assert.strictEqual(back.status.state, "open");
+        assert.strictEqual(back.waitingReply, undefined);
+        yield* setTime("12:00:00");
+        assert.deepStrictEqual(saidIn((yield* read).messages), ["1 agent", "2 agent", "3 agent"]);
+        assert.deepStrictEqual(saidIn((yield* desk.mailbox.get(ref)).messages), [
+          "1 agent",
+          "2 agent",
+          "3 agent",
+        ]);
+      }),
+    ),
+  );
+
+  it.effect("keeps a timed reply queued when a peer has no route for it, until an upgrade", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const first = yield* laptop.start;
+        const { id: mailId } = yield* first.outbox.send({ caller: agent, draft: picksAColour });
+        const ref = { caller: agent, mailId };
+        yield* untilMailIs(desk.mailbox, "open", mailId);
+        yield* first.until(first.outbox.read(ref), isState("open"));
+        laptop.wire.state = "old_mailbox";
+        const said = { body: "Ask again.", deliverAt: at("10:05:00") };
+        const sent = yield* first.outbox.reply({ ...ref, said, waitForMailbox: true });
+        assert.deepStrictEqual(sent.status, { state: "queued", stuck: "mailbox_too_old" });
+        assert.strictEqual(sent.waitingReply?.atMailbox, false);
+        assert.strictEqual((yield* desk.mailbox.get(ref)).messages.length, 1);
+        yield* first.stop;
+        laptop.wire.state = "up";
+        const next = yield* laptop.start;
+        yield* next.until(next.outbox.read(ref), (value) => value.waitingReply?.atMailbox === true);
+        const taken = yield* next.outbox.withdraw(ref);
+        assert.strictEqual(taken.status.state, "closed");
+        assert.strictEqual(taken.waitingReply, undefined);
+        yield* setTime("10:05:01");
+        assert.strictEqual((yield* desk.mailbox.get(ref)).closing?.outcome, "withdrawn");
+        assert.strictEqual((yield* desk.mailbox.get(ref)).messages.length, 1);
+      }),
+    ),
+  );
+
   it.effect(
     "is there once with its files, over a mailbox that was off, a lost reply and a restart",
     () =>

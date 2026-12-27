@@ -1,4 +1,10 @@
-import { EnvironmentId, ProjectId, TextGenerationError, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  PEER_LINK_MAIL_SCHEDULED_REPLIES_ROUTE,
+  ProjectId,
+  TextGenerationError,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -6,6 +12,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
@@ -87,7 +94,7 @@ export const serveMailbox = (
   });
 
 export interface Wire {
-  state: "up" | "down" | "loses_the_reply";
+  state: "up" | "down" | "loses_the_reply" | "old_mailbox";
   readonly calls: Array<string>;
 }
 
@@ -103,6 +110,11 @@ const layerWire = (wire: Wire) =>
         );
         return Effect.suspend(() => {
           wire.calls.push(`${request.method} ${new URL(request.url).pathname}`);
+          if (wire.state === "old_mailbox") {
+            return new URL(request.url).pathname === PEER_LINK_MAIL_SCHEDULED_REPLIES_ROUTE
+              ? client.execute(HttpClientRequest.setUrl(request, new URL("/missing", request.url)))
+              : response;
+          }
           if (wire.state === "up") return response;
           return wire.state === "down" ? cut : Effect.andThen(response, cut);
         });

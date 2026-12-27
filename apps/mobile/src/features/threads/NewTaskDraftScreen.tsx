@@ -93,7 +93,8 @@ import {
   isModelSelectionUnavailable,
   resolveSelectableModelSelection,
 } from "../../lib/modelOptions";
-import { enqueueThreadOutboxMessage } from "../../state/thread-outbox";
+import { captureSubmissionSigning, enqueueThreadOutboxMessage } from "../../state/thread-outbox";
+import { useComposerSigning } from "./ThreadComposer";
 import {
   useRemoteConnections,
   useRemoteEnvironmentRuntime,
@@ -221,6 +222,7 @@ export function NewTaskDraftScreen(props: {
   const selectedEnvironmentServerConfig = useEnvironmentServerConfig(
     selectedProject?.environmentId ?? null,
   );
+  const signing = useComposerSigning(selectedProject?.environmentId, selectedProject?.id);
   const environmentConnected = connectionState === "connected";
   const canOperate = useEnvironmentScope(
     selectedProject?.environmentId ?? null,
@@ -630,6 +632,7 @@ export function NewTaskDraftScreen(props: {
     const draftKey = flow.draftKey;
     if (
       !selectedProject ||
+      signing.status === "blocked" ||
       !draftKey ||
       cloneBlocksStart ||
       !isIncomingShareReady ||
@@ -724,7 +727,12 @@ export function NewTaskDraftScreen(props: {
     }
     // Persist locally before clearing or leaving the draft; server setup runs on the thread.
     flow.setSubmitting(true);
-    const queued = await settlePromise(() => enqueueThreadOutboxMessage(message));
+    const queued = await settlePromise(() =>
+      enqueueThreadOutboxMessage({
+        ...message,
+        ...captureSubmissionSigning(signing, selectedProject.id, message),
+      }),
+    );
     flow.setSubmitting(false);
     if (AsyncResult.isFailure(queued)) {
       const error = squashAtomCommandFailure(queued);

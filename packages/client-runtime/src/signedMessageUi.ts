@@ -38,6 +38,8 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { msg, type Msg } from "gt-i18n";
 
+import type { ActiveSigningKey } from "./platform/messageSigner.ts";
+
 export type LocalMacCheckComparison =
   | "matches"
   | "mac_disagrees_bad"
@@ -98,6 +100,70 @@ export function findRosterKey(
     roster.keys.find((candidate) => normalizeFingerprint(candidate.fingerprint) === normalized) ??
     null
   );
+}
+
+export function isActivePersonSigningKey(
+  roster: Pick<IdentityRosterSnapshot, "keys"> | null | undefined,
+  key: Extract<ActiveSigningKey, { is: "available" }>,
+): boolean {
+  const fingerprint = normalizeFingerprint(key.fingerprint);
+  if (!/^[0-9A-F]{40}$/.test(fingerprint)) return false;
+  const match = findRosterKey(roster, fingerprint);
+  if (!match || match.role !== "person" || match.removedAt !== undefined) return false;
+  const handles = key.signers.filter((signer) => signer.startsWith("github:"));
+  return (
+    handles.length > 0 &&
+    handles.every((signer) =>
+      match.github.some((handle) => signer.toLowerCase() === `github:${handle.toLowerCase()}`),
+    )
+  );
+}
+
+export type SigningSendState =
+  | { readonly status: "unsigned" }
+  | { readonly status: "blocked"; readonly reason: string | Msg; readonly showAlert?: boolean }
+  | { readonly status: "signed" | "untrusted"; readonly signingFingerprint: string };
+
+export function resolveSigningSendState(input: {
+  readonly offersSignedMessages: boolean;
+  readonly signedMessagesOnly: boolean;
+  readonly key: ActiveSigningKey | "loading" | "error";
+  readonly roster: Pick<IdentityRosterSnapshot, "keys"> | null | undefined;
+}): SigningSendState {
+  const { key, roster, signedMessagesOnly } = input;
+  if (!input.offersSignedMessages) {
+    return signedMessagesOnly
+      ? { status: "blocked", reason: msg("This server requires a trusted signing key.") }
+      : { status: "unsigned" };
+  }
+  if (key === "loading") {
+    return {
+      status: "blocked",
+      reason: msg("Loading signing keys…"),
+      showAlert: signedMessagesOnly,
+    };
+  }
+  if (key === "error" || key.is === "failed") {
+    return { status: "blocked", reason: msg("Could not access the selected signing key.") };
+  }
+  if (key.is === "unavailable") {
+    return signedMessagesOnly
+      ? { status: "blocked", reason: msg("This server requires a trusted signing key.") }
+      : { status: "unsigned" };
+  }
+  const trusted = isActivePersonSigningKey(roster, key);
+  if (signedMessagesOnly && !trusted) {
+    return {
+      status: "blocked",
+      reason: roster
+        ? msg("This server does not trust the selected signing key.")
+        : msg("Could not verify the signing key with this server."),
+    };
+  }
+  return {
+    status: roster && !trusted ? "untrusted" : "signed",
+    signingFingerprint: normalizeFingerprint(key.fingerprint),
+  };
 }
 
 function countRosterPeople(
@@ -334,7 +400,7 @@ export function signedOnlyRejectionMessage(
   switch (rejection.reason) {
     case "unsigned":
       return options?.isMobile
-        ? msg("This server only accepts signed messages. Send from the Mac app to sign.")
+        ? msg("This server requires a trusted signing key. Check Identity in Settings.")
         : msg("This server only accepts signed messages.");
     case "unknown_key":
       return msg("Your signing key is not pinned on this server.");

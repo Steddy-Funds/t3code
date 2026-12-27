@@ -25,6 +25,7 @@ import { appAtomRegistry } from "../state/atom-registry";
 import { assetEnvironment } from "../state/assets";
 import { attachmentEnvironment } from "../state/attachments";
 import { environmentSession, readEnvironmentScope } from "../state/session";
+import { mobileAttachmentHashes } from "./attachmentHashes";
 import { resolveOwnedComposerAttachmentFileUri } from "./composerAttachmentFiles";
 import { retainComposerAttachmentFileForPreview } from "./composerAttachmentPreviewRetention";
 import {
@@ -116,6 +117,7 @@ async function releaseCreatedUploadsQuietly(
 }
 
 export interface PreparedTurnAttachments {
+  readonly attachmentHashes: ReturnType<typeof mobileAttachmentHashes>;
   readonly status: "ready";
   readonly attachments: ReadonlyArray<UploadedMobileAttachment>;
   readonly draftAttachments: ReadonlyArray<DraftComposerAttachment>;
@@ -423,6 +425,11 @@ export const prepareTurnAttachments = Effect.fn("prepareTurnAttachments")(functi
     return {
       status: "ready",
       attachments: imageAttachments,
+      attachmentHashes: mobileAttachmentHashes({
+        environmentId,
+        draftAttachments: input.attachments,
+        attachments: imageAttachments,
+      }),
       draftAttachments: input.attachments,
       pendingAttachmentIds: [],
     } satisfies PreparedTurnAttachments as PrepareTurnAttachmentsResult;
@@ -462,6 +469,11 @@ export const prepareTurnAttachments = Effect.fn("prepareTurnAttachments")(functi
   return {
     status: "ready",
     attachments: uploadedAttachments,
+    attachmentHashes: mobileAttachmentHashes({
+      environmentId,
+      draftAttachments,
+      attachments: uploadedAttachments,
+    }),
     draftAttachments,
     pendingAttachmentIds,
   } satisfies PreparedTurnAttachments as PrepareTurnAttachmentsResult;

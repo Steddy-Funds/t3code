@@ -9,6 +9,7 @@ import {
   type MailId,
   mailOpenAsks,
   type MailQuestion,
+  type MailReplyKind,
   type MailUserMessage,
   type ReviewCommentContextRecord,
 } from "@t3tools/contracts";
@@ -391,10 +392,18 @@ const onTheirClock = (at: string, timeZone?: string) =>
     ? at
     : DateTime.formatIsoZoned(DateTime.setZoneNamedUnsafe(DateTime.makeUnsafe(at), timeZone));
 
+export const replyKindLine = ({ is, by }: MailReplyKind) => {
+  if (by === "t3") return is === "chat" ? "T3 reads this as chat." : "T3 reads this as an answer.";
+  return is === "chat"
+    ? "The user chose to keep this mail open."
+    : "The user chose to send this as an answer.";
+};
+
 const openingOf = ({
   writtenBy,
   title,
   mailId,
+  message,
   timeZone,
   takesNoAnswer = null,
 }: MailReplyMessageInput) => {
@@ -406,6 +415,17 @@ const openingOf = ({
         return [
           `The user wrote to you in your mail ${mail}, which ${isReturned ? "the policy agent had returned" : "had been withdrawn"}.`,
           `Go on by the user's words here${isReturned ? ": they come before the ones the policy agent quoted" : ""}. That mail takes no answer, and what you say in this thread doesn't reach it. Only if their words leave something open, send a new mail with \`t3_mail_send\` that asks for that. Otherwise send none, not even to say that it's done.`,
+        ];
+      }
+      if (message.kind !== undefined && message.bundle === undefined) {
+        const { kind } = message;
+        const guidance =
+          kind.is === "chat"
+            ? "Always answer them in this mail with `t3_mail`, action `reply`, even if you answered in this thread. Address what they wrote. Do what they clearly decided, their picks count. The rest is still open: don't act on it. No receipt or progress update."
+            : `Do what they asked first. ${whenToReply(timeZone)}`;
+        return [
+          `The user wrote in your mail ${mail}.`,
+          `${replyKindLine(kind)} ${guidance}`,
         ];
       }
       return [

@@ -853,7 +853,7 @@ const reminderPrompt = (mails: ReadonlyArray<typeof UnansweredMail.Type>) =>
         mails.map(({ wrote, ...mail }) => ({
           ...mail,
           questions: [],
-          replies: [{ text: wrote, answers: {}, comments: [], files: [] }],
+          replies: [{ reply: { text: wrote, answers: {}, comments: [], files: [] } }],
         })),
       ),
     },

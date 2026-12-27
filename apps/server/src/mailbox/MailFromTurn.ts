@@ -153,7 +153,7 @@ const make = Effect.gen(function* () {
           : [],
       ),
       replies: said.flatMap((each) =>
-        each.by === "user" && messageIds.has(each.id) ? [each.message.reply] : [],
+        each.by === "user" && messageIds.has(each.id) ? [each.message] : [],
       ),
     };
   });

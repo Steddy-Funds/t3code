@@ -101,7 +101,10 @@ const awaitsAnAnswer = (
   mail: OutboxStore.OutgoingMail,
   { message }: OutboxStore.ReceivedSaid,
   { reached }: MailArrival,
-) => reached === "thread" && !isFromT3(mail) && hasWords(message.reply);
+) =>
+  reached === "thread" &&
+  !isFromT3(mail) &&
+  (hasWords(message.reply) || (message.bundle === undefined && message.kind?.is === "chat"));
 
 const make = Effect.gen(function* () {
   const store = yield* OutboxStore.OutboxStore;

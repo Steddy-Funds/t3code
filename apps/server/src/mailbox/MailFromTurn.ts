@@ -170,11 +170,16 @@ const make = Effect.gen(function* () {
       );
       return "all_arrived" as const;
     }
-    if (here?.archivedAt === null && here.latestRunStopRequested !== true) {
-      const messageIds = new Set(turns.map(({ messageId }) => messageId));
-      const text = mailReminderMessage(
-        yield* Effect.forEach(mails, (mail) => wordsIn(mail, messageIds)),
+    const messageIds = new Set(turns.map(({ messageId }) => messageId));
+    const words = Effect.forEach(mails, (mail) => wordsIn(mail, messageIds));
+    if (received !== "nobody" && "moved" in received) {
+      yield* reception.passToMovedThread(
+        received,
+        `${MAIL_REMINDER_ID}${turns[0]!.messageId}`,
+        mailReminderMessage(yield* words, reception.machine),
       );
+    } else if (here?.archivedAt === null && here.latestRunStopRequested !== true) {
+      const text = mailReminderMessage(yield* words);
       const reminder = yield* random.uuidV4();
       yield* store.claimReminder(turns, reminder).pipe(store.change("fromTurn.claimReminder"));
       yield* threads.dispatch({
@@ -224,9 +229,7 @@ const make = Effect.gen(function* () {
   const lookAtAll = Effect.fn("MailFromTurn.lookAtAll")(function* (threadId: ThreadId) {
     const turns = yield* store.awaitedTurns(threadId).pipe(store.read("fromTurn.awaitedTurns"));
     const thread = yield* threads.getThreadShell(threadId);
-    const isHere =
-      thread !== null && thread.deletedAt === null && thread.handoff?.state !== "departed";
-    if (!isHere) {
+    if (thread === null || thread.deletedAt !== null) {
       yield* settle(turns);
       return "all_arrived" as const;
     }

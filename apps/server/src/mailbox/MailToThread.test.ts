@@ -3037,6 +3037,32 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
     ),
   );
 
+  it.effect("passes a reminder to the new machine if the thread moved at turn end", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const first = yield* steeredIn(world);
+        yield* first.stop;
+        yield* world.endTurn("Navy and sky.");
+        yield* world.checkpointed;
+        yield* world.moveAway;
+        const next = yield* world.start;
+        yield* next.settled();
+        const [sent, ...others] = world.calls;
+        assert.deepStrictEqual(others, []);
+        assert.strictEqual(sent?.tool, "t3_thread_send");
+        assert.strictEqual(sent?.arguments.threadId, there);
+        assert.include(String(sent?.arguments.message), "Which blue do you have?");
+        assert.include(String(sent?.arguments.message), "t3_mail_send");
+        assert.notInclude(String(sent?.arguments.message), "Navy and sky.");
+        assert.deepStrictEqual(yield* world.reminded, []);
+        yield* next.stop;
+        const restarted = yield* world.start;
+        yield* restarted.settled();
+        assert.strictEqual(world.calls.length, 1);
+      }),
+    ),
+  );
+
   it.effect("does not count a pre-upgrade copy as the agent answering a later question", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {

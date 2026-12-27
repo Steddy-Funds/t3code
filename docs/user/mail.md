@@ -27,6 +27,8 @@ your words back in the composer. When the agent answers, the mail returns to the
 the whole conversation.
 
 - **Drafts** are kept in the mailbox. You can start on one device and finish on another.
+- **[Voice input](./voice-input.md)** in a question's own field writes what you say into that answer, and
+  your words stay in the draft if you leave the mail while recording.
 - **Files** can be pasted, dropped or attached, and go with the reply.
 - **The agent wrote while you were typing**: nothing changes under your hands. T3 Code shows you the
   new message before it lets you send.

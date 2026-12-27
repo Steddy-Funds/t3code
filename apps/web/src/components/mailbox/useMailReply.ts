@@ -28,12 +28,13 @@ import {
   type MailReply,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { mailboxEnvironment } from "~/state/mailbox";
 
 import { toastManager } from "../ui/toast";
+import { useToastLeftBeforeSending } from "./mailDictation";
 import { changeMailDraft, readMailDraft, resumeMailDraft, useMailDraft } from "./mailDraft";
 import { finishMail, type MailSendResult, sendMailReply, useIsMailSending } from "./mailSend";
 import type { MailRef } from "./mailStorage";
@@ -119,6 +120,15 @@ export function useMailReply(
   const m = useMessages();
   const attachFiles = useAttachMailFiles();
   const toastUnclear = useToastUnclearMailSend();
+  const toastLeftBeforeSending = useToastLeftBeforeSending();
+  const isMountedRef = useRef(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a send that waits for dictation has to know whether they left the mail
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
   const draft = useMailDraft(ref, mail);
   const resume = useStableCallback(() => resumeMailDraft(ref));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a draft kept in this browser goes to the mailbox once its mail is read
@@ -159,6 +169,10 @@ export function useMailReply(
     }
   };
   const send = useStableCallback(async (text: string, seen: number, chip?: MailChip) => {
+    if (!isMountedRef.current) {
+      toastLeftBeforeSending({ title: mail.title, areWordsKept: true });
+      return;
+    }
     const { action: _ignoredAction, ...latest } = openMailReply(
       readMailDraft(ref, mail),
       answerableQuestions,

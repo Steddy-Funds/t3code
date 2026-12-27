@@ -17,6 +17,7 @@ import {
   TurnItemId,
 } from "./baseSchemas.ts";
 import { QuickActionTaken } from "./composerAction.ts";
+import { QuoteFired } from "./fire.ts";
 import { GUEST_MESSAGE_MAX_LENGTH, GUEST_NAME_MAX_LENGTH } from "./guestShare.ts";
 import { Quote, QuoteRequest } from "./signedMessage.ts";
 import { MailFileName } from "./mailFile.ts";
@@ -325,6 +326,7 @@ export const QuoteContextRecord = Schema.Struct({
   kind: Schema.Literal("quote"),
   request: QuoteRequest,
   quote: Schema.optional(Quote),
+  fired: ForwardCompatibleOptional(QuoteFired),
 });
 export type QuoteContextRecord = typeof QuoteContextRecord.Type;
 

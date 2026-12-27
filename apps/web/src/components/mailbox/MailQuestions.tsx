@@ -15,7 +15,6 @@ import {
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import {
   type EnvironmentId,
-  MAIL_COMMENT_MAX_CHARS,
   type MailAnswer,
   type MailFileView,
   type MailId,
@@ -30,6 +29,7 @@ import { useAssetUrlState, useShownImageAssetUrlState } from "~/assets/assetUrls
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { cn } from "~/lib/utils";
+import { hasActiveVoiceInput } from "~/speech/voiceInputSession";
 import { mailboxEnvironment } from "~/state/mailbox";
 import { useEnvironmentQuery } from "~/state/query";
 import { textDirection } from "~/textDirection";
@@ -43,9 +43,10 @@ import {
 } from "../chat/ComposerPendingUserInputPanel";
 import { CheckboxMark } from "../ui/checkbox";
 import { Kbd } from "../ui/kbd";
-import { Textarea } from "../ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { MailCardTrigger } from "./cards/MailCardPreview";
+import { MailAnswerField } from "./MailAnswerField";
+import { type AskedInMail, mailAnswerVoiceOwnerKey, useSetSpokenWordsAside } from "./mailDictation";
 import { mailQuestionAnchor } from "./MailQuestionCount";
 import type { MailReplyControl } from "./useMailReply";
 
@@ -98,8 +99,12 @@ export function MailQuestions({
       >
         {said === undefined ? (
           <OpenQuestion
-            environmentId={control.mailRef.environmentId}
-            question={question}
+            asked={{
+              mailRef: control.mailRef,
+              mailTitle: control.mail.title,
+              seq: message.seq,
+              question,
+            }}
             answer={answer}
             disabled={disabled}
             isOnlyOne={!disabled && control.answerableQuestions.length === 1}
@@ -494,26 +499,30 @@ function digitPressed(event: globalThis.KeyboardEvent): number | null {
 const isPopupOpen = () => document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
 
 function OpenQuestion({
-  environmentId,
-  question,
+  asked,
   answer,
   disabled,
   isOnlyOne,
   setAnswer,
 }: {
-  environmentId: EnvironmentId;
-  question: OpenMailQuestion;
+  asked: AskedInMail;
   answer: MailAnswer | undefined;
   disabled: boolean;
   isOnlyOne: boolean;
   setAnswer: SetAnswer;
 }) {
   const gt = useGT();
+  const {
+    question,
+    mailRef: { environmentId },
+  } = asked;
+  const setSpokenWordsAside = useSetSpokenWordsAside();
   const choices = choicesOf(question, answer, gt`None of these`);
   const pickByDigit = (event: globalThis.KeyboardEvent) => {
     const digit = digitPressed(event);
     const choice = digit === null ? undefined : choices[digit - 1];
-    if (disabled || choice === undefined || isPopupOpen()) return;
+    const isDictating = hasActiveVoiceInput(mailAnswerVoiceOwnerKey(asked));
+    if (disabled || choice === undefined || isDictating || isPopupOpen()) return;
     event.preventDefault();
     setAnswer(choice.toggled());
   };
@@ -543,7 +552,10 @@ function OpenQuestion({
                 type="button"
                 aria-pressed={isChosen}
                 disabled={disabled}
-                onClick={() => setAnswer(toggled())}
+                onClick={() => {
+                  setSpokenWordsAside(asked);
+                  setAnswer(toggled());
+                }}
                 className={cn(
                   "flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-start outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25 enabled:cursor-pointer enabled:hover:bg-muted/30 disabled:opacity-50",
                   isChosen ? "text-foreground" : "text-foreground/70",
@@ -601,17 +613,7 @@ function OpenQuestion({
         </p>
       ) : null}
       {question.allowCustomAnswer === true ? (
-        <div className="mt-2">
-          <Textarea
-            rows={1}
-            maxLength={MAIL_COMMENT_MAX_CHARS}
-            disabled={disabled}
-            aria-label={gt`Your answer to "${{ question: question.question }}"`}
-            placeholder={choices.length > 0 ? gt`Or type an answer…` : gt`Type an answer…`}
-            value={answer !== undefined && "typed" in answer ? answer.typed : ""}
-            onChange={({ target: { value } }) => setAnswer(value === "" ? null : { typed: value })}
-          />
-        </div>
+        <MailAnswerField asked={asked} answer={answer} disabled={disabled} setAnswer={setAnswer} />
       ) : null}
     </>
   );

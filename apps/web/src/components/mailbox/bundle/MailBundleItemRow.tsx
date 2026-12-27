@@ -67,6 +67,7 @@ import {
   MailTextCommentViewport,
   useMailTextComments,
 } from "../MailTextComments";
+import { useMailVoice } from "../MailVoice";
 import { isSingleInlineRowQuestion, offeredBundleRowActions } from "./mailBundle.logic";
 import type { BundleRowState, MailBundleControl } from "./useMailBundle";
 
@@ -101,11 +102,16 @@ export function MailBundleItemRow({
   const mailId = row.summary.id;
   const isExpanded = control.expandedMailIds.has(mailId);
   const isCommenting = control.commentingMailIds.has(mailId);
-  const locked = !control.canReply || control.sending;
+  const sendPending = useMailVoice()?.sendPending === true;
+  const editingLocked = control.sending || sendPending;
+  const locked = !control.canReply || editingLocked;
+  const answerFieldLocked = !control.canReply || control.sending;
   const disabled = locked || !row.usersTurn;
   const isQuestionDisabled = (question: OpenMailQuestion) =>
     locked || row.detail === null || !canAnswerMailQuestion(row.detail, question);
-  const canComment = control.canReply && !control.sending;
+  const isAnswerFieldDisabled = (question: OpenMailQuestion) =>
+    answerFieldLocked || row.detail === null || !canAnswerMailQuestion(row.detail, question);
+  const canComment = control.canReply && !editingLocked;
   const canShowOriginal = row.detail?.written != null;
   const showingOriginal = showOriginal && canShowOriginal;
 
@@ -163,8 +169,10 @@ export function MailBundleItemRow({
   const takesDrop = (event: DragEvent) =>
     !disabled && row.detail !== null && event.dataTransfer.types.includes("Files");
 
-  const changeRowDraft = (update: (reply: MailReply) => MailReply): boolean =>
-    control.changeRowDraft(mailId, update);
+  const changeRowDraft = (update: (reply: MailReply) => MailReply): boolean => {
+    if (editingLocked) return false;
+    return control.changeRowDraft(mailId, update);
+  };
 
   const inlinePicked =
     inlineQuestion === null
@@ -384,6 +392,7 @@ export function MailBundleItemRow({
               }
               answer={row.draft.answers[question.id]}
               disabled={isQuestionDisabled(question)}
+              answerFieldDisabled={isAnswerFieldDisabled(question)}
               setAnswer={(next) => control.setRowAnswer(mailId, question.id, next)}
             />
           ))}
@@ -413,6 +422,7 @@ export function MailBundleItemRow({
               omitHeader={isPolicyAgentHeading(question.header, policyAgentLabel)}
               answer={row.draft.answers[question.id]}
               disabled={isQuestionDisabled(question)}
+              answerFieldDisabled={isAnswerFieldDisabled(question)}
               setAnswer={(next) => control.setRowAnswer(mailId, question.id, next)}
             />
           ))}
@@ -748,6 +758,7 @@ function BundleComplexQuestion({
   omitHeader = false,
   answer,
   disabled,
+  answerFieldDisabled,
   setAnswer,
 }: {
   readonly asked: AskedInMail;
@@ -756,6 +767,7 @@ function BundleComplexQuestion({
   readonly omitHeader?: boolean;
   readonly answer: MailAnswer | undefined;
   readonly disabled: boolean;
+  readonly answerFieldDisabled: boolean;
   readonly setAnswer: (answer: MailAnswer | null) => void;
 }) {
   const gt = useGT();
@@ -891,7 +903,12 @@ function BundleComplexQuestion({
         </p>
       ) : null}
       {question.allowCustomAnswer === true ? (
-        <MailAnswerField asked={asked} answer={answer} disabled={disabled} setAnswer={setAnswer} />
+        <MailAnswerField
+          asked={asked}
+          answer={answer}
+          disabled={answerFieldDisabled}
+          setAnswer={setAnswer}
+        />
       ) : null}
     </section>
   );

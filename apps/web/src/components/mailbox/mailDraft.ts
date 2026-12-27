@@ -57,11 +57,41 @@ const keptDrafts = keptPerMail(
   }),
 );
 
-const useLocalDrafts = create<{ readonly drafts: LocalDrafts }>(() => ({
+const useLocalDrafts = create<{
+  readonly drafts: LocalDrafts;
+  readonly externalChanges: Readonly<Record<string, number>>;
+}>(() => ({
   drafts: Object.fromEntries(
     Object.entries(keptDrafts.read()).map(([key, stored]) => [key, restoredMailDraft(stored)]),
   ),
+  externalChanges: {},
 }));
+
+const ownSavedAts = new Map<string, Set<string>>();
+const inFlightSaves = new Map<string, MailReply>();
+const ownClearedDraft = new Set<string>();
+
+function recordOwnSavedAt(key: string, savedAt: string): void {
+  let seen = ownSavedAts.get(key);
+  if (seen === undefined) {
+    seen = new Set();
+    ownSavedAts.set(key, seen);
+  }
+  seen.add(savedAt);
+  ownClearedDraft.delete(key);
+}
+
+function bumpExternalChange(key: string): void {
+  useLocalDrafts.setState((state) => ({
+    externalChanges: {
+      ...state.externalChanges,
+      [key]: (state.externalChanges[key] ?? 0) + 1,
+    },
+  }));
+}
+
+const serverDraftReply = (draft: NonNullable<MailDetail["draft"]>): MailReply =>
+  mailDraftReply(undefined, { draft, messages: [] });
 
 const readLocal = (ref: MailRef): Draft | undefined =>
   useLocalDrafts.getState().drafts[mailKey(ref)];
@@ -177,6 +207,7 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
   const local = savingMailDraft(unsaved);
   writeLocal(ref, local);
   saving.add(key);
+  inFlightSaves.set(key, local.reply);
   const save = {
     newest: Math.max(local.newest, newestMailSeq(mail?.messages ?? [])),
     reply: local.reply,
@@ -199,6 +230,7 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
     { reportFailure: false, reportDefect: false },
   );
   saving.delete(key);
+  inFlightSaves.delete(key);
   if (result._tag === "Failure" && isMailGone(squashAtomCommandFailure(result))) {
     return writeLocal(ref, null);
   }
@@ -209,8 +241,27 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
     return;
   }
   failures.delete(key);
+  if (result.value?.outcome === "saved") {
+    if (result.value.draft !== null) {
+      recordOwnSavedAt(key, result.value.draft.savedAt);
+    } else if (isMailReplyEmpty(save.reply)) {
+      ownClearedDraft.add(key);
+    } else {
+      const latestDraft = readLoadedMail(ref)?.draft;
+      if (latestDraft != null && Equal.equals(save.reply, serverDraftReply(latestDraft))) {
+        recordOwnSavedAt(key, latestDraft.savedAt);
+      }
+    }
+  }
   const current = readLocal(ref);
   if (!current?.unsaved) return;
+  if (
+    result.value?.outcome === "newer_draft" &&
+    result.value.draft !== null &&
+    !current.saved.some((each) => Equal.equals(each, serverDraftReply(result.value!.draft!)))
+  ) {
+    bumpExternalChange(key);
+  }
   const { kind, ...draft } = current;
   const next = mailDraftAfterSave(draft, save, result.value);
   if (kind?.by === "user" && next.reply === current.reply) {
@@ -244,6 +295,7 @@ const isMailGone = (error: unknown) =>
   error._tag === "MailNotFoundError";
 
 export function changeMailDraft(ref: MailRef, change: (reply: MailReply) => MailReply): void {
+  ownClearedDraft.delete(mailKey(ref));
   writeLocal(ref, editedMailDraft(readLocal(ref), readLoadedMail(ref), change));
   saveIn(ref, SAVE_AFTER_MS);
 }
@@ -261,9 +313,63 @@ export const readMailDraft = (
 ): MailReply => mailDraftReply(readLocal(ref), mail);
 
 export function clearSentMailDraft(ref: MailRef, mail: MailDetail): void {
-  clearTimeout(timers.get(mailKey(ref)));
+  const key = mailKey(ref);
+  clearTimeout(timers.get(key));
+  ownSavedAts.delete(key);
+  ownClearedDraft.add(key);
   writeLocal(ref, sentMailDraft(mail));
 }
+
+export interface MailDraftOutsideBaseline {
+  readonly serverDraft: MailDetail["draft"];
+  readonly externalVersion: number;
+}
+
+export function captureMailDraftOutsideBaseline(
+  ref: MailRef,
+  mail: MailDetail | null = readLoadedMail(ref),
+): MailDraftOutsideBaseline {
+  const key = mailKey(ref);
+  const serverDraft = mail?.draft ?? null;
+  if (serverDraft !== null) ownClearedDraft.delete(key);
+  return {
+    serverDraft,
+    externalVersion: useLocalDrafts.getState().externalChanges[key] ?? 0,
+  };
+}
+
+export function hasOutsideDraftChange(
+  ref: MailRef,
+  baseline: MailDraftOutsideBaseline,
+  mail: MailDetail | null = readLoadedMail(ref),
+  externalVersion = useLocalDrafts.getState().externalChanges[mailKey(ref)] ?? 0,
+): boolean {
+  const key = mailKey(ref);
+  if (externalVersion !== baseline.externalVersion) {
+    return true;
+  }
+  if (mail === null) return false;
+  const nextDraft = mail.draft;
+  if (Equal.equals(baseline.serverDraft, nextDraft)) return false;
+  if (nextDraft === null) {
+    if (ownClearedDraft.has(key)) return false;
+    const inFlight = inFlightSaves.get(key);
+    return inFlight === undefined || !isMailReplyEmpty(inFlight);
+  }
+  if (ownSavedAts.get(key)?.has(nextDraft.savedAt)) return false;
+  const inFlight = inFlightSaves.get(key);
+  if (inFlight !== undefined && Equal.equals(inFlight, serverDraftReply(nextDraft))) {
+    recordOwnSavedAt(key, nextDraft.savedAt);
+    return false;
+  }
+  return true;
+}
+
+export const useExternalMailDraftVersion = (ref: MailRef): number =>
+  useLocalDrafts(({ externalChanges }) => externalChanges[mailKey(ref)] ?? 0);
+
+export const useExternalMailDraftVersions = (): Readonly<Record<string, number>> =>
+  useLocalDrafts(({ externalChanges }) => externalChanges);
 
 export function putBackUndoneMail(
   ref: MailRef,

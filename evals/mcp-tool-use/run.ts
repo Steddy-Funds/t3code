@@ -161,6 +161,7 @@ import {
   attachedPath,
   checkedDraft,
   checkedSaid,
+  deliveryTime,
   given,
 } from "../../apps/server/src/mcp/toolkits/mailbox/mailToSend.ts";
 import {
@@ -176,6 +177,7 @@ import {
   wordsForSender,
 } from "../../apps/server/src/mailbox/mailReturnedMessage.ts";
 import { mailScreenerMessage } from "../../apps/server/src/mailbox/mailScreenerMessage.ts";
+import * as UserClock from "../../apps/server/src/userClock/UserClock.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { ThreadRecordToolkit } from "../../apps/server/src/mcp/toolkits/threadRecord/tools.ts";
 import { ThreadBudgetToolkit } from "../../apps/server/src/mcp/toolkits/threadBudget/tools.ts";
@@ -666,6 +668,7 @@ export const McpToolUseCase = Schema.Struct({
     /** Mails the user answered and the agent didn't write back in: T3's reminder is the prompt. */
     unansweredMails: Schema.optional(Schema.Array(UnansweredMail)),
     answeredMail: Schema.optional(AnsweredMail),
+    mailTimeZone: Schema.optional(Schema.String),
     /** A returned or withdrawn mail. With what the user then `wrote`, T3's message is the prompt. */
     closedMail: Schema.optional(ClosedMail),
     /** The T3 thread whose agent wrote `prompt`, and the user's messages in `handoff`. */
@@ -865,6 +868,7 @@ const reminderPrompt = (mails: ReadonlyArray<typeof UnansweredMail.Type>) =>
   );
 const mailAnswerPrompt = (
   { mailId, title, body, questions, wrote, answers = {} }: typeof AnsweredMail.Type,
+  timeZone: string | undefined,
   outcome: typeof ClosedMail.Type.outcome | null = null,
 ) => {
   const { text, typedLength, records } = mailReplyMessage({
@@ -872,6 +876,7 @@ const mailAnswerPrompt = (
     mailId,
     title,
     takesNoAnswer: outcome,
+    timeZone,
     earlier: [
       {
         by: "agent",
@@ -912,9 +917,15 @@ const withProductPrompt = ({ productPrompt, ...testCase }: McpToolUseCase): McpT
     ...testCase,
     ...(screens !== undefined && { prompt: screeningPrompt(screens) }),
     ...(unansweredMails !== undefined && { prompt: reminderPrompt(unansweredMails) }),
-    ...(answeredMail !== undefined && { prompt: mailAnswerPrompt(answeredMail) }),
+    ...(answeredMail !== undefined && {
+      prompt: mailAnswerPrompt(answeredMail, testCase.setup.mailTimeZone),
+    }),
     ...(closedMail?.wrote !== undefined && {
-      prompt: mailAnswerPrompt({ ...closedMail, wrote: closedMail.wrote }, closedMail.outcome),
+      prompt: mailAnswerPrompt(
+        { ...closedMail, wrote: closedMail.wrote },
+        testCase.setup.mailTimeZone,
+        closedMail.outcome,
+      ),
     }),
     ...(productPrompt !== undefined && { prompt: PRODUCT_PROMPTS[productPrompt] }),
     setup: {
@@ -3660,16 +3671,13 @@ const decodeMail = Schema.decodeUnknownEffect(Schema.toCodecJson(MailTool.parame
 
 const asSentInJson = (input: unknown): unknown => JSON.parse(JSON.stringify(input));
 
-const mailParts = ({
-  questions,
-  combined,
-  actions,
-  documents,
-  cards,
-  panel,
-  files,
-}: SaidParameters) =>
-  given({
+const mailParts = Effect.fnUntraced(function* (
+  timeZone: string | undefined,
+  { deliverAt, questions, combined, actions, documents, cards, panel, files }: SaidParameters,
+) {
+  const clock = UserClock.make(Effect.succeed(timeZone ? { timeZone, hour12: false } : null));
+  return given({
+    deliverAt: yield* deliveryTime(clock, deliverAt),
     questions,
     combined,
     actions,
@@ -3680,6 +3688,7 @@ const mailParts = ({
       "html" in file ? attachedPage(file) : attachedPath(file, { path: file.path }),
     ),
   });
+});
 
 const mailThread = ({ environmentId, threadId }: MailThread) => ({
   environmentId: environmentId ?? EVAL_ENVIRONMENT_ID,
@@ -3687,11 +3696,11 @@ const mailThread = ({ environmentId, threadId }: MailThread) => ({
 });
 
 const mailRefusal = Effect.fn("evaluateMcpToolUse.mailRefusal")(
-  function* (name: string, decodedOrRaw: unknown, closed: CaseSetup["closedMail"]) {
+  function* (name: string, decodedOrRaw: unknown, { closedMail: closed, mailTimeZone }: CaseSetup) {
     const input = asSentInJson(decodedOrRaw);
     if (name === "t3_mail_send") {
       const mail = yield* decodeMailSend(input);
-      const { title, body, kind, risk, amount, deliverAt, about, userAskedIn } = mail;
+      const { title, body, kind, risk, amount, about, userAskedIn } = mail;
       yield* checkedDraft({
         title,
         body,
@@ -3700,17 +3709,16 @@ const mailRefusal = Effect.fn("evaluateMcpToolUse.mailRefusal")(
         ...given({
           risk,
           amount,
-          deliverAt,
           about: about?.map(mailThread),
           userAskedIn: userAskedIn && mailThread(userAskedIn),
         }),
-        ...mailParts(mail),
+        ...(yield* mailParts(mailTimeZone, mail)),
       });
     }
     if (name === "t3_mail") {
       const mail = yield* decodeMail(input);
       if (mail.action === "reply" && mail.body !== undefined) {
-        yield* checkedSaid({ body: mail.body, ...mailParts(mail) });
+        yield* checkedSaid({ body: mail.body, ...(yield* mailParts(mailTimeZone, mail)) });
       }
       const isRefusedOnceClosed =
         (mail.action === "reply" && mail.body !== undefined) ||
@@ -3838,8 +3846,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   if (isRecord(mock) && typeof mock.$error === "string") return failed(mock.$error);
   if (isT3Name(call.name)) {
     const refused =
-      productRefusal(sample, name, input) ??
-      (yield* mailRefusal(name, input, testCase.setup.closedMail));
+      productRefusal(sample, name, input) ?? (yield* mailRefusal(name, input, testCase.setup));
     if (refused !== undefined) return failed(refused);
   }
   if (isT3Name(call.name) && name === "t3_feedback" && (mock === undefined || mock === "default")) {

@@ -573,6 +573,11 @@
   "a5d0450a81e31cfa": "Geheimnis einfügen",
   "5b9acf8a434c232e": "Sicher gespeichert und privat gehalten",
   "383ec0d25615ca90": ["Verwende eine 1Password-Referenz wie ", ["example"], "."],
+  "897901a9c1446434": "This server requires a trusted signing key.",
+  "e81e6778bd373429": "Loading signing keys…",
+  "a6c2c87282b95535": "Could not access the selected signing key.",
+  "0405d98ddc83d540": "This server does not trust the selected signing key.",
+  "cbaf0279d15ea7d9": "Could not verify the signing key with this server.",
   "bd2380a09a89996f": "Die Signatur konnte nicht gelesen werden.",
   "5a3199383b33a5d9": "Der Text oder die Signatur hat sich nach dem Signieren geändert",
   "76f495b505cb33de": "Für einen anderen Thread oder Server signiert.",
@@ -596,7 +601,7 @@
   "1487e84c43224b5b": "Laut eigener Angabe von einem Agenten gesendet",
   "8229f20f53ade866": "Laut eigener Angabe vom Server gesendet",
   "101e6795aaed2724": "Herkunft unbekannt",
-  "4304f3ced19b36b9": "Dieser Server akzeptiert nur signierte Nachrichten. Sende zum Signieren aus der Mac-App.",
+  "b78089f367f799c4": "This server requires a trusted signing key. Check Identity in Settings.",
   "58fa4651274543f5": "Dieser Server akzeptiert nur signierte Nachrichten.",
   "cdc35d2f14abaed2": "Dein Signaturschlüssel ist auf diesem Server nicht angeheftet.",
   "08d3a1bd16f4c921": "Zitat",
@@ -3202,6 +3207,7 @@
   "6fe2a1d2cdd2b639": "Er ist möglicherweise überlastet, im Ruhezustand oder nicht im Netzwerk.",
   "8926458a96d123cb": "Diese Schnellaktion wird nicht mehr angeboten. Es wurde nichts gesendet.",
   "94bf1f38fc8b649e": [["host"], " hat die Nachricht nicht innerhalb von 60 Sekunden bestätigt."],
+  "2367b0c70e0caa36": "Could not sign this message with the selected key.",
   "43f8b64a91308514": "Git-URL",
   "6e7f53f8debf9323": "URL",
   "ea08b989910e23f7": "Gib den vollständigen Namen im Format Besitzer/Repository ein.",
@@ -7471,6 +7477,7 @@
   "bc426d9d8f686f71": "Noch keine abgeschlossenen Runden.",
   "2c7dd1701c1e4878": "Der Anbieter hat Dateiinhalt ohne Diff aufgezeichnet.",
   "7af7238975f15a8f": "Code wird geladen...",
+  "d7f062d278bebcdc": "Klicke dorthin, wo du schreiben möchtest",
   "0b9f7b7a24d4faf3": ["Rechner, ", ["label"]],
   "6f06b922ea9c03e7": "Rechner nicht in dieser App",
   "ad68fc61081a248e": "Cloud-VM",
@@ -10625,6 +10632,7 @@
   "6a15ab9d4cc9d3ec": "Text kopiert",
   "c6897ec42f74d0ff": "Nachricht konnte nicht zum Signieren vorbereitet werden.",
   "78b1d51a9ff5c383": "Der Server hat eine andere Nachricht als die auf dem Bildschirm zurückgegeben. Die Signatur wurde abgebrochen.",
+  "e9be5ee3eb967461": "This message changed. Refresh to review it again.",
   "edd7b87a2f992c82": "Diese Nachricht konnte nicht signiert werden.",
   "bf9777ec72358bba": "Signatur konnte auf diesem Server nicht gespeichert werden.",
   "6ce23518d5bae6ea": "Nachricht signiert",
@@ -16594,7 +16602,6 @@
     ["environment"],
     " einen Kopplungscode, in dessen Einstellungen → Freigabe & Zugriff oder mit `t3 auth pairing create`, und gib ihn hier ein."
   ],
-  "b8202934a70c3f04": "Eine weitere Umgebung mit diesem Client koppeln.",
   "6376c778fad07067": "Gib einen Backend-Host und einen Kopplungscode ein.",
   "b9ef8b708adba03c": "Lokale SSH-Konfiguration, Agent und Tunnel für das Backend verwenden.",
   "e147ee6a5a38e6cd": "Host",
@@ -16841,7 +16848,6 @@
   "1565dfce5dec4b82": "Kopplungslink erstellen",
   "b40e476b23c85e10": "Einen Einmal-Link erzeugen, mit dem sich ein anderes Gerät als autorisierter Client mit diesem Backend koppeln kann.",
   "f9688fef8cc2ff10": "Client-Bezeichnung (optional)",
-  "f65d50129cd76fd7": "Einschränken, was der gekoppelte Client tun darf.",
   "4e3d361728cb9b37": "Nur lesen",
   "e9b142be5c4b1e9a": "Wähle mindestens eine Berechtigung.",
   "3ac47fc45cfe7327": "Dieser Client kann Zugriff für andere Geräte erstellen oder widerrufen.",
@@ -16885,7 +16891,6 @@
   "d35e3d78db4d3e28": "Erweitert (eine Umgebung)",
   "e0bb6906c1845d91": "Erweiterte Hintergrundaktivität konfigurieren",
   "af663e8520bb5888": "Hintergrundaktivität",
-  "26684694c93ae9bd": "Passe die gemeinsame Energierichtlinie und die Hintergrundintervalle an, die sie speisen.",
   "e05df18a60c4310e": "Gemeinsame Richtlinie",
   "1a242d5421628927": "Steuert, ob Hintergrundarbeit laufen darf, nachdem ein abonniertes Intervall ausgelöst wurde.",
   "77fdf9a4e5c0285d": "Status der Remote-Branches im Hintergrund aktualisieren.",
@@ -17048,7 +17053,6 @@
     " importiert werden."
   ],
   "2860d54cde04d33f": "Cookies werden importiert",
-  "81149d282e60295a": "Das kann einen Moment dauern.",
   "f207560eef7a6e83": "Wird importiert…",
   "cc8e87df9bd2d18f": [
     {
@@ -17201,7 +17205,6 @@
   "0dc44541671c825b": ["Referenz auf ", ["company"], "-API-Schlüssel"],
   "3bb51add3e84fb82": "API-Schlüssel eingeben",
   "715783d9968a9d2d": "Gib einen API-Schlüssel ein, keine URL oder Geheimnisreferenz.",
-  "8edea18701ee8b41": "Beim Aktualisieren des Schlüssels bleibt das Diktat aktiviert.",
   "92c8d5032c9246f6": "Leer lassen, um den gespeicherten Schlüssel zu behalten.",
   "822380c2ff0a8309": [["company"], "-Schlüssel entfernen?"],
   "4be7d75a16e7a2a4": [["company"], "-Schlüssel verwalten"],
@@ -18871,7 +18874,6 @@
   "29095c755b4a1320": "In diesem Checkout gibt es eine t3.json, die sich nicht parsen lässt, daher werden alle darin deklarierten Aktionen und Symbole ignoriert. Prüfe die JSON-Syntax und die Symbolwerte.",
   "df4cf566c6d08a4b": "Skripte importieren",
   "2aaeffe4fe3d29d7": "Aus t3.json importieren",
-  "84f1752d64c3152e": "Von diesem Checkout deklarierte Aktionen hinzufügen, ohne sie vorher zu bearbeiten.",
   "7802c1a28d81ded4": "Dieser Anbieter ist in dieser Umgebung nicht verfügbar.",
   "ac497701853768ee": [["provider"], " ist ausgeschaltet."],
   "200ff55eaf23c2f1": [["provider"], " ist nicht verfügbar."],
@@ -18940,7 +18942,6 @@
   "226f216d4807b637": "Eigenes Emoji",
   "38961df1c9b91935": "Emoji einfügen",
   "19fd1473d84aba97": "Projektsymbol auswählen",
-  "c2bc67f3ce7ee110": "Wähle ein Symbol, Emoji oder Monogramm.",
   "9aea02b654162049": "Symbole",
   "78f6d1e1dbb5b986": "Emoji",
   "094ddd39c2536c8d": "Monogramm",
@@ -20000,7 +20001,6 @@
       "v": "v"
     }
   ],
-  "9bb9879a90bfb76d": "Neueste Anfragen an die Webhook-URL dieser Aufgabe.",
   "53f3f42caf314bb9": "Zustellung wird geladen…",
   "f906d0b2fa139ae0": "Signatur verifiziert",
   "5cc9980a293fe634": "Zustellungen werden geladen…",
@@ -20676,7 +20676,6 @@
   "51b6768e2444e508": "An jeden Thread anpassen",
   "d2bbafbd1f0b3c3f": "Anpassen",
   "d09966287c279086": "Thread-Zeilen der Seitenleiste",
-  "7d30d1a52baa9b9e": "Wähle, was jede Thread-Zeile zeigt und wo.",
   "6d49999f19231b80": "Zurücksetzen",
   "5a0b65cefe9ba43f": "Anordnung · Elemente zum Verschieben ziehen",
   "7a867ef413c4517b": "Abstand",
@@ -20882,7 +20881,6 @@
   "065d4e8c98bf7fd1": "Hilfsprogramm neu installieren",
   "96f626130ea0ccc5": "Aufnahme erfordert Aufmerksamkeit. Geh zurück, um den Zugriff zu prüfen.",
   "435b1ca4e061c17d": "Dieser Schritt konnte nicht abgeschlossen werden. Versuch es erneut oder sieh unter „Erweitert“ nach Hilfe.",
-  "cb2d986e3d65b30a": "In T3 Code enthalten. Kein Download nötig.",
   "e67452f247cc5272": "Erweiterung deaktivieren",
   "199401965e68b97b": "Aufnahme-Hilfsprogramm entfernen",
   "1da20f6040c60f86": [
@@ -20963,25 +20961,6 @@
     },
     " ",
     "auf dem Server-Host an und scanne dann erneut, um hier Konten auszuwählen."
-  ],
-  "420e82a6bb74e4f0": [
-    "Wähle, welche",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    "-",
-    "Anmeldung jeder ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    "-Host verwendet, oder schalte einen Host aus."
   ],
   "9e8b725de0072098": "Angemeldet als",
   "ecb9684abcb07322": [
@@ -24707,7 +24686,6 @@
   "afbadb4e8f9cf280": "Schließe die Anmeldung bei OpenRouter ab und komm dann hierher zurück.",
   "394673f8222519ae": "oder füge einen API-Schlüssel ein",
   "06b1ecea7b15828d": ["Antworten mit ", ["name"], " vorlesen?"],
-  "bee4ec4cd3cfddf7": "Wenn Sie den Schlüssel aktualisieren, bleibt Vorlesen aktiviert.",
   "d714166664a03cf0": [
     "Alle, die ",
     {
@@ -25021,7 +24999,6 @@
   "eaf3beb8101eccd9": "Nichts ausgewählt",
   "6a1d62b29c4562f0": "Labs-Funktionen sind nicht stabil",
   "d35a2f7b216acf35": "Alles in Labs ist noch in Arbeit. Die Funktionen hier können sich mit jedem Update ändern, kaputtgehen oder verschwinden, und manche wirken sich auf deine Threads und Rechner aus.",
-  "66825eec862c9c1c": "Schalte nur ein, was du ausprobieren möchtest. Du kannst alles hier später wieder ausschalten.",
   "454bb336dd9f898e": "Zurück",
   "0cba1f5dd57f69fe": "Verstanden",
   "7fb7ec3e37bcad13": "Speichern fehlgeschlagen. Versuch es noch einmal.",
@@ -25253,7 +25230,6 @@
   "aaa9c9ba42349d8f": ["Überschreibung entfernen für ", ["name"]],
   "a53fb5c2c4ea1862": "Standardkonto",
   "db7510b9fd01d062": "Überschreibungen",
-  "4b0d04596075e4c8": "Jedes Repository verwendet das Standardkonto. Füge eine Überschreibung hinzu, um für einen Besitzer oder ein Repository eine andere Anmeldung zu verwenden.",
   "1c62629150f90c20": "Alle Repositorys dieses Besitzers",
   "d474542c17ada902": "Überschreibung hinzufügen",
   "ba80d9c0b16586dc": ["Every ", ["unit"]],
@@ -26367,7 +26343,6 @@
   "a362aad61a8d65a2": "Any",
   "1d33e1f4145f6407": "Runs once, then waits for this before it can run again. Off: when the condition stops holding.",
   "8b6109221d71e961": "Clear when",
-  "deef7832461c4c42": "Run a prompt automatically on an interval, at a fixed time, once at a set date, when a webhook is called, or when this machine's load crosses a threshold.",
   "166f3f1dff2a75c0": "On load",
   "e74492ca70b1b99c": "Clear condition",
   "3361e0ac2e95dc73": "Browser · Cloudflare Browser Run",
@@ -28999,6 +28974,7 @@
   "7a1b563637e91f13": "Zurückstellen für",
   "0199b556ba125874": "Zurückstellen",
   "1656d4d1c5ec967b": "Zurückstellen",
+  "c9e26432c4ed874e": ["Antwort fällig ", ["when"]],
   "841005f07ce84d4d": ["„", ["mail"], "“: nicht zurückgestellt"],
   "9af34eeec7d2d597": "Mail konnte nicht zurückgestellt werden",
   "6899b043726cca2a": "Dieser Zeitpunkt ist bereits vorbei. Wähle einen anderen.",

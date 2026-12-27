@@ -19,6 +19,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
+import { WithSettingsHelp } from "./SettingsHelp";
 import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
 
 const hasToken = (token: SettingsSecretValue | undefined) =>
@@ -94,34 +95,6 @@ export function SourceControlTokenSettings({
     >
       {/* Locked while saving: a successful save clears the draft, which would drop edits made mid-request. */}
       <fieldset disabled={saving} className="contents">
-        <p className="max-w-2xl text-xs leading-relaxed text-muted-foreground">
-          <T>
-            A token saved here is used before{" "}
-            <code className="rounded bg-muted px-1 py-px text-2xs">
-              <Var>{credentials.tokenEnvVar}</Var>
-            </code>{" "}
-            and the{" "}
-            <code className="rounded bg-muted px-1 py-px text-2xs">
-              <Var>{credentials.cliName}</Var>
-            </code>{" "}
-            login, so <Var>{definition.label}</Var> works without the{" "}
-            <Var>{credentials.cliLabel}</Var>. Give it <Var>{tokenAccess}</Var>.
-          </T>{" "}
-          {normalizedHost || defaultHost ? (
-            <InlineButton
-              render={
-                <a
-                  href={credentials.newTokenUrl(normalizedHost || defaultHost)}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                />
-              }
-            >
-              <T>Create a token</T>
-              <ExternalLinkIcon aria-hidden className="size-3" />
-            </InlineButton>
-          ) : null}
-        </p>
         <div className="grid gap-3 sm:grid-cols-[12rem_1fr]">
           <div className="grid gap-1.5">
             <Label htmlFor={`${definition.kind}-token-host-${environmentId}`}>
@@ -137,9 +110,42 @@ export function SourceControlTokenSettings({
             />
           </div>
           <div className="grid gap-1.5">
-            <Label htmlFor={`${definition.kind}-token-${environmentId}`}>
-              <T>Token</T>
-            </Label>
+            <WithSettingsHelp
+              help={
+                <>
+                  <T>
+                    A token saved here is used before{" "}
+                    <code className="rounded bg-muted px-1 py-px text-2xs">
+                      <Var>{credentials.tokenEnvVar}</Var>
+                    </code>{" "}
+                    and the{" "}
+                    <code className="rounded bg-muted px-1 py-px text-2xs">
+                      <Var>{credentials.cliName}</Var>
+                    </code>{" "}
+                    login, so <Var>{definition.label}</Var> works without the{" "}
+                    <Var>{credentials.cliLabel}</Var>. Give it <Var>{tokenAccess}</Var>.
+                  </T>{" "}
+                  {normalizedHost || defaultHost ? (
+                    <InlineButton
+                      render={
+                        <a
+                          href={credentials.newTokenUrl(normalizedHost || defaultHost)}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                        />
+                      }
+                    >
+                      <T>Create a token</T>
+                      <ExternalLinkIcon aria-hidden className="size-3" />
+                    </InlineButton>
+                  ) : null}
+                </>
+              }
+            >
+              <Label htmlFor={`${definition.kind}-token-${environmentId}`}>
+                <T>Token</T>
+              </Label>
+            </WithSettingsHelp>
             <SecretSourceInput
               id={`${definition.kind}-token-${environmentId}`}
               size="sm"

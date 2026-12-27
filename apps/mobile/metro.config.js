@@ -34,6 +34,7 @@ config.resolver = {
     ...config.resolver?.extraNodeModules,
     "@t3tools/mobile-third-party-licenses": generatedLicenseModuleRoot,
     "@t3tools/mobile-device-stream": generatedDeviceStreamRoot,
+    "@t3tools/mobile-openpgp": path.join(__dirname, ".generated", "openpgp"),
     "@t3tools/mobile-preview-stream": generatedPreviewStreamRoot,
   },
 };
@@ -110,11 +111,21 @@ async function prepareStreamScripts() {
   }
 }
 
-module.exports = Promise.all([generateMobileThirdPartyLicenses(), prepareStreamScripts()]).then(
-  () =>
-    withUniwindConfig(config, {
-      cssEntryFile: "./global.css",
-      extraThemes,
-      polyfills: { rem: 14 },
-    }),
+async function prepareOpenPgp() {
+  const { generateOpenPgpModule } = await import(
+    pathToFileURL(path.join(__dirname, "scripts", "generate-openpgp.mts")).href
+  );
+  await generateOpenPgpModule();
+}
+
+module.exports = Promise.all([
+  generateMobileThirdPartyLicenses(),
+  prepareStreamScripts(),
+  prepareOpenPgp(),
+]).then(() =>
+  withUniwindConfig(config, {
+    cssEntryFile: "./global.css",
+    extraThemes,
+    polyfills: { rem: 14 },
+  }),
 );

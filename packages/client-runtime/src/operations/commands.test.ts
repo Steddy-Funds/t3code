@@ -1,4 +1,5 @@
 import {
+  AuthOrchestrationOperateScope,
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
@@ -57,6 +58,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
+import { Atom } from "effect/reactivity";
 import { RpcClientError } from "effect/rpc";
 
 import {
@@ -65,6 +67,7 @@ import {
   type PreparedConnection,
   type SupervisorConnectionState,
 } from "../connection/model.ts";
+import { EnvironmentRegistry } from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as MessageSigner from "../platform/messageSigner.ts";
 import { isLostTransportCause, RpcPermissionGuard } from "../rpc/client.ts";
@@ -74,6 +77,8 @@ import { v2Now, v2Projection, v2ThreadId } from "../state/orchestrationV2TestFix
 import { shouldRetryThreadOutboxDelivery } from "../state/threadOutbox.ts";
 import {
   MessageSigningFailedError,
+  createFireCommands,
+  signUserSubmission,
   editQueuedRun,
   forkSideChat,
   interruptThreadTurn,
@@ -1481,6 +1486,16 @@ describe("V2 environment commands", () => {
   );
 });
 
+it("requires thread operation permission for every fire command before connecting", () => {
+  const runtime = Atom.runtime(
+    Layer.effect(EnvironmentRegistry, Effect.die("Unexpected connection")),
+  );
+  const { fireSend, fireMove, fireRemind } = createFireCommands(runtime);
+  for (const command of [fireSend, fireMove, fireRemind]) {
+    expect(command.requiredScopes()).toEqual([AuthOrchestrationOperateScope]);
+  }
+});
+
 describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
   const FAKE_ARMORED = "-----BEGIN PGP SIGNATURE-----\nAAAA\n=AAAA\n-----END PGP SIGNATURE-----";
 
@@ -1491,13 +1506,17 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
       | { readonly is: "failed"; readonly message: string };
     readonly signedCalls?: Array<{ readonly statement: SignedStatement; readonly text: string }>;
     readonly resolveCalls?: number[];
+    readonly requestedKeys?: Array<MessageSigner.MessageSignOptions | undefined>;
+    readonly resolveResult?: MessageSigner.ActiveSigningKey;
   }) =>
     Layer.succeed(
       MessageSigner.MessageSigner,
       MessageSigner.MessageSigner.of({
-        resolveKey: () =>
+        resolveKey: (key) =>
           Effect.sync(() => {
             options?.resolveCalls?.push(1);
+            options?.requestedKeys?.push(key);
+            if (options?.resolveResult) return options.resolveResult;
             if (options?.result?.is === "unavailable") {
               return options.result;
             }
@@ -1507,13 +1526,52 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
               signers: ["github:mira-example" as Signer],
             };
           }),
-        sign: (statement, text) =>
+        sign: (statement, text, key) =>
           Effect.sync(() => {
+            options?.requestedKeys?.push(key);
             options?.signedCalls?.push({ statement, text });
             return options?.result ?? { is: "signed", armored: FAKE_ARMORED };
           }),
       }),
     );
+
+  it.effect("binds a fired submission to its original date and full view before sending", () =>
+    Effect.gen(function* () {
+      const supervisor = yield* makeSupervisor({
+        commands: [],
+        projects: [],
+        advertiseSignedMessages: true,
+      });
+      const view = {
+        version: 1,
+        kind: "view",
+        contextId: ComposerContextId.make("ctx-view"),
+        label: "View",
+        payload: { side: null, future: { title: "Review" } },
+      } as const;
+      const messageId = MessageId.make("fire");
+      const firedAt = "2026-06-20T00:00:00.000Z";
+      const signed = yield* signUserSubmission({
+        kind: "message",
+        threadId: v2ThreadId,
+        messageId,
+        date: firedAt,
+        text: "Check this",
+        originalAttachments: [],
+        persistedAttachments: [],
+        context: { version: 1, records: [view] },
+      }).pipe(
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        Effect.provide(makeMockSigner()),
+      );
+      expect(signed?.statement).toMatchObject({
+        to: { threadId: v2ThreadId, environmentId: TARGET.environmentId },
+        date: firedAt,
+        id: messageId,
+        contextSha256: computeContextSha256([view]),
+      });
+    }),
+  );
 
   it("does not change the answer when another reply finishes during upload", () => {
     const messages = [{ id: "seen", role: "assistant", text: "original" }];
@@ -1830,6 +1888,147 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
         );
         expect(signedCalls.length).toBe(signedCountBeforeGuest);
       }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect("pins the selected signing key for both resolution and signature on queued edits", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({
+        commands,
+        projects: [],
+        advertiseSignedMessages: true,
+      });
+      const requestedKeys: Array<MessageSigner.MessageSignOptions | undefined> = [];
+      const fingerprint = "B".repeat(40);
+      const projectId = ProjectId.make("project-edit");
+      const edit = {
+        threadId: v2ThreadId,
+        runId: RunId.make("run-queued"),
+        projectId,
+        text: "edited",
+        signingFingerprint: fingerprint,
+      };
+      yield* editQueuedRun({
+        ...edit,
+        edit: { messageId: MessageId.make("pinned-edit"), attachments: [] },
+      }).pipe(
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        Effect.provide(makeMockSigner({ requestedKeys })),
+      );
+      const expected = { environmentId: TARGET.environmentId, projectId, fingerprint };
+      expect(requestedKeys).toEqual([expected, expected]);
+      expect(commands).toMatchObject([
+        { type: "queued-run.edit", signature: { armored: FAKE_ARMORED } },
+      ]);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect("rejects a pinned queued edit missing the message ID needed for signing", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({
+        commands,
+        projects: [],
+        advertiseSignedMessages: true,
+      });
+      const noMessage = yield* Effect.exit(
+        editQueuedRun({
+          threadId: v2ThreadId,
+          runId: RunId.make("run-queued"),
+          text: "edited",
+          signingFingerprint: "B".repeat(40),
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(makeMockSigner()),
+        ),
+      );
+      assert(Exit.isFailure(noMessage));
+      expect(isMessageSigningFailedError(Cause.squash(noMessage.cause))).toBe(true);
+      expect(commands).toHaveLength(0);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect.each([
+    "unsigned requested",
+    "no signer",
+    "unsupported server",
+    "key unavailable",
+    "signer lost key",
+    "unresolved quick action",
+  ] as const)("never dispatches an unsigned pinned message with %s", (reason) =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const quickActions: OrchestrationV2SendQuickActionInput[] = [];
+      const supervisor = yield* makeSupervisor({
+        commands,
+        projects: [],
+        quickActions,
+        advertiseSignedMessages: reason !== "unsupported server",
+      });
+      const signingFingerprint = "C".repeat(40);
+      const signer =
+        reason === "no signer"
+          ? MessageSigner.unavailableLayer
+          : makeMockSigner({
+              ...(reason === "key unavailable" || reason === "signer lost key"
+                ? { result: { is: "unavailable" as const, why: "no_key" as const } }
+                : {}),
+              ...(reason === "signer lost key"
+                ? {
+                    resolveResult: {
+                      is: "available" as const,
+                      fingerprint: signingFingerprint,
+                      signers: ["github:test" as Signer],
+                    },
+                  }
+                : {}),
+            });
+      let released = false;
+      const exit = yield* Effect.exit(
+        startThreadTurn({
+          threadId: v2ThreadId,
+          signingFingerprint,
+          sendUnsigned: reason === "unsigned requested",
+          onDispatch: () => {
+            released = true;
+          },
+          message: {
+            messageId: MessageId.make("pinned-message"),
+            role: "user",
+            text: "preserve this",
+            attachments: [],
+          },
+          ...(reason === "unresolved quick action"
+            ? {
+                quickAction: {
+                  actionId: "absent",
+                  offer: {
+                    runId: RunId.make("run-qa"),
+                    actions: [{ id: "offered", label: "Approve" }],
+                  },
+                  typed: "1",
+                  readAt: "2026-01-01T00:00:00.000Z",
+                  timeZone: "UTC",
+                },
+              }
+            : {}),
+          modelSelection: v2Projection.thread.modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
+          Effect.provide(signer),
+        ),
+      );
+      assert(Exit.isFailure(exit));
+      const error = Cause.squash(exit.cause);
+      expect(isMessageSigningFailedError(error)).toBe(true);
+      expect(shouldRetryThreadOutboxDelivery(error)).toBe(false);
+      expect(released).toBe(false);
+      expect(commands).toEqual([]);
+      expect(quickActions).toEqual([]);
+    }).pipe(Effect.provide(layerTestRandom)),
   );
 
   it.effect(
@@ -2419,12 +2618,12 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
 
         const signedCalls: Array<{ readonly statement: SignedStatement; readonly text: string }> =
           [];
-        const requestedFingerprints: Array<string | undefined> = [];
+        const requestedKeys: Array<MessageSigner.MessageSignOptions | undefined> = [];
         const customSigner = Layer.succeed(
           MessageSigner.MessageSigner,
           MessageSigner.MessageSigner.of({
             resolveKey: (options) => {
-              requestedFingerprints.push(options?.fingerprint);
+              requestedKeys.push(options);
               return Effect.succeed({
                 is: "available" as const,
                 signers: ["github:mara-vance" as never],
@@ -2432,7 +2631,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
               });
             },
             sign: (statement, text, options) => {
-              requestedFingerprints.push(options?.fingerprint);
+              requestedKeys.push(options);
               signedCalls.push({ statement, text });
               return Effect.succeed({
                 is: "signed" as const,
@@ -2462,7 +2661,11 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
         expect(commands).toHaveLength(1);
         expect(signedCalls).toHaveLength(1);
         expect(signedCalls[0]?.statement.overrides).toEqual(targetRef);
-        expect(requestedFingerprints).toEqual(["FP-MATCHING-PERSON", "FP-MATCHING-PERSON"]);
+        const requestedKey = {
+          environmentId: TARGET.environmentId,
+          fingerprint: "FP-MATCHING-PERSON",
+        };
+        expect(requestedKeys).toEqual([requestedKey, requestedKey]);
         expect(recordedOverrides).toHaveLength(0);
       }).pipe(Effect.provide(layerTestRandom)),
   );

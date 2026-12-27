@@ -65,6 +65,7 @@ function BreadcrumbLabel(props: {
           )}
         />
       }
+      onlyWhenTruncated={props.pathLabel === props.label}
       label={<TooltipPath>{props.pathLabel}</TooltipPath>}
     >
       {props.label}
@@ -175,6 +176,7 @@ function BreadcrumbMenuContent(props: {
                         )}
                       />
                     }
+                    onlyWhenTruncated={entry.path === entry.label}
                     label={<TooltipPath>{entry.path}</TooltipPath>}
                     side="right"
                   >
@@ -295,6 +297,7 @@ function FolderBreadcrumb(props: {
           )}
         />
       }
+      onlyWhenTruncated={(props.crumb.path || props.projectName) === props.crumb.label}
       label={props.crumb.path ? <TooltipPath>{props.crumb.path}</TooltipPath> : props.projectName}
     >
       <span className="block truncate">{props.crumb.label}</span>

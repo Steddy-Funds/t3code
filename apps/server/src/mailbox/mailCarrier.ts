@@ -5,7 +5,7 @@ import {
   type MailDeliverRequest,
   type MailDeliverResponse,
   type MailFileHash,
-  MailFileProgress,
+  type MailFileProgress,
   type MailId,
   type MailKey,
   MailRouteRefusal,
@@ -26,10 +26,10 @@ export class MailboxAwayError extends Schema.TaggedError<MailboxAwayError>()("Ma
   cause: Schema.optionalKey(Schema.Defect()),
 }) {}
 
-export class MailRefusedError extends Schema.TaggedError<MailRefusedError>()("MailRefusedError", {
-  refused: MailRouteRefusal.fields.refused,
-  file: Schema.optionalKey(MailFileProgress),
-}) {}
+export class MailRefusedError extends Schema.TaggedError<MailRefusedError>()(
+  "MailRefusedError",
+  MailRouteRefusal.fields,
+) {}
 
 export type MailCarrierError = MailboxAwayError | MailRefusedError;
 

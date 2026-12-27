@@ -72,10 +72,11 @@ export function ProjectSavedValuesSettings({
   });
   if (checkouts.length === 0) return null;
   return (
-    <SettingsSection id="project-saved-values" title={gt`Saved values`}>
-      <p className="px-3 py-2.5 text-xs text-muted-foreground sm:px-4">
-        {m(SAVED_VALUES_DESCRIPTION)}
-      </p>
+    <SettingsSection
+      id="project-saved-values"
+      title={gt`Saved values`}
+      description={m(SAVED_VALUES_DESCRIPTION)}
+    >
       {checkouts.map((checkout) => (
         <CheckoutSavedValues key={checkout.member.physicalProjectKey} {...checkout} />
       ))}

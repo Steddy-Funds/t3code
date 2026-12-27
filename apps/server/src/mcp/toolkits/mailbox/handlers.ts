@@ -17,6 +17,7 @@ import * as MailOutbox from "../../../mailbox/MailOutbox.ts";
 import { mailScreenedIn } from "../../../mailbox/mailScreenerChat.ts";
 import * as MailScreening from "../../../mailbox/MailScreening.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import { UserClock } from "../../../userClock/UserClock.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
@@ -27,7 +28,14 @@ import {
   unavailable,
 } from "../../threadAccess.ts";
 import { mailFilePath } from "./mailFilePath.ts";
-import { attachedPage, attachedPath, checkedDraft, checkedSaid, given } from "./mailToSend.ts";
+import {
+  attachedPage,
+  attachedPath,
+  checkedDraft,
+  checkedSaid,
+  deliveryTime,
+  given,
+} from "./mailToSend.ts";
 import { makeSandboxMailFiles } from "./sandboxMailFile.ts";
 import {
   MAIL_READ_ACTIONS,
@@ -192,13 +200,54 @@ const threadRef = Effect.fnUntraced(function* (
   return { environmentId, threadId };
 });
 
-const summary = ({ id, title, kind, sentAt, status }: MailOutbox.SentMail) => ({
+const summary = ({
+  id,
+  title,
+  kind,
+  sentAt,
+  status,
+  mailboxName,
+  waitingReply,
+  cancelledReplyId,
+}: MailOutbox.SentMail) => ({
   mailId: id,
   title,
   kind,
   sentAt,
   status,
+  ...given({ mailbox: mailboxName, waitingReply, cancelledReplyId }),
 });
+
+const afterReply = (
+  { status, mailboxName }: MailOutbox.SentMail,
+  caller: MailOutbox.MailCaller,
+) => {
+  switch (status.state) {
+    case "quiet":
+      return "Added quietly under Answered. They marked this mail Done. If they must act now, ask in `questions`. For news they need now, send a new mail.";
+    case "waiting":
+      return `The mailbox on ${mailboxName} holds this reply until ${status.deliverAt}. Say nothing before then.`;
+    case "open":
+      return `The mail is open in front of the user. ${whereTheAnswerGoes(caller)}`;
+    case "queued":
+      return status.stuck === "mailbox_too_old"
+        ? "Queued here until the mailbox is updated. It cannot take a timed reply yet."
+        : "Queued here. The mailbox has not confirmed it yet. T3 will keep trying.";
+    case "accepted":
+      return "The mailbox took the reply but didn't say whether the mail came back.";
+    case "refused":
+      return "The mailbox refused the reply. Read the mail before trying again.";
+    case "cancelled":
+      return "That waiting reply was taken back or replaced.";
+    case "delayed":
+      return "Added to the mail. It stays delayed until the time the user chose.";
+    case "incoming":
+    case "not_due":
+      return "Added to the mail. It has not reached the user yet.";
+    default:
+      return whereTheAnswerGoes(caller);
+  }
+};
 
 const messageOf = (message: MailOutbox.SentMailMessage) => {
   if (message.by === "user") {
@@ -226,6 +275,7 @@ const make = Effect.gen(function* () {
   const outbox = yield* MailOutbox.MailOutbox;
   const screening = yield* MailScreening.MailScreening;
   const projects = yield* ProjectService.ProjectService;
+  const clock = yield* UserClock;
   const sandboxFiles = yield* makeSandboxMailFiles;
   const context = yield* Effect.context<
     FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
@@ -248,7 +298,7 @@ const make = Effect.gen(function* () {
 
   const partsOf = Effect.fnUntraced(function* (
     caller: Caller,
-    { questions, combined, actions, documents, cards, panel, files }: SaidParameters,
+    { questions, combined, actions, documents, cards, panel, files, deliverAt }: SaidParameters,
   ) {
     const sandbox = sandboxOf(caller.scope);
     const needsCheckout =
@@ -269,6 +319,7 @@ const make = Effect.gen(function* () {
     });
     const attached = yield* Effect.forEach(files ?? [], attachFile);
     const parts = given({
+      deliverAt: yield* deliveryTime(clock, deliverAt),
       questions,
       combined,
       actions,
@@ -285,8 +336,7 @@ const make = Effect.gen(function* () {
   });
 
   const draftOf = Effect.fnUntraced(function* (caller: Caller, input: MailSendParameters) {
-    const { title, body, kind, risk, amount, deliverAt, about, userAskedIn, clientRequestId } =
-      input;
+    const { title, body, kind, risk, amount, about, userAskedIn, clientRequestId } = input;
     const { refs, askedIn, parts } = yield* Effect.all({
       refs: Effect.forEach(about ?? [], (named) => threadRef(caller, named)),
       askedIn: userAskedIn === undefined ? Effect.undefined : threadRef(caller, userAskedIn),
@@ -297,7 +347,7 @@ const make = Effect.gen(function* () {
       body,
       kind,
       questions: [],
-      ...given({ risk, amount, deliverAt, about: about && refs, userAskedIn: askedIn }),
+      ...given({ risk, amount, about: about && refs, userAskedIn: askedIn }),
       ...parts,
     });
   });
@@ -364,7 +414,15 @@ const make = Effect.gen(function* () {
               const mail = yield* outbox
                 .withdraw({ caller, mailId, ...given({ reason: input.reason }) })
                 .pipe(Effect.mapError(toFailure));
-              return { mail: summary(mail) };
+              return mail.cancelledReplyId === undefined
+                ? { mail: summary(mail) }
+                : {
+                    mail: summary(mail),
+                    next:
+                      mail.status.state === "closed" && mail.status.closing.outcome === "withdrawn"
+                        ? "The mail and its waiting reply were taken back."
+                        : "The waiting reply was taken back. The mail stays closed.",
+                  };
             }
             const { body, clientRequestId } = input;
             if (body === undefined) return yield* invalid("Pass `body`, what you write back.");
@@ -374,14 +432,20 @@ const make = Effect.gen(function* () {
               saidOf(from, body, input).pipe(
                 Effect.flatMap((said) =>
                   outbox
-                    .reply({ caller, mailId, said, ...given({ clientRequestId }) })
+                    .reply({
+                      caller,
+                      mailId,
+                      said,
+                      waitForMailbox: true,
+                      ...given({ clientRequestId }),
+                    })
                     .pipe(
                       Effect.mapError((error) => toWriteFailure(input.files, said.files, error)),
                     ),
                 ),
               ),
             );
-            return { mail: summary(mail), next: whereTheAnswerGoes(caller) };
+            return { mail: summary(mail), next: afterReply(mail, caller) };
           }),
         { linkedCallers: "allowed" },
       ),

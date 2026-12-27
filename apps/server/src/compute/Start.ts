@@ -46,6 +46,7 @@ import {
   sizesFor,
   wantedFor,
 } from "./Allowance.ts";
+import { isFull } from "./Authority.ts";
 import type { bindings } from "./Bindings.ts";
 import type { capacity } from "./Capacity.ts";
 import type { ProjectSandbox } from "./ComputePorts.ts";
@@ -66,6 +67,7 @@ import {
   START,
   threadRoot,
   updateReceipt,
+  wantOwnSandbox,
   written,
 } from "./Core.ts";
 import { withoutByUser } from "./Jobs.ts";
@@ -898,6 +900,8 @@ export function starts(
       let only = yield* store
         .transaction(
           Effect.gen(function* () {
+            if (input.fresh || !isFull(yield* policy.resolve(actorOf(threadId), threadId)))
+              yield* wantOwnSandbox(store, threadId, true);
             // A person may have picked another one after the first start failed.
             const picked = yield* pickedProvider(store, threadId);
             if (!picked && input.only) yield* pickProvider(store, threadId, input.only);

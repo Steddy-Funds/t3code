@@ -342,6 +342,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   wsAckWindow: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   signedMessages: Schema.optionalKey(Schema.Boolean),
   fire: Schema.optionalKey(Schema.Boolean),
+  fireDesktop: Schema.optionalKey(Schema.Boolean),
 });
 export type ExecutionEnvironmentCapabilities = typeof ExecutionEnvironmentCapabilities.Type;
 

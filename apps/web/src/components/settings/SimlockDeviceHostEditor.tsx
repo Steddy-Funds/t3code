@@ -19,7 +19,6 @@ import { environmentAtomList, environmentIdsKey } from "../../state/environmentA
 import { Button } from "../ui/button";
 import {
   Dialog,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -28,6 +27,7 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
+import { WithSettingsHelp } from "./SettingsHelp";
 import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
 import {
   planSimlockDeviceHostSave,
@@ -143,12 +143,17 @@ export function SimlockDeviceHostEditor(props: {
           }}
         >
           <DialogHeader>
-            <DialogTitle>{props.isNew ? gt`Add Simlock host` : gt`Edit Simlock host`}</DialogTitle>
-            <DialogDescription>
-              {several
-                ? gt`Each selected environment's server leases devices from your Simlock gateway with its own agent token, and releases them when they close.`
-                : gt`The environment's server leases devices from your Simlock gateway and releases them when they close.`}
-            </DialogDescription>
+            <WithSettingsHelp
+              help={
+                several
+                  ? gt`Each selected environment's server leases devices from your Simlock gateway with its own agent token, and releases them when they close.`
+                  : gt`The environment's server leases devices from your Simlock gateway and releases them when they close.`
+              }
+            >
+              <DialogTitle>
+                {props.isNew ? gt`Add Simlock host` : gt`Edit Simlock host`}
+              </DialogTitle>
+            </WithSettingsHelp>
           </DialogHeader>
           <DialogPanel>
             <label className="block space-y-1.5 text-sm">

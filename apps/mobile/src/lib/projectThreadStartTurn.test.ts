@@ -1,6 +1,7 @@
-import { ProjectId, ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { localSetupAttachments } from "./attachmentHashes";
 import { serializeComposerMessageForServer } from "./composerContext";
 
 import {
@@ -46,10 +47,12 @@ describe("project thread title", () => {
     expect(input.message.text).toBe(wire.text);
     const relaunched = buildProjectThreadStartTurnInput({
       ...spec,
+      ...localSetupAttachments(EnvironmentId.make("remote"), { attachments: uploadedAttachments }),
       threadId: "local-relaunch",
       text: input.message.text,
       titleText: input.bootstrap.createThread.title,
     });
+    expect(relaunched.attachmentHashes).toBeTypeOf("function");
     expect(relaunched.titleSeed).toBe(title);
     expect(relaunched.message.text).toBe(wire.text);
     expect(relaunched.message.attachments).toEqual(uploadedAttachments);

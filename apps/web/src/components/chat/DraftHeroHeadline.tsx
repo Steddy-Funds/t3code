@@ -420,26 +420,22 @@ function DraftHeroProjectPicker({
         commitSelection(key);
       }}
     >
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <ComboboxTrigger
-              render={<InlineButton tone="picker" />}
-              // A combobox is named only by attributes, never by the project name inside it.
-              aria-label={triggerLabel}
-              data-draft-project-trigger=""
-              className="pointer-events-auto min-w-0 max-w-full align-baseline"
-            />
-          }
-        >
-          <DraftProjectName value={triggerLabel} singleLine />
-        </TooltipTrigger>
-        {resolvedProjectTitle && !isScratchDraft ? (
-          <TooltipPopup side="top" dir={textDirection(resolvedProjectTitle)}>
-            {resolvedProjectTitle}
-          </TooltipPopup>
-        ) : null}
-      </Tooltip>
+      <SharedTooltipTrigger
+        onlyWhenTruncated
+        disabled={!resolvedProjectTitle || isScratchDraft}
+        label={<span dir={textDirection(triggerLabel)}>{triggerLabel}</span>}
+        render={
+          <ComboboxTrigger
+            render={<InlineButton tone="picker" />}
+            // A combobox is named only by attributes, never by the project name inside it.
+            aria-label={triggerLabel}
+            data-draft-project-trigger=""
+            className="pointer-events-auto min-w-0 max-w-full align-baseline"
+          />
+        }
+      >
+        <DraftProjectName value={triggerLabel} singleLine />
+      </SharedTooltipTrigger>
       <ComboboxPopup
         align="center"
         className="w-72 overflow-hidden"
@@ -493,6 +489,7 @@ function DraftHeroProjectPicker({
                   />
                 ) : null}
                 <SharedTooltipTrigger
+                  onlyWhenTruncated
                   render={<span className="min-w-0 flex-1 text-sm" />}
                   label={label}
                 >

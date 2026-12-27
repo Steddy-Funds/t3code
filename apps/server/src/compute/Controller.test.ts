@@ -1051,6 +1051,11 @@ const bySetting = Effect.fn("compute.bySetting")(function* () {
         ...thread,
         id,
         runtimeMode: id === threadId ? state.runtimeMode : thread.runtimeMode,
+        deletedAt: id === threadId && state.orphaned ? at : null,
+        ...(id === threadId &&
+          state.foreign && {
+            linkOrigin: { sessionId: "link", label: "Laptop", access: "full-access" as const },
+          }),
         lineage: lineageOf(id),
       }),
   };
@@ -1739,6 +1744,83 @@ const childOf = (parentThreadId: ThreadId, child: ThreadId) => ({
   inheritedGrantIds: [ComputeGrantId.make(`setting:${docker.adapterId}`)],
   createdAtMs: now,
 });
+
+it.effect.each(["auto", "narrowed task", "new sandbox", "new sandbox for a task"] as const)(
+  "keeps a sandbox for its starting thread: %s",
+  (reason) =>
+    Effect.gen(function* () {
+      const { service, start, state, store } = yield* roomy;
+      const task = reason === "narrowed task" || reason === "new sandbox for a task";
+      const id = task ? otherId : threadId;
+      if (reason === "auto") state.runtimeMode = "auto";
+      if (task)
+        yield* store.delegations.insert({
+          ...childOf(threadId, id),
+          runtimeMode: reason === "narrowed task" ? "auto" : "full-access",
+        });
+      const { targetName } = yield* service.startSandbox({
+        threadId: id,
+        source: { commit: "a".repeat(40) },
+        fresh: reason.startsWith("new sandbox"),
+        onProgress: () => Effect.void,
+      });
+      assert.equal(targetName, "box 1");
+      assert.equal(yield* start(thirdId), "box 2");
+      assert.equal(yield* start(fourthId), "box 2");
+      const made = (yield* store.operations.provisions(now)).find(
+        ({ value }) => value.threadId === id,
+      );
+      assert.deepInclude(made?.value.quote?.resources, OWN_SIZE);
+      assert.isTrue((yield* store.targets.get(ComputeTargetId.make("box 1")))?.value.unshared);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([threadId, thirdId])(
+  "keeps the current occupants when a thread gets a guest link: %s",
+  (shared) =>
+    Effect.gen(function* () {
+      const { start, service } = yield* roomy;
+      assert.equal(yield* start(threadId), "box 1");
+      assert.equal(yield* start(thirdId), "box 1");
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO orchestration_v2_projection_threads
+        (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at,
+          updated_at, payload_json)
+        VALUES (${shared}, 'project', 't', 'codex', 'full-access', 'default', '', '',
+          '{"guestShare":{"id":"share"}}')`;
+      assert.equal(yield* start(fourthId), "box 2");
+      const stays = shared === threadId ? thirdId : threadId;
+      assert.isNotNull(
+        yield* service.session({ kind: "thread", threadId: stays }, { threadId: stays }),
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["narrowed", "foreign", "orphaned"] as const)(
+  "uses the task's effective permissions for app variables in sandbox commands: %s",
+  (reason) =>
+    Effect.gen(function* () {
+      const { service, start, state, store, requests } = yield* roomy;
+      state.appVariables = { EXAMPLE_SETTING: "example" };
+      yield* store.delegations.insert({
+        ...childOf(threadId, otherId),
+        runtimeMode: reason === "narrowed" ? "auto" : "full-access",
+      });
+      yield* start(otherId);
+      state.foreign = reason === "foreign";
+      state.orphaned = reason === "orphaned";
+      const { binding, revision } = yield* service.binding(other, { threadId: otherId });
+      yield* service.dispatch(other, {
+        threadId: otherId,
+        bindingRevision: revision,
+        clientRequestId: "command",
+        operation: { kind: "exec", cwd: binding!.roots[0]!, command: "true" },
+      });
+      const command = requests.at(-1)?.command;
+      assert.equal(command?.kind, "dispatch");
+      assert.notProperty(command, "environment");
+    }).pipe(Effect.provide(layer)),
+);
 
 it.effect.each(["sbx", "boat"] as const)(
   "has ten threads with tasks of their own share one or two %s sandboxes",

@@ -18,7 +18,10 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { isAutoSettlementCandidate } from "../orchestration-v2/ThreadSettlementService.ts";
 import { forkParked } from "../serverActivation.ts";
+import * as TerminalManager from "../terminal/Manager.ts";
+import * as UserClock from "../userClock/UserClock.ts";
 import { growingPause, keepDelivering } from "./deliveryLoop.ts";
 import { mailReminderMessage } from "./mailReminderMessage.ts";
 import { MAIL_REPLY_ID } from "./mailReplyMessage.ts";
@@ -56,8 +59,10 @@ const isSettled = (thread: OrchestrationV2ThreadShell) =>
 const make = Effect.gen(function* () {
   const store = yield* OutboxStore.OutboxStore;
   const threads = yield* ThreadManagementService.ThreadManagementService;
+  const terminals = yield* TerminalManager.TerminalManager;
 
   const reception = yield* makeThreadReception;
+  const clock = yield* UserClock.UserClock;
   const random = yield* SecureRandom.SecureRandom;
 
   const settle = (turns: ReadonlyArray<OutboxStore.AwaitedTurn>) =>
@@ -124,7 +129,7 @@ const make = Effect.gen(function* () {
       lookAt: DateTime.formatIso(DateTime.add(now, LOOKS_AGAIN_AFTER)),
     } as const;
     if (resultRun === undefined) return goesOn;
-    if (resultRun.status !== "completed") return over;
+    if (run.status !== "completed" && resultRun.status !== "completed") return over;
 
     if (isRunning) return goesOn;
     if ((hasQueued || hasOpenTasks) && isSettled(thread)) return over;
@@ -145,8 +150,11 @@ const make = Effect.gen(function* () {
     return {
       mailId,
       title: envelope.draft.title,
+      waitingReply: OutboxStore.waitingReplyOf(said),
       questions: said.flatMap((each) =>
-        each.by === "agent" ? (each.message.questions ?? []) : [],
+        each.by === "agent" && OutboxStore.inConversation(each)
+          ? (each.message.questions ?? [])
+          : [],
       ),
       replies: said.flatMap((each) =>
         each.by === "user" && messageIds.has(each.id) ? [each.message.reply] : [],
@@ -168,13 +176,22 @@ const make = Effect.gen(function* () {
       );
       return "all_arrived" as const;
     }
-    if (here?.archivedAt === null && here.latestRunStopRequested !== true) {
-      const messageIds = new Set(turns.map(({ messageId }) => messageId));
-      const text = mailReminderMessage(
-        yield* Effect.forEach(mails, (mail) => wordsIn(mail, messageIds)),
+    const messageIds = new Set(turns.map(({ messageId }) => messageId));
+    const timeZone = (yield* clock.current)?.timeZone;
+    const words = Effect.forEach(mails, (mail) => wordsIn(mail, messageIds));
+    if (received !== "nobody" && "moved" in received) {
+      yield* reception.passToMovedThread(
+        received,
+        `${MAIL_REMINDER_ID}${turns[0]!.messageId}`,
+        mailReminderMessage(yield* words, { from: reception.machine, timeZone }),
       );
+    } else if (here?.archivedAt === null && here.latestRunStopRequested !== true) {
+      const text = mailReminderMessage(yield* words, { timeZone });
       const reminder = yield* random.uuidV4();
-      yield* store.claimReminder(turns, reminder).pipe(store.change("fromTurn.claimReminder"));
+      const restoreAt = here.settledAt === null ? null : DateTime.formatIso(here.settledAt);
+      yield* store
+        .claimReminder(turns, reminder, restoreAt)
+        .pipe(store.change("fromTurn.claimReminder"));
       yield* threads.dispatch({
         type: "message.dispatch",
         commandId: reminderCommandId(reminder),
@@ -194,9 +211,63 @@ const make = Effect.gen(function* () {
         },
         dispatchMode: { type: "queue_after_active" },
       });
+      if (restoreAt !== null) return "all_arrived" as const;
     }
     yield* settle(turns);
     return "all_arrived" as const;
+  });
+
+  const afterReminder = Effect.fn("MailFromTurn.afterReminder")(function* (
+    thread: OrchestrationV2ThreadShell,
+    { reminder, restoreAt }: OutboxStore.AwaitedTurn,
+  ) {
+    if (restoreAt === null || reminder === null || thread.handoff != null) return over;
+    const id = MessageId.make(`${MAIL_REMINDER_ID}${reminder}`);
+    const work = yield* workOf(thread, id);
+    if (work === null) return over;
+    const { run, hasOpenTasks, hasQueued, isRunning } = work;
+    if (!isTerminalRunStatus(run.status)) return { is: "going_on", lookAt: null } as const;
+    if (run.status !== "completed" || run.id !== thread.latestRunId) return over;
+    if (hasOpenTasks || hasQueued || isRunning || thread.snoozedUntil != null) return over;
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    if (!isAutoSettlementCandidate(thread, now)) return over;
+    const {
+      thread: { quickActions, composerPanel },
+      messages,
+      nodes,
+      runtimeRequests,
+    } = yield* threads.getThreadRecords(thread.id, ["messages", "nodes", "runtimeRequests"], {
+      messageRunIds: [run.id],
+      messageRoles: ["user"],
+      nodeRunId: run.id,
+      omitSettledLeafNodes: true,
+      runtimeRequestStatuses: ["resolved"],
+    });
+    if (quickActions != null || composerPanel != null) return over;
+    if (messages.some((message) => message.id !== id)) return over;
+    const inRun = new Set(nodes.map(({ id }) => id));
+    if (
+      runtimeRequests.some(
+        ({ nodeId, kind }) =>
+          inRun.has(nodeId) && kind !== "dynamic_tool_call" && kind !== "auth_refresh",
+      )
+    )
+      return over;
+    if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return over;
+    const restore = threads.dispatch({
+      type: "thread.auto-settle",
+      commandId: CommandId.make(`server:mail-reminder:settle:${reminder}`),
+      threadId: thread.id,
+      snapshotAt: thread.updatedAt,
+      settledAt: DateTime.makeUnsafe(restoreAt),
+    });
+    yield* restore.pipe(
+      Effect.catchTags({
+        OrchestratorDispatchError: () => Effect.void,
+        OrchestratorCommandPreviouslyRejectedError: () => Effect.void,
+      }),
+    );
+    return over;
   });
 
   const lookAt = Effect.fn("MailFromTurn.lookAt")(function* (
@@ -206,7 +277,7 @@ const make = Effect.gen(function* () {
     const wasReminded =
       turn.reminder !== null &&
       (yield* reception.acceptedAt(reminderCommandId(turn.reminder))) !== null;
-    const end = wasReminded ? over : yield* endOf(thread, turn);
+    const end = yield* wasReminded ? afterReminder(thread, turn) : endOf(thread, turn);
     switch (end.is) {
       case "unanswered":
         return [{ turn, mail: end.mail }];
@@ -222,9 +293,7 @@ const make = Effect.gen(function* () {
   const lookAtAll = Effect.fn("MailFromTurn.lookAtAll")(function* (threadId: ThreadId) {
     const turns = yield* store.awaitedTurns(threadId).pipe(store.read("fromTurn.awaitedTurns"));
     const thread = yield* threads.getThreadShell(threadId);
-    const isHere =
-      thread !== null && thread.deletedAt === null && thread.handoff?.state !== "departed";
-    if (!isHere) {
+    if (thread === null || thread.deletedAt !== null) {
       yield* settle(turns);
       return "all_arrived" as const;
     }

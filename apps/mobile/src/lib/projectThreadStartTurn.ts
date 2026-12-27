@@ -12,6 +12,7 @@ import {
   type RuntimeMode,
 } from "@t3tools/contracts";
 import {
+  type StartThreadTurnInput,
   deriveThreadTitleSeed,
   threadTitleTextFromPrompt,
 } from "@t3tools/client-runtime/operations";
@@ -22,7 +23,10 @@ import { mSource, msg, plural, part } from "gt-react-native";
 import type { MessageResolver } from "../i18n/messages";
 import type { UploadedMobileAttachment } from "./attachmentUpload";
 
-export interface ProjectThreadStartTurnSpec {
+export interface ProjectThreadStartTurnSpec extends Pick<
+  StartThreadTurnInput,
+  "signingFingerprint" | "answers" | "attachmentHashes"
+> {
   readonly projectId: ProjectId;
   readonly projectCwd: string;
   readonly threadId: string;
@@ -62,6 +66,12 @@ export function buildProjectThreadStartTurnInput(
   const isWorktree = spec.workspaceMode === "worktree";
   return {
     commandId: CommandId.make(spec.commandId),
+    projectId: spec.projectId,
+    ...(spec.signingFingerprint !== undefined
+      ? { signingFingerprint: spec.signingFingerprint }
+      : {}),
+    ...(spec.answers !== undefined ? { answers: spec.answers } : {}),
+    ...(spec.attachmentHashes !== undefined ? { attachmentHashes: spec.attachmentHashes } : {}),
     creationSource: "mobile" as const,
     threadId: ThreadId.make(spec.threadId),
     message: {

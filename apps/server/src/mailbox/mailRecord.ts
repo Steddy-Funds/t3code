@@ -1,5 +1,5 @@
 import {
-  type IsoDateTime,
+  IsoDateTime,
   type MailAgentMessage,
   mailAnsweredQuestions,
   type MailArrival,
@@ -20,7 +20,9 @@ import {
   type MailOrigin,
   type MailReply,
   type MailReplyDraft,
+  MailSaid,
   type MailSummary,
+  MailWaitingReply,
   type MailUserMessage,
   type MailWait,
   type MailWritten,
@@ -65,7 +67,15 @@ export interface PolicyQuestion {
   readonly askedBy: ThreadId;
 }
 
+export const ScheduledReply = Schema.Struct({
+  ...MailSaid.fields,
+  ...MailWaitingReply.fields,
+  at: IsoDateTime,
+});
+export type ScheduledReply = typeof ScheduledReply.Type;
+
 export interface MailRecord {
+  readonly waitingReply: ScheduledReply | null;
   readonly id: MailId;
   readonly keyHash: string;
   readonly revision: number;
@@ -103,6 +113,7 @@ export const admitted = (record: MailRecord, now: IsoDateTime) => ({
 });
 
 export const MailRowSummary = Schema.Struct({
+  waitingReply: Schema.optionalKey(MailWaitingReply),
   kind: MailKind,
   title: Schema.String,
   questionCount: NonNegativeInt,
@@ -212,12 +223,15 @@ export const draftWithoutClick = (
 export const rowSummaryOf = (
   record: Pick<
     MailRecord,
-    "envelope" | "written" | "bundle" | "iconId" | "said" | "policyQuestion"
+    "envelope" | "written" | "bundle" | "iconId" | "said" | "policyQuestion" | "waitingReply"
   >,
 ): typeof MailRowSummary.Type => {
   const { kind, title, risk, amount } = record.envelope.draft;
   return {
     kind,
+    ...(record.waitingReply === null
+      ? {}
+      : { waitingReply: { id: record.waitingReply.id, deliverAt: record.waitingReply.deliverAt } }),
     title: record.written?.title ?? title,
     questionCount: mailOpenAsks(messagesOf(asTheUserSeesIt(record))).questions.length,
     fileCount: agentMessagesOf(record).reduce((count, { files, panel }) => {
@@ -260,6 +274,7 @@ export const mailSummaryOf = ({
     opened,
     ...summary,
     status,
+    ...(standing.state === "open" && standing.broughtBack ? { broughtBack: true } : {}),
     ...(queuedAt === null ? {} : { queuedAt }),
   };
 };

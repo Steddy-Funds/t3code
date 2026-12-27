@@ -459,6 +459,22 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     interactionMode = "default";
   }
   grants = inMode(grants);
+  const joining = (grant: ComputeGrant) => {
+    if (grant.scope.kind !== "sandbox") return null;
+    if (grant.threadId === threadId && !isShared(grant)) return null;
+    const { target } = grant.scope;
+    return bound && sameTarget(bound.target, target) ? null : target;
+  };
+  if (grants.some(joining)) {
+    const closed = (yield* store.grants.withGuests(now)).flatMap(({ value: { scope } }) =>
+      scope.kind === "sandbox" ? [scope.target] : [],
+    );
+    if (closed.length)
+      grants = grants.filter((grant) => {
+        const target = joining(grant);
+        return !target || !closed.some((other) => sameTarget(target, other));
+      });
+  }
   const namespace = fingerprint(
     actor.kind === "client"
       ? ["client", actor.sessionId]

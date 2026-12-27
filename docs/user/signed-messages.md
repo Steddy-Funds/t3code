@@ -1,51 +1,57 @@
 # Signed messages
 
-Sign the messages, answers, approvals, and scheduled prompts you send to agents with a key held on your Mac, and choose which people each machine trusts.
+T3 Code can sign messages automatically on your Mac, iPhone, iPad, or Android device. Each device keeps its own private PGP key. Each connected machine decides which keys it trusts.
 
-## Set up signing
+## Set up a device
 
-Open **Settings → Identity** in the Mac app (or run **Identity settings** from the command palette).
+1. Open **Settings → Identity** and create a signing key with your GitHub username. You can have one key per GitHub account on each device. Choose a default key or pick a different one for a project. **Use default** clears a project choice.
+2. To publish your key, copy the public key, open [GitHub’s GPG key page](https://github.com/settings/gpg/new), and check that you’re signed in to the right account. Paste the key and save it. On Mac, T3 Code copies the public key and opens GitHub when you create it. Check the key in **Identity** to see when it appears on GitHub.
+3. Check which machines trust this key. Publishing makes it easier to find the key. You can also pin a first key and sign without publishing it.
 
-1. **Create a key**: Enter your GitHub username and select **Create signing key**. T3 Code creates a signing key protected by your Mac’s Keychain, copies the public key to your clipboard, and opens GitHub's GPG key page so you can add it. When GitHub serves the key, the row shows **On GitHub**. You can also pin the key and sign messages without adding it to GitHub.
-2. **Pin your machines**: Select **Pin on N machines**, check the key fingerprint and the machines listed, and confirm. Each machine updates only after its server accepts the pin. Approve the pin on your Mac too. If you cancel Touch ID, choose **Try again** to finish on the Mac without pinning the servers twice. Machines that are offline, need an update, lack permission, or are already pinned to another key stay listed in their own rows so you can retry them later.
-3. **Require signed messages (optional)**: Turn on **Signed only** for any machine that has a pinned key. That machine refuses unsigned messages, answers, and approvals, including those sent from a phone or a browser. Mail replies stay unsigned and wait while **Signed only** is on: they are not lost and arrive once you turn **Signed only** off. Agents continue to work.
-4. **Trust other people (optional)**: Under **People**, select **Add person**, enter their GitHub username, and pick their key by fingerprint. Your Mac signs the key update and offers to apply it to your other pinned machines.
+If you turn on biometric protection for a mobile key, your device asks you to authenticate each time you sign, including when you send a message.
 
-You can hold one signing key per GitHub account, pick a default under **Sign with**, and set a different key per project.
+## Trust a key on your machines
 
-In a browser, **Settings → Identity** shows your pinned keys, machines, trusted people, and unsigned messages, while key creation and signing stay in the Mac app. In the mobile apps, you can change **Signed only** for each machine in the server’s thread settings.
+**Starting with an empty machine?** In **Identity**, select the machines where you want to pin your first key. Compare the full fingerprint and confirm. If you use several machines, pin the same first key on each one. On Mac, approve the local pin too. If you cancel Touch ID, choose **Try again** to finish on the Mac without pinning the servers twice.
+
+**Adding a phone to machines that already trust your Mac?** Publish the phone’s public key. On the trusted Mac, open **Settings → Identity → People → Add person**. Look up your GitHub username, match the full fingerprint with the phone, and use the same name as your existing entry. Approve the addition with your trusted Mac key. Both device keys can belong to you.
+
+You can also endorse another person’s key from a trusted device. Sync signed additions and removals to the other machines and check each result. Retry offline machines when they reconnect. Manual pins stay on the machine where you made them. If a machine first trusted the signing key after you endorsed another key, approve the addition again there.
+
+To require a trusted signature, turn on **Signed only** for a machine with a trusted person key. That machine refuses unsigned messages, answers, and approvals. Mail replies wait until you turn **Signed only** off. Agents continue to work.
+
+In a browser, **Settings → Identity** shows your machines, keys, trusted people, and unsigned messages. Use the Mac or mobile app to sign.
 
 ## What gets signed
 
-- **Messages and queued edits**: Sending or editing a queued message from the Mac app signs the text, attachments, target thread, and what it replies to. If an agent edits a queued message, the signature is removed and the model is told an agent changed it.
-- **Answers and approvals**: Answering a question card or responding to an approval request from the Mac app signs your response together with a hash of the exact question, options, or approval details shown on screen. Plain cancel or decline actions without feedback still work even when **Signed only** is on.
-- **Scheduled prompts**: Saving a scheduled task from the Mac app signs its prompt text (or prompt template for webhook tasks). The signature covers the prompt words—not the schedule, timing, target thread, or incoming webhook payload data. Editing the prompt without re-signing, or an agent updating the task, clears the signature.
-- **Copying and quoting**: Copying a signed message puts a verifiable block on the clipboard so pasting it into another T3 composer attaches a quote chip. Run **Copy for gpg** from the message menu or command palette to copy a standard PGP clearsigned block you can check with `gpg --verify`.
+- **Messages and queued edits** cover the words you send, attachments, target thread, and what you reply to, including in side chats. Dictation signs the final text after your edits. A voice message includes the recording itself, even when you send it without text. If an agent edits a queued message, the signature is removed and the model is told an agent changed it.
+- **Answers and approvals** cover your response and the exact question, options, or approval details you saw. You can still cancel or decline without feedback when **Signed only** is on.
+- **Scheduled prompts** cover the prompt or webhook prompt template and the task ID. Timing, target thread, and incoming webhook data are outside the signature. Editing the prompt without signing again or having an agent update the task clears the signature.
+- **Copying and quoting** a signed message carries its proof into another T3 Code composer as a quote. Use **Copy for gpg** to copy a block you can check with `gpg --verify`.
+
+## Sign an earlier message
+
+On mobile, tap the unsigned mark beside your message, or open **Settings → Identity → Unsigned messages** and select a message. Choose **Load more** for older messages. On Mac, use the message menu or **Identity → Your messages → Unsigned messages**.
+
+Review the words and attached files, then select **Sign this**. The message keeps its original sent time and shows when you signed it. Signing leaves the message in place and doesn’t send it to the agent again.
+
+The machine must trust your signing key. Pending messages, guest messages, scheduled runs, mail replies, and agent-edited text aren’t eligible. If the message or its files changed, refresh and review the message again.
 
 ## What the marks mean
 
-- **Signed**: The message matches a key trusted by the machine and its signature verified.
-- **Unsigned**: The message was sent without a signature, such as from a phone, a browser, a mail reply, or before signing was set up. In the Mac app, open **Settings → Identity → Your messages → Unsigned messages** to open a thread or sign an individual message after the fact (guest messages, scheduled runs, and agent-edited text are not offered).
-- **Unknown key**: This machine doesn’t trust the key. That alone doesn’t mean the message changed.
-- **Invalid signature**: The signature doesn’t match the signed content, or the key was removed before this machine checked the message. The message or its attachments may have changed.
-- **Withdrawn or replaced**: The signer later signed a retraction or replacement for that message. Use **Notify** to let active threads that quoted it know; settled threads stay settled.
-- **Recovery break**: A key was pinned by hand on a machine that already had trusted keys. The break stays in the machine's key log.
+- **Signed** means the machine verified the signature with a trusted key.
+- **Unsigned** means the message arrived without a signature, for example from a browser or before you set up signing.
+- **Unknown key** means the machine doesn’t trust this key. That alone doesn’t mean the message changed.
+- **Invalid signature** means the signature doesn’t match the content or the key was removed before the machine checked it.
+- **Withdrawn or replaced** means the signer later signed a retraction or replacement. On Mac, use **Notify** to tell active threads that quoted it. Settled threads stay settled.
+- **Recovery break** records a manual pin on a machine that already had a key history.
 
-## What a signature proves and what it doesn't
+A signature shows that someone with access to the private key signed the content. It can’t tell you who was holding the device, who originally wrote pasted text, or whether an agent followed the instruction. Signing doesn’t encrypt your messages.
 
-For messages, answers, and approvals, a valid signature proves that the holder of the corresponding private key signed those exact words, attachments, and target thread, and that the receiving machine trusted that key. For scheduled prompts, a valid signature proves the prompt words and task ID—not the schedule, timing, target thread, or incoming webhook payload.
+## Replace or remove a key
 
-A signature does not prove:
+To rotate a key you still have, replace it in **Identity**. The current key signs the addition of its replacement and its own removal. Publish the new public key if you use GitHub, and check for pending updates on each machine. On Mac, select **Finish replacing** if a replacement stopped halfway.
 
-- That the person is physically at the Mac (anyone who can unlock that Mac can sign with its key).
-- That text pasted or quoted from somewhere else came from the person mentioned in it.
-- That an agent followed the instruction.
-- Privacy or encryption: signing proves authorship and integrity, not secrecy.
+Removing trust on a machine and deleting a private key from a device are separate actions. Messages a machine verified before removal stay valid and show the removal date. Messages first checked afterward show as invalid. Deleting the private key means you can no longer sign with it.
 
-## If you replace or lose a key
-
-To rotate a key you still have on your Mac, select **Replace** on its row. Your current key signs the new one in and is then removed, so your machines—including ones that reconnect later—pick up the new key without pinning by hand. Put the new public key on GitHub the usual way. If a replacement stops halfway, select **Finish replacing** on the same row.
-
-To remove a key without replacing it, select the remove button on the Mac. Messages this machine checked before removal stay valid and show when you removed it; messages first checked after removal show as invalid with the key's person and removal date. Check each machine for pending removals. If another of your keys is still trusted there, it can sign the addition of your next key.
-
-On your new Mac, open **Settings → Identity**, create a new signing key, and select **Pin a new key** (or **Pin again** on each machine). Pinning by hand replaces the trust anchor on each selected machine and records a **Recovery break** in its key log so the reset stays visible.
+If you lose a device, use another trusted key to remove the lost key and endorse a replacement. If you have no trusted key left, create a key on your new device and pin it manually on each machine. This leaves a permanent **Recovery break** in each machine’s key log.

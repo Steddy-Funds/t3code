@@ -2033,6 +2033,7 @@ export function PullRequestDetailPanel({
                       className="size-3 shrink-0 opacity-60"
                     />
                     <SharedTooltipTrigger
+                      onlyWhenTruncated
                       render={
                         <code className="flex min-w-0 flex-1">
                           <MiddleTruncate value={detail.headBranch} showTitle={false} />

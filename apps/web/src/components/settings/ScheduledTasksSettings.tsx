@@ -198,7 +198,6 @@ import {
 import {
   Dialog,
   DialogClose,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -218,6 +217,7 @@ import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
 } from "./settingsLayout";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { WithSettingsHelp } from "./SettingsHelp";
 
 const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 const WEEKDAY_SHORT = [
@@ -329,17 +329,18 @@ function WebhookFiltersField({
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0 space-y-1">
-          <Label>
-            <T>Filters</T>
-          </Label>
-          <p className="text-sm text-muted-foreground">
+        <WithSettingsHelp
+          help={
             <T>
               Run only when every filter matches. Other requests are logged as filtered. Separate
               “is one of” values with commas; a value can't contain a comma.
             </T>
-          </p>
-        </div>
+          }
+        >
+          <Label>
+            <T>Filters</T>
+          </Label>
+        </WithSettingsHelp>
         <Button
           className="shrink-0"
           variant="outline"
@@ -417,23 +418,28 @@ function WebhookFiltersField({
 
 function Field({
   label,
+  help,
   hint,
   htmlFor,
   children,
 }: {
   label: string;
   hint?: string;
+  help?: ReactNode;
   htmlFor?: string;
   children: ReactNode;
 }) {
+  const fieldLabel = <Label htmlFor={htmlFor}>{label}</Label>;
   return (
     <div className="space-y-1.5">
-      <Label className="flex items-baseline justify-between" htmlFor={htmlFor}>
-        <span>{label}</span>
+      <div className="flex items-baseline justify-between gap-2">
+        {help ? <WithSettingsHelp help={help}>{fieldLabel}</WithSettingsHelp> : fieldLabel}
         {hint ? (
-          <span className="font-normal text-2xs text-muted-foreground/80">{hint}</span>
+          <label htmlFor={htmlFor} className="font-normal text-2xs text-muted-foreground/80">
+            {hint}
+          </label>
         ) : null}
-      </Label>
+      </div>
       {children}
     </div>
   );
@@ -746,6 +752,7 @@ function ScheduledTaskEnvironmentList({
           );
           return (
             <SharedTooltipTrigger
+              onlyWhenTruncated
               key={label}
               render={
                 <p
@@ -1397,9 +1404,6 @@ function WebhookDeliveriesDialog({
               Deliveries · <Var>{taskTitle}</Var>
             </T>
           </DialogTitle>
-          <DialogDescription>
-            <T>Recent requests to this task's webhook URL.</T>
-          </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
@@ -2323,12 +2327,6 @@ function ScheduledTaskEditorForm({
     <>
       <DialogHeader>
         <DialogTitle>{draft.editingId ? gt`Edit task` : gt`New task`}</DialogTitle>
-        <DialogDescription>
-          <T>
-            Run a prompt automatically on an interval, at a fixed time, once at a set date, when a
-            webhook is called, or when this machine's load crosses a threshold.
-          </T>
-        </DialogDescription>
       </DialogHeader>
 
       <DialogPanel>
@@ -2458,6 +2456,7 @@ function ScheduledTaskEditorForm({
           environment?.serverConfig?.environment.capabilities.scheduledTaskSendMode === true ? (
             <Field
               label={gt({ context: "how a scheduled task sends its prompt" })`Delivery`}
+              help={messages(SCHEDULED_TASK_SEND_MODE_COPY[draft.sendMode].description)}
               htmlFor="scheduled-task-send-mode"
             >
               <Select
@@ -2483,9 +2482,6 @@ function ScheduledTaskEditorForm({
                   ))}
                 </SelectPopup>
               </Select>
-              <p className="text-xs text-muted-foreground">
-                {messages(SCHEDULED_TASK_SEND_MODE_COPY[draft.sendMode].description)}
-              </p>
             </Field>
           ) : null}
 
@@ -2823,6 +2819,7 @@ function ScheduledTaskEditorForm({
                 />
                 <Field
                   label={gt`Duplicate request key`}
+                  help={<T>Requests with the same key run only once within 7 days.</T>}
                   hint={gt`template, optional`}
                   htmlFor="scheduled-task-replay-key"
                 >
@@ -2835,9 +2832,7 @@ function ScheduledTaskEditorForm({
                     }
                   />
                 </Field>
-                <p className="text-xs text-muted-foreground">
-                  <T>Requests with the same key run only once within 7 days.</T>
-                </p>
+
                 <Field
                   label={gt`Coalesce key`}
                   hint={gt`template, optional`}
@@ -2854,6 +2849,12 @@ function ScheduledTaskEditorForm({
                 </Field>
                 <Field
                   label={gt`Coalesce window`}
+                  help={
+                    <T>
+                      Coalescing runs the latest payload once when the window from the first
+                      delivery closes. Empty keys run normally.
+                    </T>
+                  }
                   hint={gt`seconds, 10–3600`}
                   htmlFor="scheduled-task-coalesce-window"
                 >
@@ -2873,21 +2874,15 @@ function ScheduledTaskEditorForm({
                     }
                   />
                 </Field>
-                <p className="text-xs text-muted-foreground">
-                  <T>
-                    Coalescing runs the latest payload once when the window from the first delivery
-                    closes. Empty keys run normally.
-                  </T>
-                </p>
+
                 <div className="flex items-center justify-between gap-4">
-                  <div className="min-w-0 space-y-1">
+                  <WithSettingsHelp
+                    help={<T>Reject requests without a valid HMAC-SHA256 signature of the body.</T>}
+                  >
                     <Label htmlFor="scheduled-task-signature">
                       <T>Require signature</T>
                     </Label>
-                    <p className="text-sm text-muted-foreground">
-                      <T>Reject requests without a valid HMAC-SHA256 signature of the body.</T>
-                    </p>
-                  </div>
+                  </WithSettingsHelp>
                   <Switch
                     id="scheduled-task-signature"
                     checked={draft.signatureEnabled}
@@ -2975,14 +2970,13 @@ function ScheduledTaskEditorForm({
                   }
                 />
                 <div className="flex items-center justify-between gap-4">
-                  <div className="min-w-0 space-y-1">
+                  <WithSettingsHelp
+                    help={gt`Runs once, then waits for this before it can run again. Off: when the condition stops holding.`}
+                  >
                     <Label htmlFor="scheduled-task-load-clear">
                       <T>Clear condition</T>
                     </Label>
-                    <p className="text-sm text-muted-foreground">
-                      {gt`Runs once, then waits for this before it can run again. Off: when the condition stops holding.`}
-                    </p>
-                  </div>
+                  </WithSettingsHelp>
                   <Switch
                     id="scheduled-task-load-clear"
                     checked={draft.load.clearEnabled}
@@ -3126,17 +3120,14 @@ function ScheduledTaskEditorForm({
           ) : null}
 
           <div className="flex items-center justify-between gap-4">
-            <div className="min-w-0 space-y-1">
+            <WithSettingsHelp help={<T>Disabled tasks stay saved but do not run.</T>}>
               <Label htmlFor="scheduled-task-enabled">
                 <T>Enabled</T>
               </Label>
-              <p id="scheduled-task-enabled-description" className="text-sm text-muted-foreground">
-                <T>Disabled tasks stay saved but do not run.</T>
-              </p>
-            </div>
+            </WithSettingsHelp>
             <Switch
               id="scheduled-task-enabled"
-              aria-describedby="scheduled-task-enabled-description"
+
               checked={draft.enabled}
               onCheckedChange={(enabled) => setDraft((current) => ({ ...current, enabled }))}
             />

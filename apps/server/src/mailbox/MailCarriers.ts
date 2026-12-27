@@ -67,11 +67,7 @@ const make = Effect.gen(function* () {
         );
     }),
     answers: (request) => arrivals.answers(request).pipe(asCarried),
-    withdraw: (request) =>
-      arrivals.withdraw(request).pipe(
-        asCarried,
-        Effect.map((outcome) => ({ outcome })),
-      ),
+    withdraw: (request) => arrivals.withdraw(request).pipe(asCarried),
     userWords: (request) => userWords.find(request).pipe(asCarried),
   };
 

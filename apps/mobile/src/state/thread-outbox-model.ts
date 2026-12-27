@@ -17,6 +17,7 @@ import {
   ProjectId,
   ProviderInteractionMode,
   RuntimeMode,
+  SignedAnswerRef,
   ThreadId,
   ReaderClock,
   ThreadQuickActions,
@@ -33,7 +34,9 @@ import {
 } from "@t3tools/client-runtime/state/thread-outbox";
 import * as Schema from "effect/Schema";
 import { normalizeQueuedCodexEffort } from "@t3tools/shared/model";
-import { quickActionMessage } from "@t3tools/shared/quickActions";
+import { quickActionMessage, quickActionMessageForClick } from "@t3tools/shared/quickActions";
+import { captureSignedAnswers, type AnswerableMessage } from "@t3tools/client-runtime/operations";
+import type { SigningSendState } from "@t3tools/client-runtime/signed-message-ui";
 
 export {
   resolveThreadOutboxDeliveryAction,
@@ -76,6 +79,9 @@ export const QueuedThreadMessageSchema = Schema.Struct({
   messageId: MessageId,
   commandId: CommandId,
   text: Schema.String,
+  projectId: Schema.optional(ProjectId),
+  signingFingerprint: Schema.optional(Schema.String.check(Schema.isPattern(/^[0-9A-F]{40}$/))),
+  answers: Schema.optional(Schema.Array(SignedAnswerRef)),
   restoreToDraft: Schema.optional(Schema.Boolean),
   context: Schema.optional(OrchestrationMessageContext),
   attachments: Schema.Array(DraftComposerAttachmentSchema),
@@ -136,6 +142,9 @@ export interface QueuedThreadMessage {
   readonly messageId: MessageId;
   readonly commandId: CommandId;
   readonly text: string;
+  readonly projectId?: ProjectId;
+  readonly signingFingerprint?: string;
+  readonly answers?: ReadonlyArray<SignedAnswerRef>;
   readonly restoreToDraft?: boolean;
   readonly context?: OrchestrationMessageContext;
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
@@ -151,6 +160,35 @@ export interface QueuedThreadMessage {
   readonly quickAction?: QueuedQuickAction;
   readonly creation?: QueuedThreadCreation;
   readonly createdAt: string;
+}
+
+export function captureSubmissionSigning(
+  signing: Exclude<SigningSendState, { status: "blocked" }>,
+  projectId: ProjectId,
+  submission: {
+    readonly text: string;
+    readonly context?: OrchestrationMessageContext | undefined;
+    readonly quickAction?: QueuedQuickAction | undefined;
+  },
+  messages?: ReadonlyArray<AnswerableMessage>,
+) {
+  const { quickAction } = submission;
+  const content = quickAction
+    ? (quickActionMessageForClick({
+        ...quickAction.reading,
+        offer: quickAction.offer,
+        actionId: quickAction.action.id,
+        clock: quickAction.clock,
+        typed: submission.text,
+        context: submission.context,
+      }) ?? submission)
+    : submission;
+  const answers = captureSignedAnswers(messages)(content.context, content.text);
+  return {
+    projectId,
+    ...(signing.status === "unsigned" ? {} : { signingFingerprint: signing.signingFingerprint }),
+    ...(answers ? { answers } : {}),
+  };
 }
 
 export const sentMessageContent = (

@@ -561,6 +561,11 @@
   "a5d0450a81e31cfa": "Cole o segredo",
   "5b9acf8a434c232e": "Salvo com segurança e mantido privado",
   "383ec0d25615ca90": ["Use uma referência do 1Password como ", ["example"], "."],
+  "897901a9c1446434": "This server requires a trusted signing key.",
+  "e81e6778bd373429": "Loading signing keys…",
+  "a6c2c87282b95535": "Could not access the selected signing key.",
+  "0405d98ddc83d540": "This server does not trust the selected signing key.",
+  "cbaf0279d15ea7d9": "Could not verify the signing key with this server.",
   "bd2380a09a89996f": "Não foi possível ler a assinatura.",
   "5a3199383b33a5d9": "O texto ou a assinatura foi alterado após a assinatura",
   "76f495b505cb33de": "Assinado para outro tópico ou servidor.",
@@ -584,7 +589,7 @@
   "1487e84c43224b5b": "Enviado por um agente, segundo declaração própria",
   "8229f20f53ade866": "Enviado pelo servidor, segundo declaração própria",
   "101e6795aaed2724": "Origem desconhecida",
-  "4304f3ced19b36b9": "Este servidor aceita apenas mensagens assinadas. Envie pelo app do Mac para assinar.",
+  "b78089f367f799c4": "This server requires a trusted signing key. Check Identity in Settings.",
   "58fa4651274543f5": "Este servidor aceita apenas mensagens assinadas.",
   "cdc35d2f14abaed2": "Sua chave de assinatura não está fixada neste servidor.",
   "08d3a1bd16f4c921": "Citação",
@@ -3167,6 +3172,7 @@
   "6fe2a1d2cdd2b639": "Ele pode estar sobrecarregado, em repouso ou fora da rede.",
   "8926458a96d123cb": "Essa ação rápida não está mais disponível. Nada foi enviado.",
   "94bf1f38fc8b649e": [["host"], " não confirmou a mensagem em 60 segundos."],
+  "2367b0c70e0caa36": "Could not sign this message with the selected key.",
   "43f8b64a91308514": "URL do Git",
   "6e7f53f8debf9323": "URL",
   "ea08b989910e23f7": "Digite o nome completo no formato proprietário/repositório.",
@@ -7384,6 +7390,7 @@
   "bc426d9d8f686f71": "Nenhum turno concluído ainda.",
   "2c7dd1701c1e4878": "O provedor gravou o conteúdo do arquivo sem um diff.",
   "7af7238975f15a8f": "Carregando código...",
+  "d7f062d278bebcdc": "Clique onde você quer digitar",
   "0b9f7b7a24d4faf3": ["Máquina, ", ["label"]],
   "6f06b922ea9c03e7": "Máquina fora deste app",
   "ad68fc61081a248e": "VM na nuvem",
@@ -10559,6 +10566,7 @@
   "6a15ab9d4cc9d3ec": "Texto copiado",
   "c6897ec42f74d0ff": "Não foi possível preparar a mensagem para assinatura.",
   "78b1d51a9ff5c383": "O servidor retornou uma mensagem diferente da exibida na tela. A assinatura foi cancelada.",
+  "e9be5ee3eb967461": "This message changed. Refresh to review it again.",
   "edd7b87a2f992c82": "Não foi possível assinar esta mensagem.",
   "bf9777ec72358bba": "Não foi possível salvar a assinatura neste servidor.",
   "6ce23518d5bae6ea": "Mensagem assinada",
@@ -16539,7 +16547,6 @@
     ["environment"],
     ", em Configurações → Compartilhamento e acesso ou com `t3 auth pairing create`, e insira-o aqui."
   ],
-  "b8202934a70c3f04": "Parear outro ambiente com este cliente.",
   "6376c778fad07067": "Informe o host do backend e um código de pareamento.",
   "b9ef8b708adba03c": "Usa a configuração SSH local, o agent e túneis para o backend.",
   "e147ee6a5a38e6cd": "Host",
@@ -16786,7 +16793,6 @@
   "1565dfce5dec4b82": "Criar link de pareamento",
   "b40e476b23c85e10": "Gera um link de uso único que outro dispositivo pode usar para parear com este backend como cliente autorizado.",
   "f9688fef8cc2ff10": "Rótulo do cliente (opcional)",
-  "f65d50129cd76fd7": "Limite o que o cliente pareado pode fazer.",
   "4e3d361728cb9b37": "Somente leitura",
   "e9b142be5c4b1e9a": "Selecione pelo menos uma permissão.",
   "3ac47fc45cfe7327": "Este cliente pode criar ou revogar o acesso de outros dispositivos.",
@@ -16826,7 +16832,6 @@
   "d35e3d78db4d3e28": "Avançado (um ambiente)",
   "e0bb6906c1845d91": "Configurar a atividade em segundo plano avançada",
   "af663e8520bb5888": "Atividade em segundo plano",
-  "26684694c93ae9bd": "Ajuste a política de energia compartilhada e os intervalos em segundo plano que a alimentam.",
   "e05df18a60c4310e": "Política compartilhada",
   "1a242d5421628927": "Controla se o trabalho em segundo plano pode rodar depois que um intervalo inscrito dispara.",
   "77fdf9a4e5c0285d": "Atualiza o status dos branches remotos em segundo plano.",
@@ -16988,7 +16993,6 @@
     "."
   ],
   "2860d54cde04d33f": "Importando cookies",
-  "81149d282e60295a": "Isso pode levar um momento.",
   "f207560eef7a6e83": "Importando…",
   "cc8e87df9bd2d18f": [
     "Verificando ",
@@ -17132,7 +17136,6 @@
   "0dc44541671c825b": ["Referência da chave de API da ", ["company"]],
   "3bb51add3e84fb82": "Informe a chave de API",
   "715783d9968a9d2d": "Informe uma chave de API, não uma URL nem uma referência de segredo.",
-  "8edea18701ee8b41": "Atualizar a chave mantém o ditado ativado.",
   "92c8d5032c9246f6": "Deixe em branco para manter a chave salva.",
   "822380c2ff0a8309": ["Remover a chave da ", ["company"], "?"],
   "4be7d75a16e7a2a4": ["Gerenciar a chave da ", ["company"]],
@@ -18796,7 +18799,6 @@
   "29095c755b4a1320": "Existe um t3.json neste checkout, mas ele não pode ser analisado, então todas as ações e ícones que ele declara são ignorados. Verifique a sintaxe JSON e os valores dos ícones.",
   "df4cf566c6d08a4b": "Importar scripts",
   "2aaeffe4fe3d29d7": "Importar do t3.json",
-  "84f1752d64c3152e": "Adiciona as ações declaradas por este checkout sem editá-las antes.",
   "7802c1a28d81ded4": "Este provedor não está disponível neste ambiente.",
   "ac497701853768ee": [["provider"], " está desativado."],
   "200ff55eaf23c2f1": [["provider"], " está indisponível."],
@@ -18865,7 +18867,6 @@
   "226f216d4807b637": "Emoji personalizado",
   "38961df1c9b91935": "Cole um emoji",
   "19fd1473d84aba97": "Escolher ícone do projeto",
-  "c2bc67f3ce7ee110": "Escolha um ícone, emoji ou monograma.",
   "9aea02b654162049": "Ícones",
   "78f6d1e1dbb5b986": "Emoji",
   "094ddd39c2536c8d": "Monograma",
@@ -19935,7 +19936,6 @@
       "v": "v"
     }
   ],
-  "9bb9879a90bfb76d": "Requisições recentes à URL do webhook desta tarefa.",
   "53f3f42caf314bb9": "Carregando entrega…",
   "f906d0b2fa139ae0": "Assinatura verificada",
   "5cc9980a293fe634": "Carregando entregas…",
@@ -20612,7 +20612,6 @@
   "51b6768e2444e508": "Ajustar a cada conversa",
   "d2bbafbd1f0b3c3f": "Personalizar",
   "d09966287c279086": "Linhas de thread da barra lateral",
-  "7d30d1a52baa9b9e": "Escolha o que cada linha de conversa mostra e onde.",
   "6d49999f19231b80": "Redefinir",
   "5a0b65cefe9ba43f": "Disposição · arraste os itens para movê-los",
   "7a867ef413c4517b": "Espaçador",
@@ -20814,7 +20813,6 @@
   "065d4e8c98bf7fd1": "Reinstalar assistente",
   "96f626130ea0ccc5": "A captura precisa de atenção. Volte para verificar o acesso.",
   "435b1ca4e061c17d": "Não foi possível concluir esta etapa. Tente novamente ou veja Avançado para obter ajuda.",
-  "cb2d986e3d65b30a": "Incluído no T3 Code. Não é preciso baixar nada.",
   "e67452f247cc5272": "Desativar extensão",
   "199401965e68b97b": "Remover assistente de captura",
   "1da20f6040c60f86": [
@@ -20895,25 +20893,6 @@
     },
     " ",
     "no host do servidor e depois faça uma nova varredura para escolher as contas aqui."
-  ],
-  "420e82a6bb74e4f0": [
-    "Escolha qual login do",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "cada host ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    " usa ou desative um host."
   ],
   "9e8b725de0072098": "Conectado como",
   "ecb9684abcb07322": [
@@ -24618,7 +24597,6 @@
   "afbadb4e8f9cf280": "Conclua o login no OpenRouter e depois volte aqui.",
   "394673f8222519ae": "ou cole uma chave de API",
   "06b1ecea7b15828d": ["Ler respostas em voz alta com ", ["name"], "?"],
-  "bee4ec4cd3cfddf7": "Atualizar a chave mantém a leitura em voz alta ativada.",
   "d714166664a03cf0": [
     "Todos que usam ",
     {
@@ -24933,7 +24911,6 @@
   "eaf3beb8101eccd9": "Nenhuma opção selecionada",
   "6a1d62b29c4562f0": "Os recursos do Labs não são estáveis",
   "d35a2f7b216acf35": "Tudo no Labs ainda está em desenvolvimento. Estes recursos podem mudar, quebrar ou sumir em qualquer atualização, e alguns agem sobre suas threads e máquinas.",
-  "66825eec862c9c1c": "Ative apenas o que você quiser testar. Você pode desativar qualquer um deles aqui depois.",
   "454bb336dd9f898e": "Voltar",
   "0cba1f5dd57f69fe": "Entendi",
   "7fb7ec3e37bcad13": "Não foi possível salvar. Tente novamente.",
@@ -25169,7 +25146,6 @@
   "aaa9c9ba42349d8f": ["Remover substituição de ", ["name"]],
   "a53fb5c2c4ea1862": "Conta padrão",
   "db7510b9fd01d062": "Substituições",
-  "4b0d04596075e4c8": "Todos os repositórios usam a conta padrão. Adicione uma substituição para usar outro login em um proprietário ou repositório.",
   "1c62629150f90c20": "Todos os repositórios deste proprietário",
   "d474542c17ada902": "Adicionar substituição",
   "ba80d9c0b16586dc": ["Every ", ["unit"]],
@@ -26287,7 +26263,6 @@
   "a362aad61a8d65a2": "Any",
   "1d33e1f4145f6407": "Runs once, then waits for this before it can run again. Off: when the condition stops holding.",
   "8b6109221d71e961": "Clear when",
-  "deef7832461c4c42": "Run a prompt automatically on an interval, at a fixed time, once at a set date, when a webhook is called, or when this machine's load crosses a threshold.",
   "166f3f1dff2a75c0": "On load",
   "e74492ca70b1b99c": "Clear condition",
   "3361e0ac2e95dc73": "Browser · Cloudflare Browser Run",
@@ -28881,6 +28856,7 @@
   "7a1b563637e91f13": "Adiar por",
   "0199b556ba125874": "Adiar",
   "1656d4d1c5ec967b": "Adiar",
+  "c9e26432c4ed874e": ["Resposta prevista ", ["when"]],
   "841005f07ce84d4d": ["\"", ["mail"], "\": não adiada"],
   "9af34eeec7d2d597": "Não foi possível adiar a mensagem",
   "6899b043726cca2a": "Esse horário já passou. Escolha outro.",

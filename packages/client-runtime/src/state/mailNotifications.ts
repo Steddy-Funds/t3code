@@ -27,11 +27,16 @@ export function newWaitingMails(
     return { snapshot, arrived: [] };
   }
   const arrived = next.mails.filter((mail) => {
-    if (mail.status.state !== "open") return false;
+    if (mail.status.state !== "open" || mail.broughtBack) return false;
     const before = previous.states.get(mail.id);
-    if (before?.status.state === "delayed") return mail.queuedAt === before.status.until;
-    if (before?.status.state === "held") return mail.queuedAt !== before.queuedAt;
-    return before?.status.state !== "open";
+    if (
+      before === undefined ||
+      before.status.state === "incoming" ||
+      before.status.state === "closed"
+    )
+      return true;
+    if (before.status.state === "delayed") return mail.queuedAt === before.status.until;
+    return mail.queuedAt !== before.queuedAt;
   });
   return { snapshot, arrived };
 }

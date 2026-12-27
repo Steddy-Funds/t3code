@@ -317,10 +317,6 @@ export function CloudVoiceConfiguration({
         <p className="text-sm text-muted-foreground">
           {source?.invalidReferenceMessage ?? gt`Enter an API key, not a URL or secret reference.`}
         </p>
-      ) : active && !routed ? (
-        <p className="text-sm text-muted-foreground">
-          {gt`Updating the key keeps dictation enabled.`}
-        </p>
       ) : routed && saved ? (
         <p className="text-sm text-muted-foreground">{gt`Leave blank to keep the saved key.`}</p>
       ) : null}

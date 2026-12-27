@@ -9,6 +9,7 @@ import alarmUrl from "./assets/pin-sound-alarm.mp3";
 import bellUrl from "./assets/pin-sound-bell.mp3";
 import chimeUrl from "./assets/pin-sound-chime.mp3";
 import knockUrl from "./assets/pin-sound-knock.mp3";
+import { typingPlace } from "./lib/typingPlace";
 
 type NotificationMode = ClientSettings["notificationMode"];
 export const NOTIFICATION_MODE_LABELS = {
@@ -55,6 +56,7 @@ export function showBackgroundNotification(options: {
     });
     notification.addEventListener("click", () => {
       notification.close();
+      typingPlace(window).userIsHere();
       window.focus();
       void window.desktopBridge?.revealWindow().catch(() => undefined);
       options.onClick?.();

@@ -209,6 +209,9 @@ export function SnapShotSetupDialog({
         : state.mode === "portal"
           ? gt`Choose your keys, then approve the permission prompt if asked.`
           : gt`Use both Shift keys, or record a different shortcut.`;
+  const canDisableExtension =
+    step === "access" && backend === "gnome" && extension?.status === "enabled";
+  const canRemoveHelper = step === "access" && helperBackend && helper?.status !== "not-installed";
   const stepIndex = SETUP_STEPS.findIndex(({ id }) => id === step);
   const details = [
     ...new Set(
@@ -349,7 +352,7 @@ export function SnapShotSetupDialog({
                 <T>Couldn't finish this step. Try again or check Advanced for help.</T>
               </p>
             ) : null}
-            {details.length > 0 || (step === "access" && (backend === "gnome" || helperBackend)) ? (
+            {details.length > 0 || canDisableExtension || canRemoveHelper ? (
               <details className="text-xs text-muted-foreground">
                 <summary className="cursor-pointer">
                   <T>Advanced</T>
@@ -360,12 +363,8 @@ export function SnapShotSetupDialog({
                       {detail}
                     </p>
                   ))}
-                  {step === "access" && (backend === "gnome" || helperBackend) ? (
-                    <p>
-                      <T>Included with T3 Code. No download needed.</T>
-                    </p>
-                  ) : null}
-                  {step === "access" && backend === "gnome" && extension?.status === "enabled" ? (
+
+                  {canDisableExtension ? (
                     <Button
                       size="xs"
                       variant="ghost"
@@ -375,7 +374,7 @@ export function SnapShotSetupDialog({
                       <T>Disable extension</T>
                     </Button>
                   ) : null}
-                  {step === "access" && helperBackend && helper?.status !== "not-installed" ? (
+                  {canRemoveHelper ? (
                     <Button
                       size="xs"
                       variant="ghost"

@@ -154,47 +154,60 @@ const say = Effect.fn("test.say")(function* (threadId: ThreadId) {
   });
 });
 
-it.effect.each([false, true])("moves once without removing files, user wrote = %s", (wrote) =>
-  Effect.gen(function* () {
-    const input = fireInput();
-    const threads = yield* ThreadManagementService;
-    const fire = yield* Fire.Fire;
-    const { first, move } = yield* deliverToNew(input);
-    const previousId = first.to.threadId;
-    const filesystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const previous = yield* threads.getThreadProjection(previousId);
-    const file = path.join(previous.thread.worktreePath!, "work.txt");
-    yield* filesystem.writeFileString(file, "Uncommitted work.");
-    if (wrote) yield* say(previousId);
-    const [moved, again] = yield* Effect.all([fire.move(move), fire.move(move)], {
-      concurrency: "unbounded",
-    });
-    expect(moved).toEqual(again);
-    expect(moved.to.threadId).toBe(move.to.threadId);
-    expect(moved.state).toBe("sent");
-    const chosen = yield* threads.getThreadProjection(move.to.threadId);
-    expect(chosen.messages).toMatchObject([
-      { context: { records: [{ quote: { text: input.text }, fired: { deliveryId: moved.id } }] } },
-    ]);
-    const from = yield* readDelivery(input.threadId);
-    expect(from).toMatchObject({ state: "moved", movedTo: moved.id });
-    expect(from.leftRunning === true).toBe(wrote);
-    const after = yield* threads.getThreadProjection(previousId);
-    expect(after.thread.deletedAt).toBeNull();
-    expect(after.thread.settledAt !== null).toBe(!wrote);
-    if (wrote) expect(after.runs[0]?.status).toBe(previous.runs[0]?.status);
-    else {
-      expect(after.runs[0]?.status).toMatch(/cancelled|interrupted/);
-      expect(after.turnItems).toContainEqual(
-        expect.objectContaining({
-          type: "system_notice",
-          message: expect.stringContaining(move.to.threadId),
-        }),
-      );
-    }
-    expect(yield* filesystem.readFileString(file)).toBe("Uncommitted work.");
-  }).pipe(Effect.provide(testLayer())),
+it.effect.each(["none", "reply", "fire"] as const)(
+  "moves once without removing files, later user message = %s",
+  (later) =>
+    Effect.gen(function* () {
+      const wrote = later !== "none";
+      const input = fireInput();
+      const threads = yield* ThreadManagementService;
+      const fire = yield* Fire.Fire;
+      const { first, move } = yield* deliverToNew(input);
+      const previousId = first.to.threadId;
+      const filesystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const previous = yield* threads.getThreadProjection(previousId);
+      const file = path.join(previous.thread.worktreePath!, "work.txt");
+      yield* filesystem.writeFileString(file, "Uncommitted work.");
+      if (later === "reply") yield* say(previousId);
+      if (later === "fire") {
+        const next = fireInput("second", "And check the totals.");
+        yield* fire.send(next);
+        yield* fire.deliver(next.threadId, { to: { threadId: previousId } });
+        expect((yield* readDelivery(next.threadId)).state).toBe("sent");
+      }
+      const [moved, again] = yield* Effect.all([fire.move(move), fire.move(move)], {
+        concurrency: "unbounded",
+      });
+      expect(moved).toEqual(again);
+      expect(moved.to.threadId).toBe(move.to.threadId);
+      expect(moved.state).toBe("sent");
+      const chosen = yield* threads.getThreadProjection(move.to.threadId);
+      expect(chosen.messages).toMatchObject([
+        {
+          context: { records: [{ quote: { text: input.text }, fired: { deliveryId: moved.id } }] },
+        },
+      ]);
+      const from = yield* readDelivery(input.threadId);
+      expect(from).toMatchObject({ state: "moved", movedTo: moved.id });
+      expect(from.leftRunning === true).toBe(wrote);
+      const after = yield* threads.getThreadProjection(previousId);
+      expect(after.thread.deletedAt).toBeNull();
+      expect(after.thread.settledAt !== null).toBe(!wrote);
+      if (wrote) {
+        expect((yield* threads.getThreadShell(previousId))?.activeRunId).toBe(previous.runs[0]!.id);
+        expect(after.runs[1]?.status).toBe("queued");
+      } else {
+        expect(after.runs[0]?.status).toMatch(/cancelled|interrupted/);
+        expect(after.turnItems).toContainEqual(
+          expect.objectContaining({
+            type: "system_notice",
+            message: expect.stringContaining(move.to.threadId),
+          }),
+        );
+      }
+      expect(yield* filesystem.readFileString(file)).toBe("Uncommitted work.");
+    }).pipe(Effect.provide(testLayer())),
 );
 
 it.effect(

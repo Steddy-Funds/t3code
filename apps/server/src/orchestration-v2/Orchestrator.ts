@@ -564,6 +564,17 @@ function messageMarks(
   };
 }
 
+const isUserContribution = (message: OrchestrationV2ConversationMessage) =>
+  (message.createdBy === "user" &&
+    message.scheduledTaskId === undefined &&
+    message.notification === undefined) ||
+  message.context?.records.some(
+    (record) =>
+      record.kind === "quote" &&
+      "request" in record &&
+      (record.fired !== undefined || record.forwardedFire === true),
+  );
+
 const withoutSenderMarks = <
   C extends { readonly context?: OrchestrationMessageContext | undefined },
 >(
@@ -21025,10 +21036,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             (message) => message.id === command.messageId && message.createdBy === "agent",
           ) ||
           messages.some(
-            (message) =>
-              message.createdBy === "user" &&
-              message.scheduledTaskId === undefined &&
-              message.notification === undefined,
+            (message) => message.id !== command.messageId && isUserContribution(message),
           ) ||
           runtimeRequests.some(
             (request) => request.answers !== undefined || request.feedback !== undefined,

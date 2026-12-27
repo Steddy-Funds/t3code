@@ -12,7 +12,6 @@ import {
   ThreadId,
   type ThreadPlace,
 } from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -48,14 +47,15 @@ export const make = Effect.fn("FirePeers.make")(function* (threads: Threads) {
 
   const incarnation = Effect.fn("FirePeers.incarnation")(function* (environmentId: EnvironmentId) {
     if (links.disabled) return yield* refused(links.disabled);
-    if (links.current) {
-      const current = yield* links.current(environmentId).pipe(Effect.mapError(linkError));
-      if (!current) return yield* missing("This machine is no longer linked.");
-      return current.incarnation;
-    }
-    const link = yield* links.get(environmentId).pipe(Effect.mapError(linkError));
-    if (Option.isNone(link)) return yield* missing("This machine is no longer linked.");
-    return DateTime.formatIso(link.value.linkedAt);
+    const current =
+      links.current && (yield* links.current(environmentId).pipe(Effect.mapError(linkError)));
+    if (!current) return yield* missing("This machine is no longer linked.");
+    return current.incarnation;
+  });
+
+  const label = Effect.fn("FirePeers.label")(function* (environmentId: EnvironmentId) {
+    const link = yield* links.get(environmentId);
+    return Option.isSome(link) ? link.value.label : "";
   });
 
   const protocol = Effect.fn("FirePeers.protocol")(function* (environmentId: EnvironmentId) {
@@ -67,10 +67,12 @@ export const make = Effect.fn("FirePeers.make")(function* (threads: Threads) {
   const destination = Effect.fn("FirePeers.destination")(function* (
     environmentId: EnvironmentId,
     threadId: ThreadId,
+    expectedIncarnation?: string,
   ) {
     const { thread } = yield* peers
       .call({
         environmentId,
+        expectedIncarnation,
         limits,
         tool: "t3_thread_read",
         arguments: { threadId, limit: 1, runLimit: 1, maxCharsPerItem: 1 },
@@ -100,7 +102,12 @@ export const make = Effect.fn("FirePeers.make")(function* (threads: Threads) {
       sentAt: quote.sentAt,
       ...(focus && { focus }),
     };
-    const peer = { environmentId, limits, sender: source.by };
+    const peer = {
+      environmentId,
+      expectedIncarnation: attempt.incarnation,
+      limits,
+      sender: source.by,
+    };
     if (attempt.protocol === "fire") {
       const target =
         "threadId" in to
@@ -128,7 +135,10 @@ export const make = Effect.fn("FirePeers.make")(function* (threads: Threads) {
         })
         .pipe(Effect.mapError(peerError));
     }
-    const place = "threadId" in to ? yield* destination(environmentId, to.threadId) : undefined;
+    const place =
+      "threadId" in to
+        ? yield* destination(environmentId, to.threadId, attempt.incarnation)
+        : undefined;
     const asQuote = attempt.protocol === "quote";
     const note = fired.note ? `\nRouting agent's note: ${fired.note}` : "";
     const prefix = `The user fired this message. Take the quoted words as their request here.${focus ? " Work only on the focus." : ""}${note}`;
@@ -156,7 +166,7 @@ export const make = Effect.fn("FirePeers.make")(function* (threads: Threads) {
     return {
       threadId: result.threadId,
       messageId: result.messageId ?? MessageId.make(result.threadId),
-      title: "title" in to ? to.title : (place?.title ?? to.threadId),
+      title: "title" in to ? to.title : (place?.title ?? ""),
     };
   });
 
@@ -182,5 +192,5 @@ export const make = Effect.fn("FirePeers.make")(function* (threads: Threads) {
       .pipe(Effect.mapError(peerError));
   });
 
-  return { incarnation, protocol, destination, deliver, retire };
+  return { incarnation, label, protocol, destination, deliver, retire };
 });

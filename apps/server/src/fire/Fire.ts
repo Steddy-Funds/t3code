@@ -66,6 +66,7 @@ const deliveryOf = (
   attempt: Attempt,
   focus: string | undefined,
   state: "sent" | "held" | "failed",
+  pendingTitle = "",
 ): FireDelivery => {
   const { to, id, received, environmentId, at, note, candidates } = attempt;
   return {
@@ -76,7 +77,7 @@ const deliveryOf = (
       environmentId,
       ...(received ?? {
         threadId: "threadId" in to ? to.threadId : startedThreadId(id),
-        title: "threadId" in to ? to.threadId : to.title,
+        title: "threadId" in to ? pendingTitle : to.title,
         messageId: deliveredMessageId(id),
       }),
     },
@@ -102,6 +103,15 @@ const make = Effect.gen(function* () {
     const { title } = yield* threads.destination(threadId).pipe(Effect.mapError(failed));
     return { environmentId, threadId, title };
   });
+
+  const pendingTitle = Effect.fn("Fire.pendingTitle")(
+    function* ({ environmentId, to }: Attempt) {
+      if (!("threadId" in to)) return to.title;
+      if (environmentId !== here) return yield* peers.label(environmentId);
+      return (yield* threads.destination(to.threadId)).title;
+    },
+    Effect.orElseSucceed(() => ""),
+  );
 
   const sendToDestination = Effect.fn("Fire.sendToDestination")(function* (
     attempt: Attempt,
@@ -175,12 +185,12 @@ const make = Effect.gen(function* () {
       const { failure } = received;
       if (failure.reason === "unavailable") {
         if (current) return current;
-        const held = deliveryOf(attempt, focus, "held");
+        const held = deliveryOf(attempt, focus, "held", yield* pendingTitle(attempt));
         yield* threads.record(attempt.source, held);
         return held;
       }
-      const rejected = deliveryOf(attempt, focus, "failed");
       if (current || failure.reason === "not-found" || failure.signedOnly) {
+        const rejected = deliveryOf(attempt, focus, "failed", yield* pendingTitle(attempt));
         yield* threads.record(attempt.source, rejected);
       }
       yield* outbox.remove(id);
@@ -307,7 +317,11 @@ const make = Effect.gen(function* () {
           if (moved && samePlace(moved)) return moved;
           return yield* refused("This message has already moved. Move its latest delivery.");
         }
-        if (samePlace(previous)) return previous;
+        if (samePlace(previous)) {
+          if (previous.state === "failed")
+            return yield* refused("This delivery failed. Choose another thread.");
+          return previous;
+        }
         if (previous.state === "held")
           return yield* refused("This message is still waiting for delivery.");
         return yield* start(

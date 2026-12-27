@@ -14,6 +14,7 @@ import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
@@ -411,11 +412,12 @@ it.effect("a linked thread that has moved refuses delivery instead of holding it
   ).pipe(Effect.provide(parkedFire.pipe(Layer.provideMerge(linkedServices)))),
 );
 
-it.effect.each([false, true])(
-  "a move succeeds while the original machine sleeps and finishes retiring on restart, user wrote = %s",
-  (wrote) =>
+it.effect.each(["none", "reply", "forwarded"] as const)(
+  "a move succeeds while the original machine sleeps and finishes retiring on restart, later message = %s",
+  (later) =>
     Effect.scoped(
       Effect.gen(function* () {
+        const wrote = later !== "none";
         const remote = yield* otherMachine();
         const input = fireInput();
         const outbox = yield* DeliveryOutbox.make;
@@ -432,6 +434,15 @@ it.effect.each([false, true])(
             deliveryId: first.id,
             to: { environmentId: here, threadId: chosen },
           };
+          if (later === "forwarded") {
+            const second = fireInput("second", "Keep working on the import.");
+            yield* fire.send(second);
+            yield* fire.deliver(second.threadId, {
+              to: { environmentId: office.environmentId, threadId: first.to.threadId },
+            });
+            const target = yield* remote.threads.getThreadProjection(first.to.threadId);
+            expect(target.messages[1]?.context?.records[0]).toMatchObject({ forwardedFire: true });
+          }
           yield* Ref.set(remote.peer.asleep, true);
           const moving = yield* fire.move(move).pipe(Effect.forkScoped);
           yield* Queue.take(remote.peer.unanswered);
@@ -447,7 +458,7 @@ it.effect.each([false, true])(
           return { first, move, moved };
         }).pipe(Effect.provide(parkedFire));
         const remoteOrchestrator = Context.get(remote.runtime, OrchestratorV2);
-        if (wrote)
+        if (later === "reply")
           yield* remoteOrchestrator.dispatch({
             type: "message.dispatch",
             threadId: first.to.threadId,
@@ -489,17 +500,49 @@ it.effect.each([false, true])(
     ).pipe(Effect.provide(linkedServices)),
 );
 
-it.effect.each([true, false])(
-  "restarts with a sleeping destination and delivers only to the same link, unlinked = %s",
-  (unlink) =>
+const destination = Effect.gen(function* () {
+  const seed = fireInput("seed");
+  yield* (yield* Fire.Fire).send(seed);
+  return yield* startTarget(seed.threadId);
+});
+
+it.effect("retries a failed write on the receiving machine and delivers once", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const remote = yield* otherMachine();
+      const threadId = yield* destination.pipe(Effect.provide(remote.runtime));
+      const sql = Context.get(remote.runtime, SqlClient.SqlClient);
+      yield* sql`
+        CREATE TRIGGER interrupt_delivery BEFORE INSERT ON orchestration_v2_projection_messages
+        BEGIN SELECT RAISE(ABORT, 'temporary write failure'); END
+      `;
+      const input = fireInput();
+      const request = { to: { environmentId: office.environmentId, threadId } };
+      yield* Effect.gen(function* () {
+        const fire = yield* Fire.Fire;
+        yield* fire.send(input);
+        expect((yield* fire.deliver(input.threadId, request)).state).toBe("held");
+        expect((yield* remote.threads.getThreadProjection(threadId)).messages).toHaveLength(0);
+      }).pipe(Effect.provide(parkedFire));
+      yield* sql`DROP TRIGGER interrupt_delivery`;
+      yield* Effect.gen(function* () {
+        const fire = yield* Fire.Fire;
+        yield* awaitDelivery(input.threadId, "sent");
+        expect((yield* fire.deliver(input.threadId, request)).state).toBe("sent");
+        expect((yield* remote.threads.getThreadProjection(threadId)).messages).toHaveLength(1);
+      }).pipe(Effect.provide(Layer.fresh(Fire.layer)));
+    }),
+  ).pipe(Effect.provide(linkedServices)),
+);
+
+it.effect.each(["unchanged", "unlinked", "paired again", "paired during delivery"] as const)(
+  "restarts with a sleeping destination and delivers only to the same link, link = %s",
+  (link) =>
     Effect.scoped(
       Effect.gen(function* () {
+        const changed = link !== "unchanged";
         const remote = yield* otherMachine();
-        const seed = fireInput("seed");
-        const threadId = yield* Effect.gen(function* () {
-          yield* (yield* Fire.Fire).send(seed);
-          return yield* startTarget(seed.threadId);
-        }).pipe(Effect.provide(remote.runtime));
+        const threadId = yield* destination.pipe(Effect.provide(remote.runtime));
         const input = fireInput();
         const request = { to: { environmentId: office.environmentId, threadId } };
         const outbox = yield* DeliveryOutbox.make;
@@ -510,28 +553,74 @@ it.effect.each([true, false])(
           const sleeping = yield* fire.deliver(input.threadId, request).pipe(Effect.forkScoped);
           yield* Queue.take(remote.peer.unanswered);
           yield* TestClock.adjust("3 seconds");
-          expect((yield* Fiber.join(sleeping)).state).toBe("held");
+          const result = yield* Fiber.join(sleeping);
+          expect(result.state).toBe("held");
+          expect(result.link).toContain(`[${office.label}]`);
           const held = yield* readDelivery(input.threadId);
           expect(held.state).toBe("held");
+          expect(held.to.title).toBe(office.label);
           expect(yield* outbox.waiting).toEqual([held.id]);
           expect(JSON.stringify(yield* outbox.get(held.id))).not.toContain("check the export");
         }).pipe(Effect.provide(parkedFire));
         yield* Ref.set(remote.peer.asleep, false);
-        if (unlink) yield* (yield* PeerLinks.PeerLinks).unlink(office.environmentId);
+        const links = yield* PeerLinks.PeerLinks;
+        if (link === "unlinked") yield* links.unlink(office.environmentId);
+        if (link === "paired again") yield* linkTo(links, remote.peer, "full-access");
+        const replacement =
+          link === "paired during delivery"
+            ? yield* remote.peer.auth.issuePairingCredential()
+            : undefined;
+        const retryLinks: PeerLinks.PeerLinks["Service"] = replacement
+          ? {
+              ...links,
+              resolve: (id) =>
+                links
+                  .link({
+                    url: remote.peer.url,
+                    pairingCode: replacement.credential,
+                    access: "full-access",
+                  })
+                  .pipe(Effect.andThen(links.resolve(id))),
+            }
+          : links;
         yield* Effect.gen(function* () {
           const service = yield* Fire.Fire;
-          yield* awaitDelivery(input.threadId, unlink ? "failed" : "sent");
-          if (unlink) yield* Effect.flip(service.deliver(input.threadId, request));
-          else expect((yield* service.deliver(input.threadId, request)).state).toBe("sent");
+          yield* Effect.raceFirst(
+            awaitDelivery(input.threadId, "failed"),
+            awaitDelivery(input.threadId, "sent"),
+          );
+          const delivery = yield* readDelivery(input.threadId);
+          expect(delivery.state).toBe(changed ? "failed" : "sent");
+          if (changed) {
+            expect(delivery.to.title).toBe(link === "unlinked" ? "" : office.label);
+            const original = yield* (yield* ThreadManagementService).getThreadProjection(
+              input.threadId,
+            );
+            expect(original.messages[0]?.text).toBe(input.text);
+            yield* Effect.flip(service.deliver(input.threadId, request));
+            const moved = yield* service
+              .move({ firedThreadId: input.threadId, deliveryId: delivery.id, to: request.to })
+              .pipe(Effect.result);
+            expect(moved._tag).toBe("Failure");
+          } else {
+            expect(delivery.to.title).toBe("Chosen thread");
+            expect((yield* service.deliver(input.threadId, request)).state).toBe("sent");
+          }
           expect(yield* outbox.waiting).toEqual([]);
           const target = yield* remote.threads.getThreadProjection(threadId);
-          expect(target.messages).toHaveLength(unlink ? 0 : 1);
-          if (!unlink) {
+          expect(target.messages).toHaveLength(changed ? 0 : 1);
+          if (!changed) {
             const received = decodeQuoteRecord(target.messages[0]!.context!.records[0]);
             expect(received.quote?.text).toBe(input.text);
             expect(received.fired).toBeUndefined();
           }
-        }).pipe(Effect.provide(Layer.fresh(Fire.layer)));
+        }).pipe(
+          Effect.provide(
+            Layer.fresh(Fire.layer).pipe(
+              Layer.provide(Layer.succeed(PeerLinks.PeerLinks, retryLinks)),
+            ),
+          ),
+        );
       }),
     ).pipe(Effect.provide(linkedServices)),
 );

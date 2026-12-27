@@ -47,18 +47,20 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
     waitingRecordingPromptCount > 0
       ? gt`Finish or discard the recording in "${{ label: threadLabel }}" first`
       : null;
+  const showFullMessage = waitingPrompt !== null || (target.group != null && wordsSetAside);
 
   return (
     <div className="pointer-events-none fixed inset-x-0 top-3 z-100 flex justify-center px-4">
       <div
         className={cn(
-          VOICE_LEVEL_PILL_SURFACE,
-          "pointer-events-auto flex max-w-full items-center gap-1 rounded-full p-0.5 [-webkit-app-region:no-drag]",
+          showFullMessage ? "bg-popover text-foreground shadow-lg" : VOICE_LEVEL_PILL_SURFACE,
+          "pointer-events-auto flex max-w-full items-center gap-1 p-0.5 [-webkit-app-region:no-drag]",
+          showFullMessage ? "rounded-2xl" : "rounded-full",
           // Drops into place from the top of the window, as the composer's capsule rises.
           "origin-top transition-[opacity,translate,scale] duration-260 ease-out starting:-translate-y-[3px] starting:scale-94 starting:opacity-0 motion-reduce:transition-none",
         )}
       >
-        {state.phase === "error" ? (
+        {waitingPrompt !== null ? null : state.phase === "error" ? (
           <Button
             type="button"
             size="sm-pill"
@@ -108,7 +110,10 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
             }
             errorCode={state.errorCode}
             hasRecordingToRetry={target.group != null && hasRecordingToRetry}
-            showMessage={waitingPrompt !== null || (target.group != null && wordsSetAside)}
+            showMessage={showFullMessage}
+            onMessageClick={
+              waitingPrompt !== null && target.open ? () => target.open?.() : undefined
+            }
             onRetry={() => void session.start(target)}
             onDismiss={() => session.cancel()}
           />

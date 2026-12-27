@@ -122,6 +122,10 @@ T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID=com.example.t3code \
 vp run ios:release
 ```
 
+To keep the `aps-environment` push entitlement and background remote notifications on a paid
+personal team build, also set `T3CODE_IOS_APS_ENVIRONMENT=development` (for Xcode / `devicectl`
+development signing) or `T3CODE_IOS_APS_ENVIRONMENT=production` (for distribution signing).
+
 Build and run the local iOS preview app:
 
 ```bash

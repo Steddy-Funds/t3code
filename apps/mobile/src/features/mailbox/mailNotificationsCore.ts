@@ -1,9 +1,17 @@
 import { mailAgentName } from "@t3tools/client-runtime/state/mailbox";
-import { type EnvironmentId, mailNeedsAttention, type MailSummary } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  mailNeedsAttention,
+  type MailNotifications,
+  type MailSummary,
+} from "@t3tools/contracts";
 
 import {
   encodeMailDeepLink,
+  extractMailNotificationTarget,
   isSameNotificationDeepLink,
+  type MailNotificationClear,
+  type MailNotificationTarget,
 } from "../agent-awareness/notificationPayload";
 
 export interface MailArrivalNotice {
@@ -49,6 +57,160 @@ export interface BudgetAlertMailTarget {
 }
 
 const MAX_TRACKED_MAIL_DELIVERIES = 100;
+const MAIL_PUSH_DEDUP_WINDOW_MS = 2 * 60 * 1_000;
+
+export function mailMessageVersion(mail: Pick<MailSummary, "queuedAt" | "sentAt">): string {
+  return mail.queuedAt ?? mail.sentAt;
+}
+
+export function isMailNotificationsMutedForDevice(
+  notifications: MailNotifications | undefined,
+  deviceId: string | null,
+): boolean {
+  if (!notifications || deviceId === null) return false;
+  const listed = notifications.devices.find(
+    (device) => device.kind === "iphone" && device.id === deviceId,
+  );
+  return listed !== undefined && !listed.enabled;
+}
+
+interface TrackedLocalMailDelivery {
+  readonly environmentId: string;
+  readonly mailId: string;
+  readonly messageVersion: string;
+  readonly recordedAt: number;
+  status: "pending" | "notified" | "failed";
+  readonly notified: Promise<boolean>;
+}
+
+interface TrackedRemoteMailPresentation {
+  readonly environmentId: string;
+  readonly mailId: string;
+  readonly messageVersion: string;
+  readonly recordedAt: number;
+}
+
+export interface MailPushDeduplicator {
+  readonly recordLocalDelivery: (
+    environmentId: string,
+    mailId: string,
+    messageVersion: string,
+    notified: Promise<boolean>,
+  ) => void;
+  readonly shouldSuppressRemotePush: (target: MailNotificationTarget) => boolean | Promise<boolean>;
+  readonly recordRemotePresented: (target: MailNotificationTarget) => void;
+  readonly wasRemotePresented: (
+    environmentId: string,
+    mailId: string,
+    messageVersion: string,
+  ) => boolean;
+  readonly clear: () => void;
+}
+
+export function createMailPushDeduplicator(now: () => number = Date.now): MailPushDeduplicator {
+  const localDeliveries: Array<TrackedLocalMailDelivery> = [];
+  const remotePresentations: Array<TrackedRemoteMailPresentation> = [];
+
+  const prune = () => {
+    const cutoff = now() - MAIL_PUSH_DEDUP_WINDOW_MS;
+    while (localDeliveries.length > 0 && localDeliveries[0]!.recordedAt < cutoff) {
+      localDeliveries.shift();
+    }
+    while (remotePresentations.length > 0 && remotePresentations[0]!.recordedAt < cutoff) {
+      remotePresentations.shift();
+    }
+  };
+
+  return {
+    recordLocalDelivery(environmentId, mailId, messageVersion, notified) {
+      prune();
+      const existingIndex = localDeliveries.findIndex(
+        (entry) =>
+          entry.environmentId === environmentId &&
+          entry.mailId === mailId &&
+          entry.messageVersion === messageVersion,
+      );
+      if (existingIndex !== -1) localDeliveries.splice(existingIndex, 1);
+
+      const settled = notified.then(
+        (ok) => {
+          entry.status = ok ? "notified" : "failed";
+          return ok;
+        },
+        () => {
+          entry.status = "failed";
+          return false;
+        },
+      );
+      const entry: TrackedLocalMailDelivery = {
+        environmentId,
+        mailId,
+        messageVersion,
+        recordedAt: now(),
+        status: "pending",
+        notified: settled,
+      };
+      localDeliveries.push(entry);
+      if (localDeliveries.length > MAX_TRACKED_MAIL_DELIVERIES) localDeliveries.shift();
+    },
+
+    shouldSuppressRemotePush(target) {
+      prune();
+      if (target.queuedAt === undefined) {
+        return false;
+      }
+      const match = localDeliveries.find(
+        (entry) =>
+          entry.environmentId === target.environmentId &&
+          entry.mailId === target.mailId &&
+          entry.messageVersion === target.queuedAt,
+      );
+      if (!match || match.status === "failed") return false;
+      if (match.status === "notified") return true;
+      return match.notified;
+    },
+
+    recordRemotePresented(target) {
+      prune();
+      if (target.queuedAt === undefined) return;
+      const messageVersion = target.queuedAt;
+      const existingIndex = remotePresentations.findIndex(
+        (entry) =>
+          entry.environmentId === target.environmentId &&
+          entry.mailId === target.mailId &&
+          entry.messageVersion === messageVersion,
+      );
+      if (existingIndex !== -1) remotePresentations.splice(existingIndex, 1);
+      remotePresentations.push({
+        environmentId: target.environmentId,
+        mailId: target.mailId,
+        messageVersion,
+        recordedAt: now(),
+      });
+      if (remotePresentations.length > MAX_TRACKED_MAIL_DELIVERIES) remotePresentations.shift();
+    },
+
+    wasRemotePresented(environmentId, mailId, messageVersion) {
+      prune();
+      for (let index = remotePresentations.length - 1; index >= 0; index -= 1) {
+        const entry = remotePresentations[index]!;
+        if (
+          entry.environmentId === environmentId &&
+          entry.mailId === mailId &&
+          entry.messageVersion === messageVersion
+        ) {
+          return true;
+        }
+      }
+      return false;
+    },
+
+    clear() {
+      localDeliveries.length = 0;
+      remotePresentations.length = 0;
+    },
+  };
+}
 
 interface TrackedBudgetMailDelivery {
   readonly mailboxEnvironmentId: string;
@@ -155,17 +317,22 @@ export function createMailArrivalTracker(): MailArrivalTracker {
   };
 }
 
-export async function deliverMailArrival(
+export interface MailArrivalOutcome {
+  readonly notified: boolean;
+  readonly audible: boolean;
+}
+
+export async function deliverMailArrivalOutcome(
   deps: MailArrivalDeliveryDeps,
   environmentId: EnvironmentId,
   mail: MailSummary,
-): Promise<boolean> {
+): Promise<MailArrivalOutcome> {
   const deepLink = encodeMailDeepLink({
     environmentId: String(environmentId),
     mailId: String(mail.id),
   });
   if (deepLink === null || isSameNotificationDeepLink(deepLink, deps.getDeepLinkOnScreen())) {
-    return false;
+    return { notified: false, audible: false };
   }
   const agent = mailAgentName(mail.origin);
   if (deps.os === "ios" || deps.os === "android") {
@@ -186,7 +353,10 @@ export async function deliverMailArrival(
           },
           trigger: deps.os === "android" ? { channelId: "agent-alerts" } : null,
         });
-        return deps.os === "ios" && permission.ios?.allowsSound === true;
+        return {
+          notified: true,
+          audible: deps.os === "ios" && permission.ios?.allowsSound === true,
+        };
       }
     } catch {}
   }
@@ -196,5 +366,67 @@ export async function deliverMailArrival(
     agent,
     deepLink,
   });
-  return false;
+  return { notified: false, audible: false };
+}
+
+export async function deliverMailArrival(
+  deps: MailArrivalDeliveryDeps,
+  environmentId: EnvironmentId,
+  mail: MailSummary,
+): Promise<boolean> {
+  return (await deliverMailArrivalOutcome(deps, environmentId, mail)).audible;
+}
+
+interface MailNotificationClearDeps {
+  readonly os: string;
+  readonly getPresentedNotifications: () => Promise<ReadonlyArray<unknown>>;
+  readonly dismissNotification: (identifier: string) => Promise<unknown>;
+  readonly setBadgeCount: (badge: number) => Promise<unknown>;
+  readonly dismissNoticeFor: (environmentId: string, mailIds: ReadonlySet<string>) => void;
+}
+
+function presentedNotificationIdentifier(notification: unknown): string | null {
+  if (typeof notification !== "object" || notification === null) return null;
+  const request = (notification as { readonly request?: unknown }).request;
+  if (typeof request !== "object" || request === null) return null;
+  const identifier = (request as { readonly identifier?: unknown }).identifier;
+  return typeof identifier === "string" && identifier.length > 0 ? identifier : null;
+}
+
+export async function clearDeliveredMailNotificationsCore(
+  deps: MailNotificationClearDeps,
+  environmentId: string,
+  mailIds: ReadonlyArray<string>,
+): Promise<void> {
+  const wanted = new Set(mailIds.filter((mailId) => mailId.length > 0));
+  if (wanted.size === 0) return;
+  deps.dismissNoticeFor(environmentId, wanted);
+  if (deps.os !== "ios" && deps.os !== "android") return;
+  try {
+    const presented = await deps.getPresentedNotifications();
+    const dismissals: Array<Promise<unknown>> = [];
+    for (const notification of presented) {
+      const target = extractMailNotificationTarget({ notification });
+      if (target === null || target.environmentId !== environmentId || !wanted.has(target.mailId)) {
+        continue;
+      }
+      const identifier = presentedNotificationIdentifier(notification);
+      if (identifier !== null) {
+        dismissals.push(deps.dismissNotification(identifier).catch(() => undefined));
+      }
+    }
+    if (dismissals.length > 0) await Promise.all(dismissals);
+  } catch {}
+}
+
+export async function handleMailClearPushCore(
+  deps: MailNotificationClearDeps,
+  clear: MailNotificationClear,
+): Promise<void> {
+  await clearDeliveredMailNotificationsCore(deps, clear.environmentId, clear.clearedMailIds);
+  if (deps.os === "ios" && clear.badge !== null) {
+    try {
+      await deps.setBadgeCount(clear.badge);
+    } catch {}
+  }
 }

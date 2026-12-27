@@ -62,6 +62,16 @@ import { runtime } from "../../lib/runtime";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
+import { resolveIosMailApsEnvironment } from "../mailbox/iosApsEnvironment";
+import {
+  refreshMailDeviceRegistration,
+  setMailDeviceEnabledOnConnectedMailboxes,
+  useMailDeviceRegistrationState,
+} from "../mailbox/mailDeviceRegistration";
+import {
+  mailDeviceRegistrationSupport,
+  resolveMailNotificationsSwitchState,
+} from "../mailbox/mailDeviceRegistrationCore";
 import { PinSoundsSection } from "./components/PinSoundsSection";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
@@ -191,6 +201,132 @@ function useNotificationsReady(): boolean {
   );
 }
 
+function MailNotificationsSection() {
+  const gt = useGT();
+  const m = useMessages();
+  const notificationStatus = useAtomValue(notificationStatusAtom);
+  const setNotificationStatus = useAtomSet(notificationStatusAtom);
+  const mailRegistration = useMailDeviceRegistrationState();
+  const support = mailDeviceRegistrationSupport(Platform.OS, resolveIosMailApsEnvironment());
+  if (!support.supported) return null;
+
+  const switchState = resolveMailNotificationsSwitchState({
+    notificationStatus,
+    targets: mailRegistration.targets,
+    syncing: mailRegistration.syncing,
+    updating: mailRegistration.updating,
+  });
+
+  const showUpdateError = (error: unknown) => {
+    Dialog.alert(
+      gt`Couldn't update notifications`,
+      error instanceof Error
+        ? (errorDisplayMessage(error, m) ?? error.message)
+        : gt`Could not update mail notifications.`,
+    );
+  };
+
+  const handleMailNotificationsChange = async (enabled: boolean) => {
+    if (!enabled) {
+      if (switchState.actionOnToggleOff === "disable-server") {
+        const update = await setMailDeviceEnabledOnConnectedMailboxes(
+          false,
+          switchState.toggleEnvironmentIds,
+        );
+        if (!update.ok) showUpdateError(update.error);
+      }
+      return;
+    }
+
+    if (switchState.actionOnToggleOn === "enable-server") {
+      const update = await setMailDeviceEnabledOnConnectedMailboxes(
+        true,
+        switchState.toggleEnvironmentIds,
+      );
+      if (!update.ok) showUpdateError(update.error);
+      return;
+    }
+
+    if (switchState.actionOnToggleOn === "register-only") {
+      await refreshMailDeviceRegistration({ force: true });
+      return;
+    }
+
+    if (switchState.actionOnToggleOn !== "request-permission") {
+      return;
+    }
+
+    const result = await settleAsyncResult(() =>
+      runtime.runPromiseExit(
+        requestAgentNotificationPermission.pipe(
+          Effect.tap((permission) =>
+            permission.type === "granted" && hasCloudPublicConfig()
+              ? refreshAgentAwarenessRegistration()
+              : Effect.void,
+          ),
+        ),
+      ),
+    );
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        Dialog.alert(
+          gt`Notifications unavailable`,
+          error instanceof Error
+            ? (errorDisplayMessage(error, m) ?? error.message)
+            : gt`Could not request notification permission.`,
+        );
+      }
+      return;
+    }
+    if (result.value.type === "granted") {
+      setNotificationStatus("enabled");
+      await refreshMailDeviceRegistration({ force: true });
+      if (switchState.toggleEnvironmentIds.length > 0) {
+        const update = await setMailDeviceEnabledOnConnectedMailboxes(
+          true,
+          switchState.toggleEnvironmentIds,
+        );
+        if (!update.ok) showUpdateError(update.error);
+      }
+      return;
+    }
+    if (result.value.type === "unsupported") {
+      setNotificationStatus("unsupported");
+      Dialog.alert(
+        gt`Notifications unavailable`,
+        gt`Agent notifications are unavailable on this platform.`,
+      );
+      return;
+    }
+    setNotificationStatus("disabled");
+    if (result.value.canAskAgain) {
+      Dialog.alert(gt`Notifications disabled`, gt`Notifications were not enabled.`);
+      return;
+    }
+    Dialog.alert(
+      gt`Notifications disabled`,
+      gt`Notifications were denied for this app. Open Settings to enable them.`,
+      [
+        { text: gt`Cancel`, style: "cancel" },
+        { text: gt`Open Settings`, onPress: () => void Linking.openSettings() },
+      ],
+    );
+  };
+
+  return (
+    <SettingsSection title={gt({ context: "mailbox" })`Mail`}>
+      <SettingsSwitchRow
+        icon="tray.fill"
+        label={gt`Mail notifications`}
+        disabled={switchState.disabled}
+        value={switchState.value}
+        onValueChange={(enabled) => void handleMailNotificationsChange(enabled)}
+      />
+    </SettingsSection>
+  );
+}
+
 export function SettingsNotificationsRouteScreen() {
   const gt = useGT();
   if (!hasCloudPublicConfig()) {
@@ -200,6 +336,7 @@ export function SettingsNotificationsRouteScreen() {
           contentInsetAdjustmentBehavior="automatic"
           contentContainerClassName="gap-6 px-5 pt-4"
         >
+          <MailNotificationsSection />
           <PinSoundsSection />
           <Text className="text-base text-foreground-muted">
             {gt`Notifications require ${{ product: "T3 Connect" }} in this app build.`}
@@ -286,6 +423,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
     }
     if (result.value.type === "granted") {
       setNotificationStatus("enabled");
+      void refreshMailDeviceRegistration();
       if (!agentAwarenessNotificationsReady()) {
         Dialog.alert(
           gt`Couldn't finish enabling notifications`,
@@ -658,6 +796,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
             />
           ) : null}
         </SettingsSection>
+        <MailNotificationsSection />
         <PinSoundsSection />
       </ScrollView>
     </SettingsScreen>

@@ -37,12 +37,17 @@ public final class T3NativeControlsModule: Module {
   public func definition() -> ModuleDefinition {
     Events("videoPlaybackChange")
     Constants {
+      let provisionedApsEnvironment: Any = Self.readProvisionedApsEnvironment() ?? NSNull()
       if #available(iOS 26.0, *) {
         return [
           "supportsWorkspaceColumns": NSClassFromString("RNSSplitHostComponentView") != nil,
+          "provisionedApsEnvironment": provisionedApsEnvironment,
         ]
       }
-      return ["supportsWorkspaceColumns": false]
+      return [
+        "supportsWorkspaceColumns": false,
+        "provisionedApsEnvironment": provisionedApsEnvironment,
+      ]
     }
     View(T3SegmentedControlView.self) {
       ViewName("SegmentedControl")
@@ -494,6 +499,32 @@ public final class T3NativeControlsModule: Module {
       "mimeType": mimeType,
       "bytes": finalData.count,
     ]
+  }
+
+  private static func readProvisionedApsEnvironment() -> String? {
+    guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+          let data = try? Data(contentsOf: url),
+          let content = String(data: data, encoding: .isoLatin1),
+          let start = content.range(of: "<?xml"),
+          let end = content.range(of: "</plist>"),
+          start.lowerBound < end.upperBound,
+          let plistData = String(content[start.lowerBound..<end.upperBound]).data(using: .utf8),
+          let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any],
+          let entitlements = plist["Entitlements"] as? [String: Any]
+    else {
+      return nil
+    }
+    guard let aps = entitlements["aps-environment"] as? String else {
+      return "none"
+    }
+    switch aps {
+    case "development":
+      return "sandbox"
+    case "production":
+      return "production"
+    default:
+      return "none"
+    }
   }
 
   private func shareFile(url: URL, title: String, sourceIdentifier: String, promise: Promise) throws {

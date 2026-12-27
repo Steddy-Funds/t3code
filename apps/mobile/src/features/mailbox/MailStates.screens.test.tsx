@@ -2132,4 +2132,48 @@ describe("MailRouteScreen policy-only stay-open and combined card/doc/text/polic
     expect(postedInputs[0]!.reply.text).toBe("Also check metrics");
     expect("kind" in postedInputs[0]!).toBe(false);
   });
+
+  it("waits for catalog readiness on cold start and reports an unconnected mailbox machine", async () => {
+    const missingEnv = EnvironmentId.make("env-not-connected");
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000399");
+    const nav = makeTestNavigation({
+      state: {
+        index: 1,
+        routes: [
+          { name: "Home" },
+          { name: "Mail", params: { environmentId: String(missingEnv), mailId: String(mailId) } },
+        ],
+      },
+    });
+    const loadingRegistry = makeRegistry();
+    loadingRegistry
+      .ensureNode(environmentCatalog.catalogValueAtom)
+      .setInitialValue({ isReady: false, entries: new Map() });
+    loadingRegistry.mount(environmentCatalog.catalogValueAtom);
+
+    const screen = (
+      <NavigationContext value={nav}>
+        <MailRouteScreen
+          route={
+            {
+              key: "mail-missing-env",
+              name: "Mail",
+              params: { environmentId: String(missingEnv), mailId: String(mailId) },
+            } as never
+          }
+        />
+      </NavigationContext>
+    );
+
+    const loadingDom = await renderNode(screen, loadingRegistry);
+    expect(loadingDom.textContent).not.toContain(
+      "The mailbox machine isn't connected to this app.",
+    );
+
+    const readyRegistry = makeRegistry();
+    const readyDom = await renderNode(screen, readyRegistry);
+    expect(readyDom.textContent).toContain("This mail couldn't be opened");
+    expect(readyDom.textContent).toContain("The mailbox machine isn't connected to this app.");
+    expect(readyDom.querySelector('[aria-label="Open settings"]')).not.toBeNull();
+  });
 });

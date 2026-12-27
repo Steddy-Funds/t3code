@@ -13452,6 +13452,7 @@
   "99d18c196f32dd0e": ["Ocultar ", ["tab"]],
   "93e4cb5e21ff0d3c": ["Subir ", ["tab"]],
   "4f64e3b547e31a00": ["Bajar ", ["tab"]],
+  "02a0a5a65e076509": "No se pudieron actualizar las notificaciones de correo.",
   "2e6a07a7d9171845": [
     "Las notificaciones requieren ",
     ["product"],
@@ -13459,6 +13460,7 @@
   ],
   "ef321515d35aa916": "Instala una compilación más reciente de la app para activar las notificaciones",
   "a4003c18149ab034": "Las notificaciones de agentes no están disponibles en esta plataforma.",
+  "cfec6cc3ddcad9db": "Notificaciones de correo",
   "5446e5374cd0f737": "Buscar licencias de código abierto",
   "4a80e125de9c47ab": "Borrar búsqueda de paquetes",
   "3b9f6d1b64931317": "Abre el sitio web del proyecto",
@@ -14431,6 +14433,7 @@
   "c004c3f562f4b092": "Escribe una respuesta…",
   "81353cccfb7acd83": "Correo",
   "9c13c4652848d2e4": "No se pudo abrir este mensaje",
+  "c044976c12328ddb": "La máquina del buzón no está conectada a esta app.",
   "53ba2f7b6341c873": "El buzón no respondió.",
   "95c13ce1ac77056b": [
     "No se puede acceder a ",

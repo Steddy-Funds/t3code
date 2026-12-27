@@ -206,7 +206,7 @@ export const senderMachine = ({
 }: SenderMachine = {}) =>
   Effect.gen(function* () {
     const wire: Wire = { state: "up", calls: [] };
-    const terminal = { running: false };
+    const busyTerminals = new Set<string>();
     const thread = { title: "Paint the door", hasQuestion: false };
     const received: Array<Command> = [];
     const dispatches = yield* Queue.unbounded<Command>();
@@ -218,9 +218,9 @@ export const senderMachine = ({
           Layer.provide(T3ProjectFileLoader.layer),
         ),
         WorkspacePaths.layer,
-        Layer.mock(TerminalManager.TerminalManager)({
-          hasActiveSubprocess: () => Effect.succeed(terminal.running),
-        }),
+        Layer.succeed(TerminalManager.TerminalManager, {
+          hasActiveSubprocess: ({ threadId }) => Effect.succeed(busyTerminals.has(threadId)),
+        } as TerminalManager.TerminalManager["Service"]),
         layerWire(wire),
         layerWorkspace(
           threads ?? threadsTitled(thread, received, dispatches),
@@ -292,7 +292,7 @@ export const senderMachine = ({
 
     return {
       wire,
-      terminal,
+      busyTerminals,
       thread,
       received,
       dispatches,

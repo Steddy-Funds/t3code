@@ -1011,7 +1011,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     endTurnAtItsLimit,
     limitRecovery,
     openRequest,
-    terminal: laptop.terminal,
+    busyTerminals: laptop.busyTerminals,
     cameWithDoors,
     userSaysInDoors,
     marked,
@@ -3063,7 +3063,7 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
         yield* world.nextTurn;
         assert.strictEqual((yield* world.reminded).length, 1);
         assert.isNull((yield* shell)!.settledAt);
-        if (after === "terminal") world.terminal.running = true;
+        if (after === "terminal") world.busyTerminals.add(threadId);
         if (after === "approval" || after === "user_input") {
           const resolve = yield* world.openRequest(after === "approval" ? "command" : after, false);
           assert.isNull((yield* shell)!.settledAt);

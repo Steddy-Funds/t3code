@@ -282,11 +282,21 @@ export const make = Effect.gen(function* () {
         return yield* refused("The unsigned quote does not match this delivery.");
       }
       yield* checkFocus(unsigned.text, focus);
+      if ((yield* settings.getSettings).signedMessagesOnly) {
+        return yield* new ThreadMessageIntake.SignedOnlyRejectionError({
+          signedOnly: { reason: "unsigned" },
+        });
+      }
       const [record] = yield* resolver.fromPeerAttested(by.environmentId, [
         { ...unsigned, sentAt: input.firedAt ?? unsigned.sentAt },
       ]);
-      if (!record) return yield* refused("Could not read the unsigned message.");
-      return record;
+      if (
+        !record ||
+        record.quote?.found !== "original" ||
+        record.quote.attestedBy !== by.environmentId
+      )
+        return yield* refused("Could not read the unsigned message.");
+      return { ...record, forwardedFire: true as const };
     }
     const block = carried && signedBlock.parse(carried);
     if (
@@ -362,12 +372,8 @@ export const make = Effect.gen(function* () {
     const replay = yield* previous;
     if (replay) return replay;
     const record = yield* quote;
-    const unsigned =
-      linked && record.quote?.found === "original" && record.quote.attestedBy !== undefined;
-    const intro = unsigned
-      ? `The user fired this unsigned message on the linked machine. Take the quoted words as their request here.${record.quote?.found === "original" && record.quote.focus ? " Act only on the focus." : ""}${fired.note ? `\nRouting agent's note: ${fired.note}` : ""}`
-      : "";
-    const { text, context } = appendQuoteReferences(intro, [record]);
+    const note = record.forwardedFire && fired.note ? `Routing agent's note: ${fired.note}` : "";
+    const { text, context } = appendQuoteReferences(note, [record]);
     const message = {
       messageId,
       text,

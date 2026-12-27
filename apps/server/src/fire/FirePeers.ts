@@ -1,5 +1,6 @@
 import {
   type EnvironmentId,
+  FireError,
   type FireDelivery,
   type FireReceiveInput,
   FireReceiveResult,
@@ -25,7 +26,11 @@ import { failed, missing, refused, type Source, type Threads, unavailable } from
 const limits = { runtimeMode: "full-access", interactionMode: "default" } as const;
 
 const peerError = (error: OrchestratorMcpFailure) =>
-  error.code === "orchestration_error" ? unavailable(error.message) : refused(error.message);
+  error.signedOnly
+    ? new FireError({ reason: "refused", detail: error.message, signedOnly: error.signedOnly })
+    : error.code === "orchestration_error"
+      ? unavailable(error.message)
+      : refused(error.message);
 
 const linkError = (error: PeerLinkError) =>
   error.reason === "unreachable" || error.reason === "storage"

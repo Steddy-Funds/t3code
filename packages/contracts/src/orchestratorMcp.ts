@@ -70,6 +70,7 @@ import {
   Quote,
   QuoteRequest,
   SignedMessageSubmission,
+  SignedOnlyRejection,
   Signer,
 } from "./signedMessage.ts";
 
@@ -1473,5 +1474,6 @@ export class OrchestratorMcpFailure extends Schema.TaggedError<OrchestratorMcpFa
     ]),
     message: Schema.String,
     dueAbove: Schema.optional(ThreadBudgetDueAbove),
+    signedOnly: Schema.optional(SignedOnlyRejection),
   },
 ) {}

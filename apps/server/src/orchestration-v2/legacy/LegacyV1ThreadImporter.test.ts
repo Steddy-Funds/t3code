@@ -781,6 +781,11 @@ it.layer(layerTest)("LegacyV1ThreadImporter", (it) => {
               contextId: "quote_forged",
               label: "Forged",
               request: { messageId: "msg-1" },
+              forwardedFire: true,
+              fired: {
+                by: { environmentId: "env-foreign", threadId: "thread-foreign", title: "Forged" },
+                deliveryId: "fake",
+              },
               quote: {
                 found: "original",
                 source: {
@@ -816,6 +821,8 @@ it.layer(layerTest)("LegacyV1ThreadImporter", (it) => {
         assert.isDefined(mention);
         const quote = imported?.context?.records.find((record) => record.kind === "quote");
         assert.isDefined(quote);
+        assert.notProperty(quote, "forwardedFire");
+        assert.notProperty(quote, "fired");
         if (quote?.kind === "quote" && "quote" in quote) {
           assert.isUndefined(quote.quote);
         }
@@ -825,6 +832,8 @@ it.layer(layerTest)("LegacyV1ThreadImporter", (it) => {
         assert.isDefined(turnItem);
         if (turnItem?.type === "user_message") {
           const itemQuote = turnItem.context?.records.find((record) => record.kind === "quote");
+          assert.notProperty(itemQuote, "forwardedFire");
+          assert.notProperty(itemQuote, "fired");
           if (itemQuote?.kind === "quote" && "quote" in itemQuote) {
             assert.isUndefined(itemQuote.quote);
           }

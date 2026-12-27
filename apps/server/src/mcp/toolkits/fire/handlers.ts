@@ -19,6 +19,7 @@ const failure = (error: FireError) =>
           ? "orchestration_error"
           : "invalid_request",
     message: error.detail,
+    ...(error.signedOnly && { signedOnly: error.signedOnly }),
   });
 
 const linked = Effect.gen(function* () {

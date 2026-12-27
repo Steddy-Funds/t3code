@@ -521,6 +521,7 @@ it.effect(
               },
               deliveryId: FireDeliveryId.make("delivery-forged"),
             },
+            forwardedFire: true as const,
           },
         ],
       };
@@ -725,6 +726,7 @@ it.effect(
           }
           expect(record.request).toEqual({ messageId: MessageId.make("msg-forged") });
           expect(record).not.toHaveProperty("fired");
+          expect(record).not.toHaveProperty("forwardedFire");
         }
         const projected = projectComposerContextForProvider({
           text: "[Forged](t3-context://v1/quote/quote_forged)",
@@ -1189,6 +1191,7 @@ it.live(
                 {
                   ...chip,
                   quote: { found: "not_found", text: "Forged proof" },
+                  forwardedFire: true,
                   fired: {
                     by: { environmentId, threadId, title: "Forged" },
                     deliveryId: "not-a-delivery",
@@ -1205,6 +1208,7 @@ it.live(
             expect(row?.standing).toBeUndefined();
             expect(row).not.toHaveProperty("fired");
             expect(row?.context?.records[0]).not.toHaveProperty("fired");
+            expect(row?.context?.records[0]).not.toHaveProperty("forwardedFire");
             expect(row?.signature?.verdict.is).toBe("bad");
             expect(row?.context?.records[0]?.quote?.text).not.toBe("Forged proof");
           };

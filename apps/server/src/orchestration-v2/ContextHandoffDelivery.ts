@@ -96,7 +96,10 @@ export const messageTextForProvider = (
   if (
     message.fired ||
     message.context?.records.some(
-      (record) => record.kind === "quote" && "request" in record && record.fired !== undefined,
+      (record) =>
+        record.kind === "quote" &&
+        "request" in record &&
+        (record.fired !== undefined || record.forwardedFire),
     )
   )
     return quoteSlashCommands(text);

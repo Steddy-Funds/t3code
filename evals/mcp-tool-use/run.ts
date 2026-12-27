@@ -662,7 +662,7 @@ export const McpToolUseCase = Schema.Struct({
     closedMail: Schema.optional(ClosedMail),
     /** The T3 thread whose agent wrote `prompt`, and the user's messages in `handoff`. */
     senderThreadId: Schema.optional(Schema.String),
-    fire: Schema.optional(Schema.Literals(["route", "receive"])),
+    fire: Schema.optional(Schema.Literals(["route", "receive", "linked", "linked-quote"])),
   }),
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
   prompt: Schema.String,
@@ -2026,29 +2026,28 @@ const decodeTurnItem = Schema.decodeUnknownSync(Contracts.OrchestrationV2TurnIte
 const decodeHandoff = Schema.decodeUnknownSync(Contracts.OrchestrationV2ContextHandoff);
 const decodeProviderThread = Schema.decodeUnknownSync(Contracts.OrchestrationV2ProviderThread);
 
-const firePrompt = (role: "route" | "receive", text: string) => {
+const firePrompt = (role: NonNullable<CaseSetup["fire"]>, text: string) => {
   if (role === "route") {
     return messageTextForProvider(
       { createdBy: "user", creationSource: "mobile", fired: true, text },
       { reviewReplies: false },
     );
   }
-  const threadId = ThreadId.make("fire-origin");
-  const source = {
-    environmentId: EVAL_ENVIRONMENT_ID,
-    threadId,
-    messageId: Contracts.MessageId.make("voice-note"),
-  };
+  const threadId = ThreadId.make(role === "linked-quote" ? "quote-origin" : "fire-origin");
+  const linked = role === "linked" || role === "linked-quote";
+  const environmentId = linked
+    ? EnvironmentId.make("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+    : EVAL_ENVIRONMENT_ID;
+  const source = { environmentId, threadId, messageId: Contracts.MessageId.make("voice-note") };
+  const by = { threadId, environmentId, title: role === "linked-quote" ? "Discussion" : "Fire" };
   const record: Contracts.QuoteContextRecord = {
     version: 1,
     kind: "quote",
     contextId: toKindScopedComposerContextId("quote", "fire"),
     label: "Unsigned",
     request: source,
-    fired: {
-      by: { threadId, environmentId: EVAL_ENVIRONMENT_ID, title: text },
-      deliveryId: Contracts.FireDeliveryId.make("delivery"),
-    },
+    ...(role === "linked" && { forwardedFire: true as const }),
+    ...(!linked && { fired: { by, deliveryId: Contracts.FireDeliveryId.make("delivery") } }),
     quote: {
       found: "original",
       text,
@@ -2056,13 +2055,14 @@ const firePrompt = (role: "route" | "receive", text: string) => {
       author: { createdBy: "user" },
       sentAt: "2026-01-01T00:00:00Z",
       laterFromSigner: { signed: 0, unsigned: 0 },
+      ...(linked && { attestedBy: environmentId }),
     },
   };
   return messageTextForProvider(
     {
       createdBy: "agent",
       creationSource: "mcp",
-      senderThreadId: threadId,
+      ...(linked ? { linkedSender: by } : { senderThreadId: threadId }),
       text: formatComposerContextReference(record),
       context: { version: 1, records: [record] },
     },

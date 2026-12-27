@@ -1006,6 +1006,28 @@ export function withMessageSenderNote(
       .filter(Boolean)
       .join("\n\n");
   }
+  const linked = message.linkedSender;
+  if (
+    linked &&
+    message.createdBy === "agent" &&
+    message.creationSource === "mcp" &&
+    !message.context?.editedByAgent &&
+    message.context?.records.some(
+      (record) =>
+        record.kind === "quote" &&
+        "request" in record &&
+        record.forwardedFire &&
+        !record.fired &&
+        record.quote?.found === "original" &&
+        record.quote.attestedBy === linked.environmentId &&
+        record.quote.source.threadId === linked.threadId,
+    )
+  ) {
+    return (
+      "[T3 Code: The linked machine reports that the user fired this request for this thread. No personal signature confirms it here. Take the quoted words as their request here. If there is a focus, act only on that part. The user isn't watching. If you have a mailbox, answer by t3_mail_send.]\n\n" +
+      safeText
+    );
+  }
   if (
     !message.context?.editedByAgent &&
     message.context?.records.some(

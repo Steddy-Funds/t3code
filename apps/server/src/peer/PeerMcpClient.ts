@@ -88,6 +88,7 @@ const decodeFailure = Schema.decodeUnknownOption(
     Schema.Struct({
       code: OrchestratorMcpFailure.fields.code,
       message: Schema.String,
+      signedOnly: OrchestratorMcpFailure.fields.signedOnly,
     }),
   ),
 );

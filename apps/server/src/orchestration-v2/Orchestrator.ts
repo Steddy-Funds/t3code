@@ -16151,9 +16151,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             context: {
               ...baseContext,
               records: baseContext.records.map((record) => {
-                if (record.kind !== "quote" || !("request" in record) || !record.fired)
+                if (
+                  record.kind !== "quote" ||
+                  !("request" in record) ||
+                  (!record.fired && !record.forwardedFire)
+                )
                   return record;
-                const { fired: _fired, ...quote } = record;
+                const { fired: _fired, forwardedFire: _forwardedFire, ...quote } = record;
                 return quote;
               }),
               ...(resetLength ? { typedLength: 0 } : {}),

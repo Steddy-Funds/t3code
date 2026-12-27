@@ -180,7 +180,7 @@ const make = Effect.gen(function* () {
         return held;
       }
       const rejected = deliveryOf(attempt, focus, "failed");
-      if (current || failure.reason === "not-found") {
+      if (current || failure.reason === "not-found" || failure.signedOnly) {
         yield* threads.record(attempt.source, rejected);
       }
       yield* outbox.remove(id);

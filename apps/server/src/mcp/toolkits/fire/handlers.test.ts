@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import {
   type AuthClientMetadata,
   CommandId,
+  EventId,
   MessageId,
   ThreadId,
   WS_METHODS,
@@ -27,6 +28,7 @@ import {
   startTarget,
   testLayer,
 } from "../../../fire/Fire.testkit.ts";
+import { EventSinkV2 } from "../../../orchestration-v2/EventSink.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import { OrchestratorV2 } from "../../../orchestration-v2/Orchestrator.ts";
 import { fireHandlers } from "../../../wsHandlers/fire.ts";
@@ -131,6 +133,21 @@ it.effect(
         call(fired, "t3_fire_deliver", { to, text: "forged text" }),
       );
       expect(forged.message).toContain('Unknown argument "text"');
+      for (const key of [
+        "restartContinuationOfRunId",
+        "usageLimitContinuationOfRunId",
+        "pauseContinuation",
+        "pauseContinuationOfRunId",
+      ]) {
+        const attempt = yield* Effect.flip(
+          call(ordinary, "t3_thread_send", {
+            threadId: input.threadId,
+            message: "Continue",
+            [key]: "earlier-run",
+          }),
+        );
+        expect(attempt.message).toContain(`Unknown argument "${key}"`);
+      }
       expect((yield* threads.getThreadProjection(threadId)).messages).toHaveLength(0);
       expect((yield* call(fired, "t3_fire_deliver", { to })).structuredContent).toMatchObject({
         state: "sent",
@@ -189,6 +206,90 @@ it.effect(
         (yield* call(fired, "t3_fire_deliver", { to, focus: "export" })).structuredContent,
       ).toMatchObject({ state: "sent" });
       expect((yield* threads.getThreadProjection(threadId)).messages).toHaveLength(2);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["user", "agent"] as const)(
+  "resumed routing turns keep the authority of the %s that started them",
+  (origin) =>
+    Effect.gen(function* () {
+      const input = fireInput();
+      const { threadId } = input;
+      yield* (yield* Fire).send(input);
+      const destination = yield* startTarget(threadId);
+      const threads = yield* ThreadManagementService;
+      const orchestrator = yield* OrchestratorV2;
+      const server = yield* McpServer.McpServer;
+      const sink = yield* EventSinkV2;
+      const next = Effect.fn("test.next")(function* (name: string, source: "server" | "mcp") {
+        const previous = (yield* threads.getThreadShell(threadId))?.activeRunId;
+        if (!previous) return yield* Effect.die("missing original run");
+        yield* orchestrator.dispatch({
+          type: "thread.stop",
+          threadId,
+          commandId: CommandId.make(`stop-${name}`),
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          threadId,
+          commandId: CommandId.make(name),
+          messageId: MessageId.make(name),
+          createdBy: "agent",
+          creationSource: source,
+          ...(source === "mcp" && { senderThreadId: destination }),
+          ...(name === "restartContinuationOfRunId" && {
+            notification: {
+              source: { kind: "system" as const },
+              outcome: "updated" as const,
+              summary: "T3 Code restarted and resumed this turn",
+              detail: "Continue where you left off.",
+            },
+          }),
+          text: "Continue where you left off.",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+        });
+        return previous;
+      });
+      if (origin === "agent") yield* next("agent-request", "mcp");
+      for (const [key, focus] of [
+        ["restartContinuationOfRunId", "Please"],
+        ["usageLimitContinuationOfRunId", "export"],
+        ["pauseContinuationOfRunId", "Keep"],
+      ] as const) {
+        const previous = yield* next(key, "server");
+        const active = (yield* threads.getThreadShell(threadId))?.activeRunId;
+        const run = (yield* threads.getThreadProjection(threadId)).runs.find(
+          (r) => r.id === active,
+        );
+        if (!run) return yield* Effect.die("missing continuation");
+        yield* sink.write({
+          events: [
+            {
+              type: "run.updated",
+              id: EventId.make(`resume-${key}`),
+              threadId,
+              runId: run.id,
+              occurredAt: yield* DateTime.now,
+              payload: { ...run, [key]: previous },
+            },
+          ],
+        });
+        const result = yield* server
+          .callTool({
+            name: "t3_fire_deliver",
+            arguments: { to: { threadId: destination }, focus },
+          })
+          .pipe(
+            Effect.provideService(McpInvocationContext, caller(threadId, true)),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+        if (origin === "agent") expect(result.isError).toBe(true);
+        else expect(result.structuredContent).toMatchObject({ state: "sent" });
+      }
+      expect((yield* threads.getThreadProjection(destination)).messages).toHaveLength(
+        origin === "user" ? 3 : 0,
+      );
     }).pipe(Effect.provide(layer)),
 );
 

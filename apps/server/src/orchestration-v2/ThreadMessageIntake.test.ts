@@ -1233,11 +1233,15 @@ it.live(
           await assertSanitized("thread:ws-one", "opened");
           expect((await read("thread:ws-one")).thread).not.toHaveProperty("fired");
 
+          const firstRunId = (await read("thread:ws-one")).runs[0]!.id;
           const message = {
             type: "message.dispatch",
             createdBy: "user",
             creationSource: "server",
             commandId: "ws-send",
+            restartContinuationOfRunId: firstRunId,
+            usageLimitContinuationOfRunId: firstRunId,
+            pauseContinuation: { afterRunId: firstRunId, cutRunId: firstRunId },
             threadId: "thread:ws-one",
             dispatchMode: { type: "queue_after_active" },
             ...forged("sent", "thread:ws-one"),
@@ -1376,6 +1380,9 @@ it.live(
           const oneProj = await read("thread:ws-one");
           const queuedRun = oneProj.runs.find((r) => r.userMessageId === "sent");
           expect(queuedRun).toBeDefined();
+          expect(queuedRun).not.toHaveProperty("restartContinuationOfRunId");
+          expect(queuedRun).not.toHaveProperty("usageLimitContinuationOfRunId");
+          expect(queuedRun).not.toHaveProperty("pauseContinuationOfRunId");
           const refusedChecks: ReadonlyArray<[string, unknown, string]> = [
             [
               "fire.send",

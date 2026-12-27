@@ -1,7 +1,14 @@
-import { type FireError, type FireReceiveInput, OrchestratorMcpFailure } from "@t3tools/contracts";
+import {
+  type FireError,
+  type FireReceiveInput,
+  OrchestratorMcpFailure,
+  type RunId,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import { Fire } from "../../../fire/Fire.ts";
+import { continuedRunId } from "../../../orchestration-v2/RestartBackgroundNote.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -15,7 +22,7 @@ const failure = (error: FireError) =>
     code:
       error.reason === "not-found"
         ? "thread_not_found"
-        : error.reason === "unavailable"
+        : error.reason === "unavailable" || error.reason === "failed"
           ? "orchestration_error"
           : "invalid_request",
     message: error.detail,
@@ -30,6 +37,43 @@ const linked = Effect.gen(function* () {
   return { sessionId: client.sessionId, sender: client.senderThread };
 });
 
+const startedByUser = Effect.fn("fire.startedByUser")(function* (
+  threadId: ThreadId,
+  activeRunId: RunId,
+) {
+  const threads = yield* ThreadManagementService;
+  const seen = new Set<RunId>();
+  let id = activeRunId;
+  while (!seen.has(id)) {
+    seen.add(id);
+    const { runs, messages } = yield* threads.getThreadRecords(threadId, ["runs", "messages"], {
+      runIds: [id],
+      messageRunIds: [id],
+      messageRoles: ["user"],
+    });
+    const run = runs.find((candidate) => candidate.id === id);
+    if (!run) return false;
+    const message = messages.find((candidate) => candidate.id === run.userMessageId);
+    if (
+      !message ||
+      message.context?.guest ||
+      message.context?.editedByAgent ||
+      message.scheduledTaskId
+    )
+      return false;
+    const previous = continuedRunId(run);
+    if (!previous)
+      return (
+        message.createdBy === "user" &&
+        (message.creationSource === "web" || message.creationSource === "mobile") &&
+        !message.notification
+      );
+    if (message.createdBy !== "agent" || message.creationSource !== "server") return false;
+    id = previous;
+  }
+  return false;
+}, Effect.mapError(unavailable));
+
 const make = Effect.gen(function* () {
   const fire = yield* Fire;
   return {
@@ -38,25 +82,7 @@ const make = Effect.gen(function* () {
         const { thread } = yield* McpInvocationContext.McpInvocationContext;
         if (!thread?.fired || !activeRunId)
           return yield* denied("Only the agent in a fired thread can deliver it.");
-        const threads = yield* ThreadManagementService;
-        const { runs } = yield* threads
-          .getThreadRecords(thread.threadId, ["runs"], { runIds: [activeRunId] })
-          .pipe(Effect.mapError(unavailable));
-        const id = runs.find((run) => run.id === activeRunId)?.userMessageId;
-        const message =
-          id &&
-          (yield* threads
-            .getMessagesById(thread.threadId, [id])
-            .pipe(Effect.mapError(unavailable))).get(id);
-        if (
-          !message ||
-          message.createdBy !== "user" ||
-          (message.creationSource !== "web" && message.creationSource !== "mobile") ||
-          message.context?.guest ||
-          message.context?.editedByAgent ||
-          message.scheduledTaskId ||
-          message.notification
-        ) {
+        if (!(yield* startedByUser(thread.threadId, activeRunId))) {
           return yield* denied("Only a turn started by the user can deliver a fired message.");
         }
         return yield* fire.deliver(thread.threadId, input).pipe(Effect.mapError(failure));

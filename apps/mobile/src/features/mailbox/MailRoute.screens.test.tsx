@@ -589,7 +589,6 @@ describe("MailDetailsPane and MailBundleDetailsPane", () => {
                 origin,
               } as never,
               detail,
-              loaded: true,
               loading: false,
               error: null,
               usersTurn: true,

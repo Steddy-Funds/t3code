@@ -58,6 +58,23 @@ it("waits for a preferred machine to load and falls back only for new notes when
   expect(resolveFireTarget(connected([other], first), fire)).toBe("offline");
 });
 
+it("holds an automatic scratch fallback until other connected machines finish loading", () => {
+  const loading = { environmentId: first, method: "loading" } as const;
+  const automatic = { ready: true, preferred: null, targets: [scratch, loading] };
+  expect(resolveFireTarget(automatic)).toBe("loading");
+  expect(resolveFireTarget({ ...automatic, preferred: legacy })).toEqual(scratch);
+  expect(resolveFireTarget(automatic, scratch)).toEqual(scratch);
+  expect(resolveFireTarget({ ...automatic, targets: [scratch, loading, other] })).toEqual(other);
+  expect(resolveFireTarget(connected([scratch, fire]))).toEqual(fire);
+  expect(
+    resolveFireTarget({
+      ...automatic,
+      targets: [scratch, { environmentId: first, method: "unavailable" }],
+    }),
+  ).toEqual(scratch);
+  expect(resolveFireTarget(connected([scratch]))).toEqual(scratch);
+});
+
 it("recovers a legacy Siri entry and replays a lost reply only on its original server and protocol", () => {
   const item = restart(siri);
   const firstTry = fireSubmission(item, fire, siri.text);

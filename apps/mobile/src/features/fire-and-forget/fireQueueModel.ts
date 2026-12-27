@@ -71,11 +71,11 @@ export function resolveFireTarget(
   if (selected?.method === "loading") return "loading";
   if (selected && canSend(selected)) return selected;
   const available = targets.filter(canSend);
-  if (!available.length) {
-    return targets.some(({ method }) => method === "loading") ? "loading" : "unavailable";
-  }
   const capable = available.find(({ method }) => method === WS_METHODS.fireSend);
-  if (capable || available.length === 1 || !recent) return capable ?? available[0]!;
+  if (capable) return capable;
+  if (targets.some(({ method }) => method === "loading")) return "loading";
+  if (!available.length) return "unavailable";
+  if (available.length === 1 || !recent) return available[0]!;
   const fallback = promptLinkScratchEnvironmentId(
     recent(),
     available.map(({ environmentId }) => environmentId),

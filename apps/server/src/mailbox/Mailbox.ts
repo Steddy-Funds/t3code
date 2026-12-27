@@ -466,7 +466,7 @@ const make = Effect.gen(function* () {
     const record = yield* shown(mailId, now);
     if (waitingReplyId !== undefined && until === null) {
       if (record.waitingReply?.id === waitingReplyId) {
-        yield* store.postReply(record, record.waitingReply, now);
+        yield* store.postReply(record, record.waitingReply, now, { announces: false });
       }
       return;
     }

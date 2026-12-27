@@ -954,7 +954,7 @@ describe("a reply that waits at the mailbox", () => {
       const detail = yield* mailbox.get({ mailId });
       assert.strictEqual(detail.messages.length, 2);
       assert.deepInclude(detail.messages[1], { id: messageIdOf("new"), at: at("10:00:20") });
-      assert.strictEqual(yield* queued, 2);
+      assert.strictEqual(yield* queued, 1);
     }).pipe(Effect.provide(layerMachine)),
   );
 
@@ -1005,7 +1005,7 @@ describe("a reply that waits at the mailbox", () => {
         id: messageIdOf("first"),
         seq: null,
       });
-      assert.strictEqual(yield* queued, 2);
+      assert.strictEqual(yield* queued, 3);
     }).pipe(Effect.provide(layerMachine)),
   );
 
@@ -1034,7 +1034,8 @@ describe("a reply that waits at the mailbox", () => {
         assert.strictEqual(back.status.state, "open");
         assert.strictEqual(back.messages.length, 2);
         assert.strictEqual(back.waitingReply, undefined);
-        assert.strictEqual(yield* queued, 2);
+        assert.strictEqual(back.queuedAt, at("11:00:00"));
+        assert.strictEqual(yield* queued, delayFirst ? 3 : 2);
       }).pipe(Effect.provide(layerMachine)),
   );
 });

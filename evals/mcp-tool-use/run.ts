@@ -161,6 +161,7 @@ import {
   attachedPath,
   checkedDraft,
   checkedSaid,
+  deliveryTime,
   given,
 } from "../../apps/server/src/mcp/toolkits/mailbox/mailToSend.ts";
 import {
@@ -176,6 +177,7 @@ import {
   wordsForSender,
 } from "../../apps/server/src/mailbox/mailReturnedMessage.ts";
 import { mailScreenerMessage } from "../../apps/server/src/mailbox/mailScreenerMessage.ts";
+import * as UserClock from "../../apps/server/src/userClock/UserClock.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { ThreadRecordToolkit } from "../../apps/server/src/mcp/toolkits/threadRecord/tools.ts";
 import { ThreadBudgetToolkit } from "../../apps/server/src/mcp/toolkits/threadBudget/tools.ts";
@@ -3669,18 +3671,13 @@ const decodeMail = Schema.decodeUnknownEffect(Schema.toCodecJson(MailTool.parame
 
 const asSentInJson = (input: unknown): unknown => JSON.parse(JSON.stringify(input));
 
-const mailParts = ({
-  deliverAt,
-  questions,
-  combined,
-  actions,
-  documents,
-  cards,
-  panel,
-  files,
-}: SaidParameters) =>
-  given({
-    deliverAt,
+const mailParts = Effect.fnUntraced(function* (
+  timeZone: string | undefined,
+  { deliverAt, questions, combined, actions, documents, cards, panel, files }: SaidParameters,
+) {
+  const clock = UserClock.make(Effect.succeed(timeZone ? { timeZone, hour12: false } : null));
+  return given({
+    deliverAt: yield* deliveryTime(clock, deliverAt),
     questions,
     combined,
     actions,
@@ -3691,6 +3688,7 @@ const mailParts = ({
       "html" in file ? attachedPage(file) : attachedPath(file, { path: file.path }),
     ),
   });
+});
 
 const mailThread = ({ environmentId, threadId }: MailThread) => ({
   environmentId: environmentId ?? EVAL_ENVIRONMENT_ID,
@@ -3698,7 +3696,7 @@ const mailThread = ({ environmentId, threadId }: MailThread) => ({
 });
 
 const mailRefusal = Effect.fn("evaluateMcpToolUse.mailRefusal")(
-  function* (name: string, decodedOrRaw: unknown, closed: CaseSetup["closedMail"]) {
+  function* (name: string, decodedOrRaw: unknown, { closedMail: closed, mailTimeZone }: CaseSetup) {
     const input = asSentInJson(decodedOrRaw);
     if (name === "t3_mail_send") {
       const mail = yield* decodeMailSend(input);
@@ -3714,13 +3712,13 @@ const mailRefusal = Effect.fn("evaluateMcpToolUse.mailRefusal")(
           about: about?.map(mailThread),
           userAskedIn: userAskedIn && mailThread(userAskedIn),
         }),
-        ...mailParts(mail),
+        ...(yield* mailParts(mailTimeZone, mail)),
       });
     }
     if (name === "t3_mail") {
       const mail = yield* decodeMail(input);
       if (mail.action === "reply" && mail.body !== undefined) {
-        yield* checkedSaid({ body: mail.body, ...mailParts(mail) });
+        yield* checkedSaid({ body: mail.body, ...(yield* mailParts(mailTimeZone, mail)) });
       }
       const isRefusedOnceClosed =
         (mail.action === "reply" && mail.body !== undefined) ||
@@ -3848,8 +3846,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   if (isRecord(mock) && typeof mock.$error === "string") return failed(mock.$error);
   if (isT3Name(call.name)) {
     const refused =
-      productRefusal(sample, name, input) ??
-      (yield* mailRefusal(name, input, testCase.setup.closedMail));
+      productRefusal(sample, name, input) ?? (yield* mailRefusal(name, input, testCase.setup));
     if (refused !== undefined) return failed(refused);
   }
   if (isT3Name(call.name) && name === "t3_feedback" && (mock === undefined || mock === "default")) {

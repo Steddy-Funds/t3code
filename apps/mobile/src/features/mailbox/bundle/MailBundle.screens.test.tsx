@@ -2205,6 +2205,221 @@ describe("mobile mailbox bundles", () => {
     ).toEqual(["small.pdf", "small-2.pdf"]);
   });
 
+  it("releases persisted picker copies after upload, failure, cancellation, and refusal without touching external originals", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-release-copy", title: "Release copies" };
+    const m1 = harness.add(makeMail({ title: "Row 1", agent: "Alpha", body: "One", bundle }));
+    const m2 = harness.add(makeMail({ title: "Row 2", agent: "Beta", body: "Two", bundle }));
+    installBundleRpc(harness);
+
+    const externalOriginal = new FileSystem.File("file:///external/user-docs/report.pdf");
+    externalOriginal.create();
+
+    const copiedUris: Array<string> = [];
+    const originalCopy = FileSystem.File.prototype.copy;
+    vi.spyOn(FileSystem.File.prototype, "copy").mockImplementation(async function (
+      this: FileSystem.File,
+      destination: FileSystem.File,
+    ) {
+      copiedUris.push(destination.uri);
+      return originalCopy.call(this, destination);
+    });
+
+    const resolvers: Array<
+      (result: Awaited<ReturnType<FileSystem.File["upload"]>> | Error) => void
+    > = [];
+    vi.spyOn(FileSystem.File.prototype, "upload").mockImplementation(
+      (_url, options?: { readonly signal?: AbortSignal }) =>
+        new Promise((resolve, reject) => {
+          const onAbort = () => reject(new Error("aborted"));
+          options?.signal?.addEventListener("abort", onAbort, { once: true });
+          resolvers.push((outcome) => {
+            options?.signal?.removeEventListener("abort", onAbort);
+            if (outcome instanceof Error) reject(outcome);
+            else resolve(outcome);
+          });
+        }),
+    );
+
+    const docPicker = vi.spyOn(DocumentPicker, "getDocumentAsync");
+    const dom = await renderNode(openRoute(m1.detail.id).element);
+    await flush();
+
+    docPicker.mockResolvedValueOnce({
+      canceled: false,
+      assets: [
+        {
+          uri: externalOriginal.uri,
+          name: "report.pdf",
+          mimeType: "application/pdf",
+          size: 256,
+          lastModified: Date.parse(AT),
+        },
+      ],
+    });
+    await act(async () => {
+      dom
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Attach file for Beta"] [data-menu-action="files"]',
+        )!
+        .click();
+    });
+    await flush();
+
+    const uploadedCopy = copiedUris.at(-1)!;
+    expect(new FileSystem.File(uploadedCopy).exists).toBe(true);
+    await act(async () => {
+      resolvers.shift()?.({ status: 200, body: "", headers: {} });
+    });
+    await flush();
+    expect(new FileSystem.File(uploadedCopy).exists).toBe(false);
+    expect(externalOriginal.exists).toBe(true);
+
+    docPicker.mockResolvedValueOnce({
+      canceled: false,
+      assets: [
+        {
+          uri: externalOriginal.uri,
+          name: "fails.pdf",
+          mimeType: "application/pdf",
+          size: 256,
+          lastModified: Date.parse(AT),
+        },
+      ],
+    });
+    await act(async () => {
+      dom
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Attach file for Beta"] [data-menu-action="files"]',
+        )!
+        .click();
+    });
+    await flush();
+
+    const failedCopy = copiedUris.at(-1)!;
+    expect(new FileSystem.File(failedCopy).exists).toBe(true);
+    await act(async () => {
+      resolvers.shift()?.({ status: 500, body: "", headers: {} });
+    });
+    await flush();
+    expect(new FileSystem.File(failedCopy).exists).toBe(false);
+    expect(externalOriginal.exists).toBe(true);
+
+    docPicker.mockResolvedValueOnce({
+      canceled: false,
+      assets: [
+        {
+          uri: externalOriginal.uri,
+          name: "cancel-me.pdf",
+          mimeType: "application/pdf",
+          size: 256,
+          lastModified: Date.parse(AT),
+        },
+      ],
+    });
+    await act(async () => {
+      dom
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Attach file for Beta"] [data-menu-action="files"]',
+        )!
+        .click();
+    });
+    await flush();
+
+    const cancelledCopy = copiedUris.at(-1)!;
+    expect(new FileSystem.File(cancelledCopy).exists).toBe(true);
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Remove cancel-me.pdf for Beta"]')!.click();
+    });
+    await flush();
+    expect(new FileSystem.File(cancelledCopy).exists).toBe(false);
+    expect(externalOriginal.exists).toBe(true);
+
+    const beforeQueuedCount = copiedUris.length;
+    docPicker.mockResolvedValueOnce({
+      canceled: false,
+      assets: [1, 2, 3, 4].map((index) => ({
+        uri: externalOriginal.uri,
+        name: `batch-${index}.pdf`,
+        mimeType: "application/pdf",
+        size: 256,
+        lastModified: Date.parse(AT),
+      })),
+    });
+    await act(async () => {
+      dom
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Attach file for Alpha"] [data-menu-action="files"]',
+        )!
+        .click();
+    });
+    await flush();
+
+    const queuedCopies = copiedUris.slice(beforeQueuedCount);
+    expect(queuedCopies).toHaveLength(4);
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Remove batch-4.pdf for Alpha"]')!.click();
+    });
+    await flush();
+    await act(async () => {
+      while (resolvers.length > 0) {
+        resolvers.shift()?.({ status: 200, body: "", headers: {} });
+      }
+    });
+    await flush();
+    for (const uri of queuedCopies) {
+      expect(new FileSystem.File(uri).exists).toBe(false);
+    }
+
+    const fullFiles = Array.from({ length: MAIL_REPLY_MAX_FILES }, (_, index) => ({
+      sha256: `${index}`.padStart(64, "d").slice(-64),
+      name: `full-${index}.pdf`,
+      mimeType: "application/pdf",
+      bytes: 100,
+    })) as unknown as ReadonlyArray<MailFile>;
+    const fullBundle: MailBundle = { id: "b-refuse-copy", title: "Refuse copies" };
+    const f1 = harness.add(
+      makeMail({
+        title: "Full 1",
+        agent: "Alpha",
+        body: "1",
+        bundle: fullBundle,
+        draft: { reply: { ...EMPTY_MAIL_REPLY, files: fullFiles }, savedAt: AT },
+      }),
+    );
+    harness.add(makeMail({ title: "Full 2", agent: "Beta", body: "2", bundle: fullBundle }));
+    harness.publish();
+
+    const beforeRefuseCount = copiedUris.length;
+    docPicker.mockResolvedValueOnce({
+      canceled: false,
+      assets: [
+        {
+          uri: externalOriginal.uri,
+          name: "extra.pdf",
+          mimeType: "application/pdf",
+          size: 256,
+          lastModified: Date.parse(AT),
+        },
+      ],
+    });
+    const limitDom = await renderNode(openRoute(f1.detail.id).element);
+    await flush();
+    await act(async () => {
+      limitDom
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Attach file for Alpha"] [data-menu-action="files"]',
+        )!
+        .click();
+    });
+    await flush();
+    for (const uri of copiedUris.slice(beforeRefuseCount)) {
+      expect(new FileSystem.File(uri).exists).toBe(false);
+    }
+    expect(externalOriginal.exists).toBe(true);
+    externalOriginal.delete();
+  });
+
   it("keeps the bundle open when the lead mail leaves with 2+ open, falls back to the 1 remaining mail, offers unsaved shared words for any unloaded open row, and switches cleanly to another mail", async () => {
     const harness = createHarness();
     const bundle: MailBundle = { id: "b-lead-leave", title: "Three-row batch" };

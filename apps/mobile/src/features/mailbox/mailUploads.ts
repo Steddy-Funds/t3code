@@ -6,6 +6,7 @@ import {
 import * as Effect from "effect/Effect";
 import { useSyncExternalStore } from "react";
 
+import { removePersistedComposerAttachmentFile } from "../../lib/composerImages";
 import { uuidv4 } from "../../lib/uuid";
 import { changeMailDraft, readMailDraft } from "./mailDraft";
 import { mailKey, type MailRef } from "./mailStorage";
@@ -74,6 +75,12 @@ export function stopMailUpload(ref: MailRef, { id, stop }: MailUpload): void {
   changeUploads(ref, without(id));
 }
 
+export function releaseMailUploadFiles(files: ReadonlyArray<LocalMailUploadFile>): void {
+  for (const file of files) {
+    void removePersistedComposerAttachmentFile(file.uri);
+  }
+}
+
 export function addMailFiles(
   ref: MailRef,
   messages: MailMessages,
@@ -92,8 +99,8 @@ export function addMailFiles(
   });
   changeUploads(ref, (before) => [...before, ...uploads]);
   const upload = async ({ id, file, stop }: MailUpload) => {
-    if (stop.signal.aborted) return;
     try {
+      if (stop.signal.aborted) return;
       const added = await uploadMailFile({
         ...ref,
         file,
@@ -109,6 +116,7 @@ export function addMailFiles(
       if (!stop.signal.aborted) onFailed(file, error);
     } finally {
       changeUploads(ref, without(id));
+      void removePersistedComposerAttachmentFile(file.uri);
     }
   };
   void Effect.runPromise(

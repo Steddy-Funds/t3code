@@ -47,7 +47,12 @@ import {
 } from "./mailSend";
 import type { MailRef } from "./mailStorage";
 import type { LocalMailUploadFile } from "./mailUpload";
-import { addMailFiles, stopMailUpload, useMailUploads } from "./mailUploads";
+import {
+  addMailFiles,
+  releaseMailUploadFiles,
+  stopMailUpload,
+  useMailUploads,
+} from "./mailUploads";
 import { useMailboxAway } from "./useMailboxAway";
 
 export interface MailReplyNotice {
@@ -214,10 +219,12 @@ export function useMailReply(
       })),
     addFiles: (files: ReadonlyArray<LocalMailUploadFile>, pickerError?: string | null) => {
       if (!canReply || sending || isMailSending(ref) || files.length === 0) {
+        releaseMailUploadFiles(files);
         if (pickerError) setNotice({ tone: "danger", message: pickerError });
         return;
       }
       if (reply.files.length + uploads.length + files.length > MAIL_REPLY_MAX_FILES) {
+        releaseMailUploadFiles(files);
         setNotice({
           tone: "danger",
           message: gt`${{ count: MAIL_REPLY_MAX_FILES }} files is the most for one message. Send it in two.`,

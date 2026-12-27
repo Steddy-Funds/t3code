@@ -68,6 +68,7 @@ import type { LocalMailUploadFile } from "../mailUpload";
 import {
   addMailFiles,
   type MailUpload,
+  releaseMailUploadFiles,
   stopMailUpload,
   useMailUploadsByMail,
 } from "../mailUploads";
@@ -997,21 +998,25 @@ export function useMailBundle(
     pickerError?: string | null,
   ) => {
     if (
+      !mountedRef.current ||
       !canReply ||
       sending ||
       isAnyMailSending(environmentId, mailIds) ||
       filesToAdd.length === 0
     ) {
-      if (pickerError) setNotice({ tone: "danger", message: pickerError });
+      releaseMailUploadFiles(filesToAdd);
+      if (mountedRef.current && pickerError) setNotice({ tone: "danger", message: pickerError });
       return;
     }
     const row = rows.find(({ summary }) => summary.id === mailId);
     if (row?.detail == null || !row.usersTurn) {
+      releaseMailUploadFiles(filesToAdd);
       if (pickerError) setNotice({ tone: "danger", message: pickerError });
       return;
     }
     const latestFiles = readMailDraft({ environmentId, mailId }, row.detail).files;
     if (latestFiles.length + row.uploads.length + filesToAdd.length > MAIL_REPLY_MAX_FILES) {
+      releaseMailUploadFiles(filesToAdd);
       setNotice({
         tone: "danger",
         message: gt`${{ count: MAIL_REPLY_MAX_FILES }} files is the most for one message. Send it in two.`,

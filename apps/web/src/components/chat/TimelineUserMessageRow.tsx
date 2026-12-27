@@ -1794,7 +1794,7 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
               {props.text.trim().length > 0 ? (
                 <div className={props.overridden ? "line-through opacity-70" : undefined}>
                   {props.focus && props.text.includes(props.focus) ? (
-                    <div className="whitespace-pre-wrap wrap-anywhere">
+                    <div className="text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">
                       {renderWithFocus(props.text, props.focus)}
                     </div>
                   ) : (

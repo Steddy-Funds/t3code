@@ -7,29 +7,24 @@ export interface FireResultNotice {
   readonly delivery: FireDelivery;
 }
 
-export function nextFireResult(
+export function pendingFireResults(
   threads: readonly Pick<EnvironmentThreadShell, "environmentId" | "source">[],
   local: (id: ThreadId) => boolean,
   seen: ReadonlySet<string>,
 ) {
-  let next: FireResultNotice | null = null;
+  const pending: FireResultNotice[] = [];
   for (const { source, environmentId } of threads) {
-    if (
-      !source.fired?.deliveries.length ||
-      source.archivedAt ||
-      source.deletedAt ||
-      !local(source.id)
-    )
-      continue;
+    if (!source.fired?.deliveries.length || source.archivedAt || source.deletedAt) continue;
     const origin = { environmentId, threadId: source.id };
     for (const delivery of source.fired.deliveries) {
       if (delivery.state !== "sent" && delivery.state !== "failed") continue;
       const key = JSON.stringify([environmentId, source.id, delivery.id, delivery.state]);
-      if (seen.has(key) || (next && next.delivery.at <= delivery.at)) continue;
-      next = { key, origin, delivery };
+      if (seen.has(key)) continue;
+      if (!local(source.id)) break;
+      pending.push({ key, origin, delivery });
     }
   }
-  return next;
+  return pending.sort((a, b) => a.delivery.at.localeCompare(b.delivery.at));
 }
 
 const STORAGE_KEY = "t3:fire:shown-deliveries";

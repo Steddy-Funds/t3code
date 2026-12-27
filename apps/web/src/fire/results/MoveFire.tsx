@@ -91,7 +91,7 @@ export function MoveFire({
         <ArrowRightIcon aria-hidden />
       </PopoverTrigger>
       <PopoverPopup align="end" aria-label={gt`Move to`}>
-        <div className="max-w-72">{choices}</div>
+        <div className="w-max max-w-[min(18rem,calc(100vw-4rem))]">{choices}</div>
       </PopoverPopup>
     </Popover>
   );

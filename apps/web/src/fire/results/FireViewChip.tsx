@@ -41,7 +41,7 @@ export function FireViewChip({ view, copyMarkdown }: { view: ViewChip; copyMarkd
   ].filter(([, value]) => value);
   return (
     <span
-      className="inline-flex min-w-0 max-w-full flex-col items-start gap-1 align-middle"
+      className="inline-flex min-w-0 max-w-full flex-col items-end gap-1 align-middle"
       data-markdown-copy={copyMarkdown}
     >
       <ContextChip
@@ -92,7 +92,7 @@ export function FiredView({
       : summaries?.find((item) => item.kind === "view");
   if (!view) return null;
   return (
-    <div className="flex max-w-[80%] justify-end rounded-md bg-muted/60 px-2 py-1 text-xs">
+    <div className="flex max-w-[80%] justify-end text-xs">
       <FireViewChip view={view} />
     </div>
   );

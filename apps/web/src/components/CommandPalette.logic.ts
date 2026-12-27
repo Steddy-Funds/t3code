@@ -563,7 +563,10 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
         description,
         descriptionBelow: true,
         timestamp: formatRelativeTimeLabel(
-          thread.latestUserMessageAt ?? thread.updatedAt ?? thread.createdAt,
+          thread.source?.fired?.firedAt ??
+            thread.latestUserMessageAt ??
+            thread.updatedAt ??
+            thread.createdAt,
           undefined,
           resolve,
         ),

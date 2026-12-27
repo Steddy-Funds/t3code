@@ -1,6 +1,6 @@
 import { newThreadNoProjectIndex } from "./CommandPalette.logic";
 import { resolveCommandPaletteProject } from "./CommandPalette.logic";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
   EnvironmentId,
   MessageId,
@@ -86,9 +86,19 @@ function makeThread(overrides: Partial<Thread> = {}): Thread {
 }
 
 describe("buildThreadActionItems", () => {
-  it("keeps fired titles and content below ordinary threads without a status indicator", () => {
+  it("keeps fired titles and content below ordinary threads without a status indicator", ({
+    onTestFinished,
+  }) => {
+    vi.setSystemTime("2026-03-02T10:10:00Z");
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const note = makeThread({ title: "Photo", id: ThreadId.make("fire") });
-    const fired = { messageId: MessageId.make("note"), firedAt: note.createdAt, deliveries: [] };
+    const fired = {
+      messageId: MessageId.make("note"),
+      firedAt: "2026-03-02T10:00:00Z",
+      deliveries: [],
+    };
     const items = buildThreadActionItems({
       threads: [
         { ...note, source: { ...note.source, fired } },
@@ -114,6 +124,7 @@ describe("buildThreadActionItems", () => {
       "plane",
       "plane",
     ]);
+    expect(items[0]?.timestamp).toEqual("10m ago");
     expect(items[0]?.titleLeadingContent).toBeUndefined();
     expect(items[0]?.titleTrailingContent).toBeUndefined();
   });

@@ -192,6 +192,9 @@ it("defers main until typing stops and offers Back without raising a window", as
 });
 
 it("opens beside only after a full 1.5 seconds without a key and leaves the caret in place", async () => {
+  const { innerWidth, innerHeight } = window;
+  await page.viewport(1280, 800);
+  await using _viewport = { [Symbol.asyncDispose]: () => page.viewport(innerWidth, innerHeight) };
   using focused = vi.spyOn(document, "hasFocus").mockReturnValue(false);
   using app = fixture("beside", [{ ...delivery, show: "beside" }]);
   await using screen = await render(app.ui, { router: false });
@@ -213,6 +216,69 @@ it("opens beside only after a full 1.5 seconds without a key and leaves the care
   expect(tab()).toMatchObject({ kind: "thread", environmentId, threadId: copy.threadId });
   expect(app.router.state.location.pathname).toBe("/studio/release");
   expect(document.activeElement).toBe(editor);
+});
+
+it("offers Open without covering the chat with a modal sheet on narrow screens", async () => {
+  const { innerWidth, innerHeight } = window;
+  await page.viewport(900, 700);
+  await using _viewport = { [Symbol.asyncDispose]: () => page.viewport(innerWidth, innerHeight) };
+  using focused = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  using app = fixture("narrow", [{ ...delivery, show: "beside" }]);
+  await using screen = await render(app.ui, { router: false });
+  const editor = screen.container.querySelector("textarea")!;
+  editor.focus();
+  focused.mockReturnValue(true);
+  await act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect.element(page.getByRole("button", { name: "Open", exact: true })).toBeInTheDocument();
+  expect(
+    selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, panel),
+  ).toBeNull();
+  expect(document.activeElement).toBe(editor);
+});
+
+it("holds a requested panel while typing without hiding a later delivery failure", async () => {
+  using focused = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  using app = fixture("two", [
+    { ...delivery, show: "beside" },
+    {
+      ...delivery,
+      state: "failed",
+      id: FireDeliveryId.make("later"),
+      to: { ...candidate, messageId: MessageId.make("later") },
+      at: "2026-12-26T15:00:01.000Z",
+    },
+  ]);
+  await using screen = await render(app.ui, { router: false });
+  const editor = screen.container.querySelector("textarea")!;
+  editor.value = "Unfinished";
+  editor.focus();
+  focused.mockReturnValue(true);
+  await act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect.element(page.getByText("Added to Photo upload")).toBeInTheDocument();
+  await expect.element(page.getByText("Not delivered to Holiday hours")).toBeInTheDocument();
+  expect(
+    selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, panel),
+  ).toBeNull();
+  expect(document.activeElement).toBe(editor);
+});
+
+it("does not replay a main switch already claimed by a different window", async () => {
+  using focused = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  using app = fixture("second-window", [{ ...delivery, show: "main" }]);
+  await using screen = await render(app.ui, { router: false });
+  const key = JSON.stringify([environmentId, "second-window", delivery.id, delivery.state]);
+  localStorage.setItem("t3:fire:shown-deliveries", JSON.stringify({ [key]: Date.parse(at) }));
+  focused.mockReturnValue(true);
+  await act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(screen.container.querySelector("textarea")).toBeTruthy();
+  expect(document.body.textContent).not.toContain("Photo upload");
+  expect(app.router.state.location.pathname).toBe("/studio/release");
 });
 
 it("recognizes a nonempty rich-text caret, including whitespace", () => {

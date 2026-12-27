@@ -89,8 +89,14 @@ export function isLocallyFiredThread(id: ThreadId): boolean {
   try {
     const origins: unknown = JSON.parse(localStorage.getItem("t3:fire:origin-threads") ?? "{}");
     if (!origins || typeof origins !== "object") return false;
-    const at = Object.getOwnPropertyDescriptor(origins, id)?.value;
-    return typeof at === "number" && Date.now() - at < 86_400_000;
+    const value: unknown = Object.getOwnPropertyDescriptor(origins, id)?.value;
+    if (typeof value === "number") return Date.now() - value < 86_400_000;
+    if (!value || typeof value !== "object" || !("at" in value)) return false;
+    return (
+      typeof value.at === "number" &&
+      Date.now() - value.at < 86_400_000 &&
+      (!("tabId" in value) || value.tabId === sessionStorage.getItem("t3:fire:tab-id"))
+    );
   } catch {
     return false;
   }

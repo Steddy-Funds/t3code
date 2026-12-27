@@ -7,6 +7,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { toastManager } from "~/components/ui/toast";
 import { useComposerDraftStore } from "~/composerDraftStore";
+import { useRightPanelSheetLayout } from "~/hooks/useRightPanelSheetLayout";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { preserveFocusOnThreadEntry } from "~/lib/terminalFocus";
 import { useRightPanelStore } from "~/rightPanelStore";
@@ -17,7 +18,7 @@ import { isLocallyFiredThread, useFireEntries } from "../list/outboxAdapter";
 import { liveFiresAtom } from "../list/useFireShelf";
 import { fireActivity, useFireActivity, type FireActivity } from "./activity";
 import {
-  nextFireResult,
+  pendingFireResults,
   rememberFireResult,
   seenFireResults,
   type FireResultNotice,
@@ -32,22 +33,21 @@ export function FireResults() {
   const threads = useAtomValue(liveFiresAtom);
   const outbox = useFireEntries();
   const [seen, setSeen] = useState(() => seenFireResults(Date.now()));
-  const current = nextFireResult(
+  const pending = pendingFireResults(
     threads,
     (id) =>
       !outbox.some((entry) => entry.input.threadId === id && entry.deletedAt) &&
       isLocallyFiredThread(id),
     seen,
   );
-  if (!current) return null;
-  return (
+  return pending.map((result) => (
     <FireNotice
-      key={current.key}
-      result={current}
+      key={result.key}
+      result={result}
       activity={activity}
-      onDone={() => setSeen(seenFireResults(Date.now()))}
+      onDone={() => setSeen((previous) => new Set(previous).add(result.key))}
     />
-  );
+  ));
 }
 
 function FireNotice({
@@ -62,6 +62,7 @@ function FireNotice({
   const gt = useGT();
   const messages = useMessages();
   const router = useRouter();
+  const sheetLayout = useRightPanelSheetLayout();
   const { origin, delivery } = result;
   const target = useFireTarget(
     origin.environmentId,
@@ -72,6 +73,7 @@ function FireNotice({
   const show = delivery.state === "sent" ? delivery.show : undefined;
   const toastId = useRef<string | null>(null);
   const handled = useRef(false);
+  const claimed = useRef(false);
 
   const dismiss = useStableCallback(() => {
     if (toastId.current !== null) toastManager.close(toastId.current);
@@ -83,6 +85,14 @@ function FireNotice({
   });
   const publish = useEffectEvent(() => {
     if (toastId.current !== null) return;
+    if (!claimed.current) {
+      if (seenFireResults(Date.now()).has(result.key)) {
+        onDone();
+        return;
+      }
+      rememberFireResult(result.key);
+      claimed.current = true;
+    }
     const id = toastManager.add({
       title: destination.label,
       type: delivery.state === "failed" ? "warning" : "info",
@@ -102,7 +112,6 @@ function FireNotice({
       },
     });
     toastId.current = id;
-    rememberFireResult(result.key);
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a superseded delivery must no longer offer to open or move its old target
@@ -160,7 +169,7 @@ function FireNotice({
       return;
     }
     if (show === "beside") {
-      if (host && !isThreadPoppedOut(host)) {
+      if (host && !sheetLayout && !isThreadPoppedOut(host)) {
         const store = useRightPanelStore.getState();
         const request = target.linked
           ? { kind: "linked-thread" as const, target: target.linked }

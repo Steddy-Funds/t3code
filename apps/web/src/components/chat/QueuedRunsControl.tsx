@@ -1,3 +1,4 @@
+import { splitUserMessageQuotes } from "@t3tools/client-runtime/signed-message-ui";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
@@ -29,6 +30,7 @@ import {
 } from "@t3tools/contracts";
 import { FiredMessageDetails } from "~/fire/results/FiredMessageDetails";
 import { FiredView } from "~/fire/results/FireViewChip";
+import { QuoteCard, renderWithFocus } from "./QuoteCard";
 import { firedMessageWords } from "./TimelineUserMessageRow.logic";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
@@ -600,14 +602,24 @@ function QueuedMessage(props: {
   const presentation = props.message ? resolveUserMessagePresentation(props.message) : null;
   const fired = presentation?.fired;
   const attribution = fired ? null : (presentation?.attribution ?? null);
-  const text = fired ? firedMessageWords(fired.text) : props.previewText;
+  const records = props.message?.context?.records;
+  const forwarded =
+    attribution === "agent" &&
+    props.message &&
+    records?.some(
+      (record) => record.kind === "quote" && "request" in record && record.forwardedFire,
+    )
+      ? splitUserMessageQuotes(props.message.text, records)
+      : null;
+  const text = fired ? firedMessageWords(fired.text) : (forwarded?.text ?? props.previewText);
   const scheduledTaskId = presentation?.scheduledTaskId;
   const senderThreadId = props.message?.senderThreadId;
   // A linked environment's agent sent it from a thread there.
   const senderRef =
     props.message?.linkedSender ??
     (senderThreadId === undefined ? null : scopeThreadRef(props.environmentId, senderThreadId));
-  const [expanded, setExpanded] = useState(false);
+  const [foldOpen, setExpanded] = useState<boolean>();
+  const expanded = foldOpen ?? Boolean(forwarded?.quotes.length);
   const taskTitle = useScheduledTaskTitle(props.environmentId, scheduledTaskId);
   const senderShellTitle = useQuietThreadShellSelector(
     attribution === "agent" ? senderRef : null,
@@ -619,7 +631,7 @@ function QueuedMessage(props: {
   const senderTitle = senderShellTitle || props.message?.linkedSender?.title.trim();
   const summaryText =
     attribution === "automation" || attribution === "agent"
-      ? assistantCitationsToPlainText(props.previewText).trim()
+      ? assistantCitationsToPlainText(text).trim()
       : "";
   const fold =
     attribution === "automation"
@@ -701,7 +713,7 @@ function QueuedMessage(props: {
             fitLabel={fold.fitLabel}
             summary={fold.summary}
             expanded={expanded}
-            onToggle={() => setExpanded((value) => !value)}
+            onToggle={() => setExpanded(!expanded)}
           />
         ) : null}
         {bodyVisible ? (
@@ -713,7 +725,28 @@ function QueuedMessage(props: {
           >
             {fired ? null : thumbnails}
             {/* In full, like a sent turn: a queued message is read before it is sent. */}
-            {text ? <QueuedMessageText text={text} /> : null}
+            {text ? (
+              fired?.focus && text.includes(fired.focus) ? (
+                <p className="whitespace-pre-wrap wrap-anywhere">
+                  {renderWithFocus(text, fired.focus)}
+                </p>
+              ) : (
+                <QueuedMessageText text={text} />
+              )
+            ) : null}
+            {forwarded?.quotes.map(({ record, source, start }) => (
+              <QuoteCard
+                key={start}
+                record={record}
+                copyMarkdown={source}
+                senderLabel={fold?.label}
+                context={{
+                  activeThreadEnvironmentId: props.environmentId,
+                  timestampFormat: props.timestampFormat,
+                  onOpenThread: props.onOpenThread,
+                }}
+              />
+            ))}
           </div>
         ) : null}
       </div>

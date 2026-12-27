@@ -227,59 +227,76 @@ it("shows a queued code fragment with its first line's indentation", async () =>
   expect(bubble.element().textContent).toBe(fragment);
 });
 
-it("shows a queued fire with the sender's words and folded summary when there is no full view", async () => {
-  setup();
-  const text = "[Fired](t3-context://v1/quote/quote_q)";
-  const source = {
-    environmentId: baseProps.environmentId,
-    threadId: "routing",
-    messageId: "original",
-  };
-  const context = {
-    version: 1,
-    records: [
-      {
-        kind: "quote",
-        version: 1,
-        contextId: "quote_q",
-        label: "Fired",
-        request: source,
-        quote: {
-          found: "original",
-          source,
-          sentAt: "2026-03-17T19:12:28.000Z",
-          author: { createdBy: "user" },
-          text: "[Photo upload](t3-context://v1/view/view_q) Remember the last album.",
-          chips: [{ kind: "view", label: "Photo upload", content: "Last album" }],
+it.each([false, true])(
+  "renders a queued fire as a quote only for unsigned remote copies (forwardedFire=%s)",
+  async (forwardedFire) => {
+    setup();
+    const text = "[Fired](t3-context://v1/quote/quote_q)";
+    const source = {
+      environmentId: forwardedFire ? "environment:linked" : baseProps.environmentId,
+      threadId: "routing",
+      messageId: "original",
+    };
+    const context = {
+      version: 1,
+      records: [
+        {
+          kind: "quote",
+          version: 1,
+          contextId: "quote_q",
+          label: "Fired",
+          request: source,
+          quote: {
+            found: "original",
+            laterFromSigner: { signed: 0, unsigned: 0 },
+            source,
+            sentAt: "2026-03-17T19:12:28.000Z",
+            author: { createdBy: "user" },
+            text: forwardedFire
+              ? "Remember the last album."
+              : "[Photo upload](t3-context://v1/view/view_q) Remember the last album.",
+            chips: [{ kind: "view", label: "Photo upload", content: "Last album" }],
+          },
+          ...(forwardedFire
+            ? { forwardedFire }
+            : { fired: { by: { ...source, title: "Release captain" }, deliveryId: "copy" } }),
         },
-        fired: { by: { ...source, title: "Release captain" }, deliveryId: "copy" },
-      },
-    ],
-  };
-  state.workflow = {
-    activeRun: { id: "run:active" },
-    canPromoteToSteer: false,
-    queuedRuns: [
-      {
-        run: { id: RunId.make("run:fire"), userMessageId: "message:fire" },
-        text,
-        attachments: [],
-        context,
-        message: {
+      ],
+    };
+    state.workflow = {
+      activeRun: { id: "run:active" },
+      canPromoteToSteer: false,
+      queuedRuns: [
+        {
+          run: { id: RunId.make("run:fire"), userMessageId: "message:fire" },
           text,
-          role: "user",
-          createdBy: "agent",
+          attachments: [],
           context,
-          createdAt: DateTime.makeUnsafe(0),
+          message: {
+            text,
+            role: "user",
+            createdBy: "agent",
+            context,
+            createdAt: DateTime.makeUnsafe(0),
+          },
+          stopBlocksPromotion: false,
         },
-        stopBlocksPromotion: false,
-      },
-    ],
-  };
-  await using screen = await renderQueue();
-  await expect.element(page.getByText("Remember the last album.", { exact: true })).toBeVisible();
-  await expect.element(page.getByRole("button", { name: "Fire and forget" })).toBeVisible();
-  expect(screen.container.textContent).not.toContain("Last album");
-  await page.getByRole("button", { name: "Photo upload" }).click();
-  await expect.element(page.getByText("Last album", { exact: true })).toBeVisible();
-});
+      ],
+    };
+    await using screen = await renderQueue();
+    await expect.element(page.getByText("Remember the last album.", { exact: true })).toBeVisible();
+    if (forwardedFire) {
+      expect(screen.container.querySelector('[data-quote-card="original"]')?.textContent).toContain(
+        "Remember the last album.",
+      );
+      await expect
+        .element(page.getByRole("button", { name: "Fire and forget" }))
+        .not.toBeInTheDocument();
+      return;
+    }
+    await expect.element(page.getByRole("button", { name: "Fire and forget" })).toBeVisible();
+    expect(screen.container.textContent).not.toContain("Last album");
+    await page.getByRole("button", { name: "Photo upload" }).click();
+    await expect.element(page.getByText("Last album", { exact: true })).toBeVisible();
+  },
+);

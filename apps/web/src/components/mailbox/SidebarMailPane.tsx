@@ -75,7 +75,7 @@ export function SidebarMailPane() {
 
   return (
     <>
-      <div className="shrink-0 px-(--sidebar-content-inset) empty:hidden">
+      <div className="shrink-0 px-(--sidebar-content-inset) pt-2 empty:hidden">
         <FireAttentionRow />
       </div>
       <MailQueue />

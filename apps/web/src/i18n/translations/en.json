@@ -16288,7 +16288,6 @@
     ["environment"],
     ", in its Settings → Sharing & access or with `t3 auth pairing create`, and enter it here."
   ],
-  "b8202934a70c3f04": "Pair another environment to this client.",
   "6376c778fad07067": "Enter a backend host and pairing code.",
   "b9ef8b708adba03c": "Use local SSH config, agent, and tunnels for the backend.",
   "e147ee6a5a38e6cd": "Host",
@@ -16535,7 +16534,6 @@
   "1565dfce5dec4b82": "Create pairing link",
   "b40e476b23c85e10": "Generate a one-time link that another device can use to pair with this backend as an authorized client.",
   "f9688fef8cc2ff10": "Client label (optional)",
-  "f65d50129cd76fd7": "Limit what the paired client can do.",
   "4e3d361728cb9b37": "Read only",
   "e9b142be5c4b1e9a": "Select at least one permission.",
   "3ac47fc45cfe7327": "This client can create or revoke access for other devices.",
@@ -16575,7 +16573,6 @@
   "d35e3d78db4d3e28": "Advanced (one environment)",
   "e0bb6906c1845d91": "Configure advanced background activity",
   "af663e8520bb5888": "Background Activity",
-  "26684694c93ae9bd": "Tune the shared power policy and the background intervals that feed it.",
   "e05df18a60c4310e": "Shared policy",
   "1a242d5421628927": "Controls whether background work may run after a subscribed interval fires.",
   "77fdf9a4e5c0285d": "Refresh remote branch status in the background.",
@@ -16738,7 +16735,6 @@
     "."
   ],
   "2860d54cde04d33f": "Importing cookies",
-  "81149d282e60295a": "This may take a moment.",
   "f207560eef7a6e83": "Importing…",
   "cc8e87df9bd2d18f": [
     "Checking ",
@@ -16878,7 +16874,6 @@
   "0dc44541671c825b": [["company"], " API key reference"],
   "3bb51add3e84fb82": "Enter API key",
   "715783d9968a9d2d": "Enter an API key, not a URL or secret reference.",
-  "8edea18701ee8b41": "Updating the key keeps dictation enabled.",
   "92c8d5032c9246f6": "Leave blank to keep the saved key.",
   "822380c2ff0a8309": ["Remove the ", ["company"], " key?"],
   "4be7d75a16e7a2a4": ["Manage ", ["company"], " key"],
@@ -18523,7 +18518,6 @@
   "29095c755b4a1320": "A t3.json exists in this checkout but fails to parse, so every action and icon it declares is ignored. Check the JSON syntax and icon values.",
   "df4cf566c6d08a4b": "Import scripts",
   "2aaeffe4fe3d29d7": "Import from t3.json",
-  "84f1752d64c3152e": "Add actions declared by this checkout without editing them first.",
   "7802c1a28d81ded4": "This provider is not available on this environment.",
   "ac497701853768ee": [["provider"], " is turned off."],
   "200ff55eaf23c2f1": [["provider"], " is unavailable."],
@@ -18592,7 +18586,6 @@
   "226f216d4807b637": "Custom emoji",
   "38961df1c9b91935": "Paste an emoji",
   "19fd1473d84aba97": "Choose project icon",
-  "c2bc67f3ce7ee110": "Choose an icon, emoji, or monogram.",
   "9aea02b654162049": "Icons",
   "78f6d1e1dbb5b986": "Emoji",
   "094ddd39c2536c8d": "Monogram",
@@ -19661,7 +19654,6 @@
       "v": "v"
     }
   ],
-  "9bb9879a90bfb76d": "Recent requests to this task's webhook URL.",
   "53f3f42caf314bb9": "Loading delivery…",
   "f906d0b2fa139ae0": "Signature verified",
   "5cc9980a293fe634": "Loading deliveries…",
@@ -20338,7 +20330,6 @@
   "51b6768e2444e508": "Fit each thread",
   "d2bbafbd1f0b3c3f": "Customize",
   "d09966287c279086": "Sidebar thread rows",
-  "7d30d1a52baa9b9e": "Choose what each thread row shows, and where.",
   "6d49999f19231b80": "Reset",
   "5a0b65cefe9ba43f": "Layout · drag items to move them",
   "7a867ef413c4517b": "Spacer",
@@ -20540,7 +20531,6 @@
   "065d4e8c98bf7fd1": "Reinstall helper",
   "96f626130ea0ccc5": "Capture needs attention. Go back to check access.",
   "435b1ca4e061c17d": "Couldn't finish this step. Try again or check Advanced for help.",
-  "cb2d986e3d65b30a": "Included with T3 Code. No download needed.",
   "e67452f247cc5272": "Disable extension",
   "199401965e68b97b": "Remove capture helper",
   "1da20f6040c60f86": [
@@ -20621,25 +20611,6 @@
     },
     " ",
     "on the server host, then rescan to choose accounts here."
-  ],
-  "420e82a6bb74e4f0": [
-    "Choose which",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "login each ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    " host uses, or turn a host off."
   ],
   "9e8b725de0072098": "Signed in as",
   "ecb9684abcb07322": [
@@ -24282,7 +24253,6 @@
   "afbadb4e8f9cf280": "Finish signing in on OpenRouter, then come back here.",
   "394673f8222519ae": "or paste an API key",
   "06b1ecea7b15828d": ["Read replies aloud with ", ["name"], "?"],
-  "bee4ec4cd3cfddf7": "Updating the key keeps read aloud on.",
   "d714166664a03cf0": [
     "Everyone using ",
     {
@@ -24594,7 +24564,6 @@
   "eaf3beb8101eccd9": "None selected",
   "6a1d62b29c4562f0": "Labs features are not stable",
   "d35a2f7b216acf35": "Everything in Labs is still being built. Features here can change, break, or go away in any update, and some act on your threads and machines.",
-  "66825eec862c9c1c": "Turn on only what you want to try. You can turn any of them off here later.",
   "454bb336dd9f898e": "Go back",
   "0cba1f5dd57f69fe": "I understand",
   "7fb7ec3e37bcad13": "Couldn't save. Try again.",
@@ -24828,7 +24797,6 @@
   "aaa9c9ba42349d8f": ["Remove override for ", ["name"]],
   "a53fb5c2c4ea1862": "Default account",
   "db7510b9fd01d062": "Overrides",
-  "4b0d04596075e4c8": "Every repository uses the default account. Add an override to use another login for one owner or repository.",
   "1c62629150f90c20": "All of this owner's repositories",
   "d474542c17ada902": "Add override",
   "ba80d9c0b16586dc": ["Every ", ["unit"]],
@@ -25944,7 +25912,6 @@
   "a362aad61a8d65a2": "Any",
   "1d33e1f4145f6407": "Runs once, then waits for this before it can run again. Off: when the condition stops holding.",
   "8b6109221d71e961": "Clear when",
-  "deef7832461c4c42": "Run a prompt automatically on an interval, at a fixed time, once at a set date, when a webhook is called, or when this machine's load crosses a threshold.",
   "166f3f1dff2a75c0": "On load",
   "e74492ca70b1b99c": "Clear condition",
   "3361e0ac2e95dc73": "Browser · Cloudflare Browser Run",

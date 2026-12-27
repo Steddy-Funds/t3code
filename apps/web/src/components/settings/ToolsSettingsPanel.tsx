@@ -308,13 +308,13 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
             lockedReason={lockedReason}
             sectionId={`project-mcp-servers-${project.id}`}
             title={gt`This project's servers`}
-            description={
-              <>
-                <T>Only agents working in this project get these.</T>
-                {projects.length > 1 ? (
-                  <span className="block truncate font-mono text-xs">{project.workspaceRoot}</span>
-                ) : null}
-              </>
+            description={<T>Only agents working in this project get these.</T>}
+            headerAction={
+              projects.length > 1 ? (
+                <span className="truncate font-mono text-xs text-muted-foreground">
+                  {project.workspaceRoot}
+                </span>
+              ) : null
             }
           />
         );

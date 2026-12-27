@@ -1392,6 +1392,30 @@ describe("an agent's page in the chat", () => {
     await expect.element(chat.message).toHaveValue("one");
   });
 
+  it("goes on after a short absence once the reader clicks into it", async () => {
+    await using chat = await openChat(REPORT_KEYS);
+    await userEvent.click(chat.open);
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+    let stalledAt: number | undefined;
+    let leftAt: number | undefined;
+    using _absence = vi.spyOn(document, "hasFocus").mockImplementation(() => {
+      if (stalledAt === undefined) {
+        stalledAt = performance.now();
+        while (performance.now() < stalledAt + 250);
+        return true;
+      }
+      leftAt ??= performance.now();
+      return performance.now() > leftAt + 20;
+    });
+    await vi.waitFor(() =>
+      expect(document.activeElement?.hasAttribute("data-waiting-page")).toBe(true),
+    );
+    expect(chat.isLive()).toBe(true);
+    await userEvent.click(chat.open);
+    await userEvent.keyboard("a");
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran", "a"]));
+  });
+
   it("is a copy again once the reader switches to another window", async () => {
     await using chat = await openChat("");
     await userEvent.click(chat.open);

@@ -4,8 +4,9 @@ import { flushSync } from "react-dom";
 import { postMessageFrom } from "./postMessageFrom";
 import { typingPlace } from "./typingPlace";
 
-const FOCUS_CHECK_MS = 150;
+const FOCUS_CHECK_MS = 50;
 const AWAY_AFTER_MS = 100;
+const SURELY_STAYED_WITHIN_MS = 200;
 const NEVER_FOCUSED_AFTER_MS = 1_500;
 const CHECK_IS_LATE_AFTER_MS = 1_000;
 const FILE_WINDOW_OPENS_WITHIN_MS = 5_000;
@@ -116,6 +117,7 @@ function createGuard(view: Window) {
   let hadFocus = false;
   let withoutFocusSince: number | undefined;
   let checkedAt = 0;
+  let focusedAt = 0;
   let fileWindow: FileWindow | undefined;
   let tookFocusAt = -Infinity;
   let siteLacksFocus: number | undefined;
@@ -220,6 +222,7 @@ function createGuard(view: Window) {
     if (document.hasFocus()) {
       hadFocus = true;
       withoutFocusSince = undefined;
+      focusedAt = now;
       return false;
     }
     withoutFocusSince ??= now;
@@ -243,8 +246,28 @@ function createGuard(view: Window) {
     return true;
   };
 
+  const mayHaveLeft = (now: number, since: number) =>
+    now - since > SURELY_STAYED_WITHIN_MS && !isTouchDevice();
+
+  const loadingUnwatched = (now: number) =>
+    mayHaveLeft(now, checkedAt)
+      ? [...pages].find(
+          (page) =>
+            page.state.live &&
+            [...page.frames].some(
+              (frame) => loadingFrames.has(frame) && frame === document.activeElement,
+            ),
+        )
+      : undefined;
+
   const leaveWhenAway = () => {
     const now = view.performance.now();
+    const unwatched = loadingUnwatched(now);
+    if (unwatched !== undefined) {
+      checkedAt = now;
+      return makeWait(unwatched);
+    }
+    const lastFocusedAt = focusedAt;
     const hadNoFocus = withoutFocusSince !== undefined;
     const away = isAway(now) && !(isLoadingFocused() && regainsFocus(now));
     const isLate = now - checkedAt > CHECK_IS_LATE_AFTER_MS;
@@ -263,9 +286,9 @@ function createGuard(view: Window) {
     if (unsure?.state.live) return makeWait(unsure);
     const isFocusBack = hadNoFocus && withoutFocusSince === undefined;
     const entered = [...pages].find((page) => hasFrame(page, document.activeElement));
-    if (isFocusBack && entered?.state.waits === false) {
-      tellEntered(document.activeElement as HTMLIFrameElement);
-    }
+    if (!isFocusBack || entered === undefined || entered.state.waits) return;
+    if (mayHaveLeft(now, lastFocusedAt)) makeWait(entered);
+    else tellEntered(document.activeElement as HTMLIFrameElement);
   };
 
   const watch = () => {
@@ -274,6 +297,7 @@ function createGuard(view: Window) {
       hadFocus = document.hasFocus();
       withoutFocusSince = undefined;
       checkedAt = view.performance.now();
+      focusedAt = checkedAt;
       timer = view.setInterval(() => {
         leaveWhenAway();
         check();
@@ -525,7 +549,10 @@ function createGuard(view: Window) {
         if (page.handsFocusOver && !isIncoming) focusFrame(frame);
         const show = () => {
           if (!page.frames.has(frame)) return;
-          checkedAt = view.performance.now();
+          const now = view.performance.now();
+          const unwatched = loadingUnwatched(now);
+          checkedAt = now;
+          if (unwatched === page) makeWait(page);
           if (document.activeElement === frame) {
             tookFocusAt = checkedAt;
             focusFrame(frame);
@@ -544,8 +571,8 @@ function createGuard(view: Window) {
             }, LOAD_TIMEOUT_MS);
         const onLoad = () => {
           view.clearTimeout(timeout);
-          loadingFrames.delete(frame);
           if (!shownBeforeLoad) show();
+          loadingFrames.delete(frame);
           shownBeforeLoad = false;
         };
         frame.addEventListener("load", onLoad);

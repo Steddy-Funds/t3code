@@ -21,6 +21,7 @@ import {
   type ThreadPlace,
   TurnItemId,
 } from "@t3tools/contracts";
+import { stripClientQuoteRecords } from "@t3tools/shared/composerContextReferences";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { sha256Hex, signedBlock } from "@t3tools/shared/signedText";
@@ -200,8 +201,10 @@ export const make = Effect.gen(function* () {
   });
 
   const sendOnce = Effect.fn("FireThreads.sendOnce")(function* (input: FireInput) {
-    if (input.attachments.length > 0)
-      return yield* refused("Fire and forget only accepts text. Send files in a thread.");
+    if (input.attachments.some((attachment) => attachment.type !== "image"))
+      return yield* refused(
+        "Fire and forget only accepts text and pictures. Send other files in a thread.",
+      );
     const title = initialTitle(input.text);
     if (!title) return yield* refused("Write a message before sending it.");
     const { threadId, messageId, firedAt, text, signature } = input;
@@ -220,20 +223,27 @@ export const make = Effect.gen(function* () {
       }
       return { threadId, resumed: true } satisfies FireResult;
     }
+    const clientSurface = input.clientSurface ?? "mobile";
+    const context = input.context && {
+      version: input.context.version,
+      records: stripClientQuoteRecords(input.context.records),
+      ...(input.context.typedLength !== undefined && { typedLength: input.context.typedLength }),
+    };
     yield* ThreadMessageIntake.launchThread({
       ...(yield* defaults(undefined, true)),
       commandId,
       threadId,
       title,
       createdBy: "user",
-      creationSource: "mobile",
+      creationSource: clientSurface === "mobile" ? "mobile" : "web",
       place: "machine",
       fired: { messageId, firedAt, deliveries: [] },
       initialMessage: {
         messageId,
         text,
-        attachments: [],
-        clientSurface: "mobile",
+        attachments: input.attachments,
+        clientSurface,
+        ...(context && { context }),
         ...(signature && { signature }),
       },
     }).pipe(Effect.provide(intake));

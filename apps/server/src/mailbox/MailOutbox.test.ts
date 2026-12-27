@@ -1643,6 +1643,30 @@ describe("mail from T3 itself", () => {
       ),
   );
 
+  it.effect("sends and withdraws a scheduled mail from T3 without a thread over a link", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { laptop } = yield* linkedMachines;
+        const { store, fromT3, until } = yield* laptop.start;
+        const ref = { threadId: null, key: stop.key };
+        const draft = { ...stopped, deliverAt: at("11:00:00") };
+        const { id } = yield* fromT3.send({ ...ref, draft });
+        const other = yield* fromT3.send({ ...stop, draft });
+        assert.notStrictEqual(other.id, id);
+        const mail = yield* until(
+          store.mail(id).pipe(store.read("test")),
+          (row) => row?.deliveredAt != null,
+        );
+        assert.isNull(mail?.threadId);
+        assert.strictEqual(mail?.envelope.from.origin, "t3");
+        assert.isUndefined(mail?.envelope.from.thread);
+        assert.sameDeepMembers([...(yield* fromT3.open)], [ref, stop]);
+        yield* fromT3.withdraw(ref);
+        assert.deepStrictEqual(yield* fromT3.open, [stop]);
+      }),
+    ),
+  );
+
   it.effect("is out of reach for the thread's own agent", () =>
     onTwoMachines(
       Effect.gen(function* () {

@@ -26,6 +26,7 @@ import {
   OrchestratorMcpClientRequestId,
   type ThreadId,
 } from "@t3tools/contracts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -38,6 +39,8 @@ import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { forkParked } from "../serverActivation.ts";
+import { keepDelivering } from "./deliveryLoop.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import * as MailCarriers from "./MailCarriers.ts";
 import type { Rows } from "./mailDatabase.ts";
@@ -66,7 +69,9 @@ export type MailCaller =
       readonly client: string;
     };
 
-export type OutboxCaller = MailCaller | { readonly origin: "t3"; readonly threadId: ThreadId };
+export type OutboxCaller =
+  | MailCaller
+  | { readonly origin: "t3"; readonly threadId: ThreadId | null };
 
 export type SentMailState =
   | { readonly state: "queued"; readonly stuck: MailStuck["reason"] | null }
@@ -146,7 +151,7 @@ export class MailOutbox extends Context.Service<
 >()("t3/mailbox/MailOutbox") {}
 
 export interface MailFromT3Ref {
-  readonly threadId: ThreadId;
+  readonly threadId: ThreadId | null;
   readonly key: string;
 }
 
@@ -159,6 +164,13 @@ export class MailFromT3 extends Context.Service<
     readonly withdraw: (
       ref: MailFromT3Ref,
     ) => Effect.Effect<void, MailboxUnreachableError | OutboxError>;
+    readonly schedule: (
+      slot: OutboxStore.DailySchedule,
+      draft: (MailDraft & { readonly deliverAt: IsoDateTime }) | null,
+    ) => Effect.Effect<
+      void,
+      MailDraftRefusedError | MailFileUnreadableError | MailboxUnreachableError | OutboxError
+    >;
     readonly open: Effect.Effect<ReadonlyArray<MailFromT3Ref>, OutboxError>;
   }
 >()("t3/mailbox/MailOutbox/MailFromT3") {}
@@ -320,11 +332,13 @@ const make = Effect.gen(function* () {
   });
 
   const sendAs = Effect.fn("MailOutbox.sendAs")(function* ({
+    schedule,
     caller,
     draft,
     clientRequestId,
     content,
   }: {
+    readonly schedule?: OutboxStore.DailySchedule;
     readonly caller: OutboxCaller;
     readonly draft: MailDraft;
     readonly clientRequestId: RequestId | undefined;
@@ -349,6 +363,7 @@ const make = Effect.gen(function* () {
         const envelope = { v: 1 as const, id, sentAt: yield* nowIso, draft: titled, files, from };
         return store
           .addMail({
+            ...(schedule && { schedule }),
             caller,
             mailbox: { environmentId: mailbox, name },
             envelope,
@@ -545,7 +560,64 @@ const make = Effect.gen(function* () {
 
   const callerOf = ({ threadId }: MailFromT3Ref) => ({ origin: "t3", threadId }) as const;
 
+  const threadless = { origin: "t3", threadId: null } as const;
+  const schedules = yield* KeyedLock.make<string>();
+  const replace = Effect.fn("MailFromT3.replace")(function* (
+    slot: OutboxStore.DailySchedule,
+    draft: (MailDraft & { readonly deliverAt: IsoDateTime }) | null,
+  ) {
+    const now = yield* nowIso;
+    if (draft && draft.deliverAt <= now) return;
+    const previous = yield* store.scheduled(slot).pipe(store.read("outbox.schedule"));
+    if (draft) yield* encodeDraft(draft).pipe(refusedDraft);
+    if (previous) {
+      const { deliverAt } = previous.envelope.draft;
+      if (
+        previous.closing ||
+        !deliverAt ||
+        deliverAt <= now ||
+        Equal.equals(previous.envelope.draft, draft)
+      )
+        return;
+      const withdrawn = yield* withdrawAs(threadless, previous.id, {}).pipe(
+        Effect.as(true),
+        Effect.catchTags({
+          MailAlreadyClosedError: () => Effect.succeed(false),
+          MailNotFoundError: () => Effect.succeed(false),
+        }),
+      );
+      if (!withdrawn || deliverAt <= (yield* nowIso)) return;
+    }
+    if (!draft) return;
+    yield* sendAs({
+      caller: threadless,
+      draft,
+      schedule: slot,
+      clientRequestId: yield* random.uuidV4(),
+      content: SENT_ONCE,
+    }).pipe(Effect.catchTags({ MailRequestReusedError: Effect.die }));
+  });
+
+  yield* forkParked(
+    keepDelivering({
+      changes: store.changes,
+      waiting: nowIso.pipe(Effect.flatMap(store.superseded), store.read("outbox.superseded")),
+      deliverAll: (id) =>
+        withdrawAs(threadless, id, {}).pipe(
+          Effect.as("all_arrived" as const),
+          Effect.catchTags({
+            MailAlreadyClosedError: () => Effect.succeed("held" as const),
+            MailNotFoundError: () => Effect.succeed("held" as const),
+          }),
+        ),
+      undelivered: "Couldn't take back an earlier reminder.",
+    }),
+  );
+
   const fromT3 = MailFromT3.of({
+    schedule: Effect.fn("MailFromT3.schedule")((slot, draft) =>
+      schedules.withLock(slot.series, replace(slot, draft)),
+    ),
     send: Effect.fn("MailFromT3.send")(function* ({ draft, ...ref }) {
       yield* encodeDraft(draft).pipe(refusedDraft);
       return yield* sendAs({

@@ -47,7 +47,6 @@ export const FollowAttempt = Schema.Struct({
   screenshots: FireDelivery.fields.screenshots,
   show: FireDeliverInput.fields.show,
   at: IsoDateTime,
-  heldRecorded: Schema.optional(Schema.Boolean),
 });
 export type FollowAttempt = typeof FollowAttempt.Type;
 
@@ -176,16 +175,6 @@ export const make = Effect.gen(function* () {
           `;
     return new Set(rows.map((row) => row.delivery_id));
   }, Effect.mapError(storageError));
-  const hasFollowForSource = Effect.fn("FireOutbox.hasFollowForSource")(function* (
-    source: ThreadId,
-  ) {
-    if (!(yield* hasTable("fire_follow_outbox"))) return false;
-    const [row] = yield* sql`
-      SELECT 1 FROM fire_follow_outbox
-      WHERE json_extract(payload_json, '$.source') = ${source} LIMIT 1
-    `;
-    return row !== undefined;
-  }, Effect.mapError(storageError));
   const saveFollow = Effect.fn("FireOutbox.saveFollow")(function* (follow: FollowAttempt) {
     yield* ensureFollow;
     const json = yield* encodeFollow(follow);
@@ -232,7 +221,6 @@ export const make = Effect.gen(function* () {
     getFollow,
     followsOf,
     pendingFollowIds,
-    hasFollowForSource,
     saveFollow,
     removeFollow,
     waitingFollows,

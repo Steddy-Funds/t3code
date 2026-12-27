@@ -712,6 +712,14 @@ it.effect.each([true, false])(
         });
         expect((yield* readDelivery(input.threadId)).leftRunning).toBe(true);
         expect((yield* remote.threads.getThreadShell(first.to.threadId))?.settledAt).toBeNull();
+        const extraDelivery = yield* readDelivery(extra.threadId);
+        expect(extraDelivery.started).toBe(false);
+        yield* fire.move({
+          firedThreadId: extra.threadId,
+          deliveryId: extraDelivery.id,
+          to: { environmentId: here, threadId: chosen },
+        });
+        expect((yield* readDelivery(extra.threadId)).leftRunning).toBe(true);
       }),
     ).pipe(Effect.provide(Layer.merge(testLayer(), NodeHttpServer.layerTest))),
 );

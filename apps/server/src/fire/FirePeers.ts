@@ -260,7 +260,7 @@ export const make = Effect.fn("FirePeers.make")(function* (threads: Threads) {
   ) {
     const { threadId, environmentId } = previous.to;
     if (yield* protocol(environmentId).pipe(Effect.map((kind) => kind !== "fire"))) {
-      return { leftRunning: previous.started };
+      return { leftRunning: true };
     }
     return yield* peers
       .call({

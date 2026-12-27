@@ -20,6 +20,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -221,7 +222,7 @@ const make = Effect.gen(function* () {
     ).pipe(
       Effect.catchIf(
         (error) => error.reason === "not-found" || error.reason === "refused",
-        (error) => Effect.succeed({ leftRunning: error.reason === "refused" && previous.started }),
+        (error) => Effect.succeed({ leftRunning: error.reason === "refused" }),
       ),
     );
     return result.leftRunning;
@@ -455,6 +456,7 @@ const make = Effect.gen(function* () {
         destinations: active.map((delivery) => ({
           environmentId: delivery.to.environmentId,
           threadId: delivery.to.threadId,
+          title: delivery.to.title,
         })),
       };
     }
@@ -465,20 +467,51 @@ const make = Effect.gen(function* () {
     return { status: "empty" as const, title: target.title };
   });
 
+  const failHeldPlaceholderIfPresent = Effect.fn("Fire.failHeldPlaceholderIfPresent")(function* (
+    follow: FollowAttempt,
+    title: string,
+  ) {
+    const freshSource = yield* threads.source(follow.source);
+    if (
+      !freshSource.fired.deliveries.some((item) => item.id === follow.id && item.state === "held")
+    ) {
+      return;
+    }
+    const focus = focusOf(follow.focus, freshSource.message);
+    yield* threads.record(follow.source, followPlaceholderOf(follow, focus, here, title, "failed"));
+  });
+
   const deliverToFollowTargets = Effect.fn("Fire.deliverToFollowTargets")(function* (
     follow: FollowAttempt,
     destinations: ReadonlyArray<{
       readonly environmentId: Attempt["environmentId"];
       readonly threadId: ThreadId;
+      readonly title: string;
     }>,
     dropHeld?: FireDeliveryId,
   ) {
     const delivered: FireDelivery[] = [];
+    const failedDestinations: Array<{
+      readonly dest: (typeof destinations)[number];
+      readonly id: FireDeliveryId;
+      readonly focus: string | undefined;
+    }> = [];
     let firstError: FireError | undefined;
     let remainingDrop = dropHeld;
     for (const dest of destinations) {
       const freshSource = yield* threads.source(follow.source);
       const focus = focusOf(follow.focus, freshSource.message);
+      const destId = FireDeliveryId.make(
+        keyOf(
+          here,
+          follow.source,
+          freshSource.message.id,
+          dest.environmentId,
+          ["thread", dest.threadId],
+          focus,
+          undefined,
+        ),
+      );
       const outcome = yield* Effect.result(
         start(
           freshSource,
@@ -500,6 +533,7 @@ const make = Effect.gen(function* () {
         remainingDrop = undefined;
       } else {
         firstError ??= outcome.failure;
+        failedDestinations.push({ dest, id: destId, focus });
         if (remainingDrop) {
           const freshAfter = yield* threads.source(follow.source);
           if (
@@ -513,6 +547,37 @@ const make = Effect.gen(function* () {
       }
     }
     if (delivered.length === 0 && firstError) return yield* firstError;
+    if (delivered.length > 0 && failedDestinations.length > 0) {
+      const freshAfter = yield* threads.source(follow.source);
+      const recordedIds = new Set(freshAfter.fired.deliveries.map((item) => item.id));
+      for (const { dest, id, focus } of failedDestinations) {
+        if (recordedIds.has(id)) continue;
+        recordedIds.add(id);
+        yield* threads.record(
+          follow.source,
+          {
+            id,
+            at: follow.at,
+            state: "failed",
+            to: {
+              environmentId: dest.environmentId,
+              threadId: dest.threadId,
+              title: dest.title,
+              messageId: deliveredMessageId(id),
+            },
+            started: false,
+            ...(follow.note && { note: follow.note }),
+            ...(focus && { focus }),
+            ...(follow.screenshots && { screenshots: follow.screenshots }),
+            ...(follow.show && { show: follow.show }),
+          },
+          undefined,
+          undefined,
+          remainingDrop,
+        );
+        remainingDrop = undefined;
+      }
+    }
     return delivered;
   });
 
@@ -546,12 +611,8 @@ const make = Effect.gen(function* () {
           if (Result.isFailure(result) && result.failure.reason === "unavailable") {
             return "held" as const;
           }
-          if (Result.isFailure(result) && dropHeld) {
-            const focus = focusOf(follow.focus, source.message);
-            yield* threads.record(
-              follow.source,
-              followPlaceholderOf(follow, focus, here, state.title, "failed"),
-            );
+          if (Result.isFailure(result)) {
+            yield* failHeldPlaceholderIfPresent(follow, state.title);
           }
           yield* outbox.removeFollow(id);
           return "all_arrived" as const;
@@ -562,12 +623,17 @@ const make = Effect.gen(function* () {
         if (state.status === "placing" && !expired) {
           return "held" as const;
         }
-        const focus = focusOf(follow.focus, source.message);
         const title = state.status === "empty" || state.status === "placing" ? state.title : "";
-        yield* threads.record(
-          follow.source,
-          followPlaceholderOf(follow, focus, here, title, "failed"),
+        const hasHeld = source.fired.deliveries.some(
+          (item) => item.id === follow.id && item.state === "held",
         );
+        if (hasHeld || source.fired.deliveries.length === 0) {
+          const focus = focusOf(follow.focus, source.message);
+          yield* threads.record(
+            follow.source,
+            followPlaceholderOf(follow, focus, here, title, "failed"),
+          );
+        }
         yield* outbox.removeFollow(id);
         return "all_arrived" as const;
       }),
@@ -609,30 +675,31 @@ const make = Effect.gen(function* () {
         };
         const checked = yield* followLock.withPermits(1)(
           Effect.gen(function* () {
-            const visited = new Set<ThreadId>([threadId]);
+            const visited = new Set<ThreadId>();
             const queue: ThreadId[] = [followThreadId];
             while (queue.length > 0) {
               const next = queue.shift()!;
-              if (visited.has(next)) {
+              if (next === threadId) {
                 return yield* refused("Cannot follow a cycle of fired messages.");
               }
+              if (visited.has(next)) continue;
               visited.add(next);
               const outgoing = yield* outbox.followsOf(next);
               queue.push(...outgoing);
             }
             const targetState = yield* inspectFollowTarget(followThreadId);
             if (targetState.status === "missing") {
-              return yield* missing("That earlier fired thread no longer exists.");
+              return { status: "missing" as const, follow: followAttempt };
             }
             if (targetState.status === "not_fired") {
               return yield* refused("`sameAsFiredThreadId` must name an earlier fired thread.");
             }
             if (targetState.status === "empty") {
-              return yield* refused("That earlier fire finished without delivering to any thread.");
+              return { status: "empty" as const, follow: followAttempt, title: targetState.title };
             }
+            const existing = yield* outbox.getFollow(followId);
+            if (!existing) yield* outbox.saveFollow(followAttempt);
             if (targetState.status === "placing") {
-              const existing = yield* outbox.getFollow(followId);
-              if (!existing) yield* outbox.saveFollow(followAttempt);
               return {
                 status: "placing" as const,
                 follow: existing ?? followAttempt,
@@ -641,33 +708,49 @@ const make = Effect.gen(function* () {
             }
             return {
               status: "ready" as const,
-              follow: followAttempt,
+              follow: existing ?? followAttempt,
+              title: targetState.title,
               destinations: targetState.destinations,
             };
           }),
         );
+        if (checked.status === "missing" || checked.status === "empty") {
+          yield* failHeldPlaceholderIfPresent(
+            checked.follow,
+            checked.status === "empty" ? checked.title : "",
+          );
+          yield* outbox.removeFollow(followId);
+          if (checked.status === "missing") {
+            return yield* missing("That earlier fired thread no longer exists.");
+          }
+          return yield* refused("That earlier fire finished without delivering to any thread.");
+        }
         if (checked.status === "ready") {
           const dropHeld = source.fired.deliveries.some(
             (item) => item.id === followId && item.state === "held",
           )
             ? followId
             : undefined;
-          const deliveries = yield* deliverToFollowTargets(
-            checked.follow,
-            checked.destinations,
-            dropHeld,
+          const delivered = yield* Effect.result(
+            deliverToFollowTargets(checked.follow, checked.destinations, dropHeld),
           );
+          if (Result.isFailure(delivered)) {
+            yield* failHeldPlaceholderIfPresent(checked.follow, checked.title);
+            yield* outbox.removeFollow(followId);
+            return yield* delivered.failure;
+          }
           yield* outbox.removeFollow(followId);
           return {
             done: true as const,
             result: {
-              link: deliveries.map((d) => formatThreadLink(d.to, d.to.title)).join(", "),
-              state: deliveries.some((d) => d.state === "held")
+              link: delivered.success.map((d) => formatThreadLink(d.to, d.to.title)).join(", "),
+              state: delivered.success.some((d) => d.state === "held")
                 ? ("held" as const)
                 : ("sent" as const),
             },
           };
         }
+        yield* outbox.wakeFollow;
         return { done: false as const, follow: checked.follow, title: checked.title };
       }),
     );
@@ -675,32 +758,36 @@ const make = Effect.gen(function* () {
 
     const { follow } = prepared;
     inlineWaitingFollows.add(follow.id);
-    const settled = yield* Effect.scoped(
-      Effect.gen(function* () {
-        const events = yield* orchestrator.streamDomainEvents.pipe(
-          Stream.filter(
-            (event) =>
-              event.threadId === followThreadId &&
-              (event.type === "thread.metadata-updated" || event.type === "run.updated"),
-          ),
-          Stream.catchCause(() => Stream.empty),
-          Stream.toQueue({ capacity: "unbounded" }),
-        );
-        while (true) {
-          const state = yield* inspectFollowTarget(followThreadId);
-          if (state.status !== "placing") return state;
-          const next = yield* Queue.take(events).pipe(Effect.exit);
-          if (next._tag === "Failure") return yield* inspectFollowTarget(followThreadId);
-        }
-      }),
-    ).pipe(
-      Effect.timeoutOption(Duration.millis(followWait.inlineMs)),
-      Effect.ensuring(
-        Effect.sync(() => {
-          inlineWaitingFollows.delete(follow.id);
-        }),
-      ),
-    );
+    const settled =
+      followWait.inlineMs <= 0
+        ? Option.none()
+        : yield* Effect.scoped(
+            Effect.gen(function* () {
+              const events = yield* orchestrator.streamDomainEvents.pipe(
+                Stream.filter(
+                  (event) =>
+                    event.threadId === followThreadId &&
+                    (event.type === "thread.metadata-updated" || event.type === "run.updated"),
+                ),
+                Stream.catchCause(() => Stream.empty),
+                Stream.toQueue({ capacity: "unbounded" }),
+              );
+              while (true) {
+                const state = yield* inspectFollowTarget(followThreadId);
+                if (state.status !== "placing") return state;
+                const next = yield* Queue.take(events).pipe(Effect.exit);
+                if (next._tag === "Failure") return yield* inspectFollowTarget(followThreadId);
+              }
+            }),
+          ).pipe(
+            Effect.timeoutOption(Duration.millis(followWait.inlineMs)),
+            Effect.ensuring(
+              Effect.sync(() => {
+                inlineWaitingFollows.delete(follow.id);
+              }),
+            ),
+          );
+    inlineWaitingFollows.delete(follow.id);
 
     return yield* lock.withLock(
       threadId,
@@ -714,11 +801,18 @@ const make = Effect.gen(function* () {
           )
             ? follow.id
             : undefined;
-          const deliveries = yield* deliverToFollowTargets(follow, state.destinations, dropHeld);
+          const delivered = yield* Effect.result(
+            deliverToFollowTargets(follow, state.destinations, dropHeld),
+          );
+          if (Result.isFailure(delivered)) {
+            yield* failHeldPlaceholderIfPresent(follow, state.title);
+            yield* outbox.removeFollow(follow.id);
+            return yield* delivered.failure;
+          }
           yield* outbox.removeFollow(follow.id);
           return {
-            link: deliveries.map((d) => formatThreadLink(d.to, d.to.title)).join(", "),
-            state: deliveries.some((d) => d.state === "held")
+            link: delivered.success.map((d) => formatThreadLink(d.to, d.to.title)).join(", "),
+            state: delivered.success.some((d) => d.state === "held")
               ? ("held" as const)
               : ("sent" as const),
           };
@@ -733,13 +827,13 @@ const make = Effect.gen(function* () {
               followPlaceholderOf(follow, focusText, here, state.title, "held"),
             );
           }
-          yield* outbox.saveFollow({ ...follow, heldRecorded: true });
           yield* outbox.wakeFollow;
           return {
             link: formatThreadLink({ environmentId: here, threadId: followThreadId }, state.title),
             state: "held" as const,
           };
         }
+        yield* failHeldPlaceholderIfPresent(follow, state.status === "empty" ? state.title : "");
         yield* outbox.removeFollow(follow.id);
         if (state.status === "missing") {
           return yield* missing("That earlier fired thread no longer exists.");
@@ -765,21 +859,6 @@ const make = Effect.gen(function* () {
       deliverAll: retryFollow,
       undelivered: "Couldn't finish delivering a follow-up fired message.",
     }),
-  );
-
-  yield* forkParked(
-    orchestrator.streamDomainEvents.pipe(
-      Stream.filter(
-        (event) => event.type === "thread.metadata-updated" || event.type === "run.updated",
-      ),
-      Stream.runForEach(() =>
-        outbox.waitingFollows.pipe(
-          Effect.flatMap((waiting) => (waiting.length > 0 ? outbox.wakeFollow : Effect.void)),
-          Effect.ignore,
-        ),
-      ),
-      Effect.ignore,
-    ),
   );
 
   const deliver = Effect.fn("Fire.deliver")(function* (

@@ -576,6 +576,24 @@ const isUserContribution = (message: OrchestrationV2ConversationMessage) =>
       (record.fired !== undefined || record.forwardedFire === true),
   );
 
+const TAKE_BACK_STORAGE_ERROR_TAGS = new Set<string>([
+  "ProjectionStoreReadError",
+  "ProjectionStoreApplyEventError",
+  "ProjectionStoreSetupError",
+  "EventSinkWriteError",
+  "EventSinkStreamError",
+  "CommandReceiptStoreWriteError",
+  "CommandReceiptStoreReadError",
+  "SqlError",
+]);
+
+const isTakeBackStorageCause = (cause: unknown): boolean =>
+  typeof cause === "object" &&
+  cause !== null &&
+  "_tag" in cause &&
+  typeof cause._tag === "string" &&
+  TAKE_BACK_STORAGE_ERROR_TAGS.has(cause._tag);
+
 const formatFireTakeBackText = (
   message: OrchestrationV2ConversationMessage,
   link: string,
@@ -21108,7 +21126,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             (message) => message.id === command.messageId && message.createdBy === "agent",
           );
           if (!deliveredMessage) break;
-          const deliveredRun = runs.find((run) => run.userMessageId === command.messageId);
+          const matchingRuns = runs.filter((run) => run.userMessageId === command.messageId);
+          const deliveredRun =
+            matchingRuns.find((run) => run.status === "queued") ??
+            matchingRuns.reduce<OrchestrationV2Run | undefined>(
+              (latest, run) =>
+                latest === undefined || run.ordinal >= latest.ordinal ? run : latest,
+              undefined,
+            );
           const now = yield* DateTime.now;
           if (deliveredRun?.status === "queued") {
             yield* emitQueuedRunCancellation({
@@ -21134,7 +21159,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           const link = formatThreadLink(command.to, command.to.title);
           const reason = `The user moved this message to ${link}.`;
           const takeBackText = formatFireTakeBackText(deliveredMessage, link);
+          const savedEvents = [...(yield* Ref.get(events))];
+          const savedEffects = [...(yield* Ref.get(effects))];
           const recordTakeBackNotice = Effect.fn("Orchestrator.fireTakeBackFallback")(function* () {
+            yield* Ref.set(events, [...savedEvents]);
+            yield* Ref.set(effects, [...savedEffects]);
             const ordinal = yield* nextTurnItemOrdinal({ thread });
             yield* emit(
               events,
@@ -21185,9 +21214,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             events,
             effects,
           ).pipe(
-            Effect.catchTags({
-              OrchestratorCommandRejectedError: recordTakeBackNotice,
-            }),
+            Effect.catchIf(
+              (error) =>
+                error._tag === "OrchestratorCommandRejectedError" ||
+                (error._tag === "OrchestratorDispatchError" &&
+                  !isTakeBackStorageCause(error.cause)),
+              () => recordTakeBackNotice(),
+            ),
           );
           cancelUnsettledEffects = dispatched;
           break;

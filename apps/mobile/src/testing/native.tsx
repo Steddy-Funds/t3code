@@ -78,6 +78,24 @@ function attachHostRef(
 ) {
   const cleanups: Array<() => void> = [];
   if (element !== null) {
+    (
+      element as HTMLDivElement & {
+        measureLayout?: (
+          relativeToNativeNode: HTMLElement,
+          onSuccess: (x: number, y: number, width: number, height: number) => void,
+          onFail?: () => void,
+        ) => void;
+      }
+    ).measureLayout = (host, onSuccess) => {
+      const ownRect = element.getBoundingClientRect();
+      const hostRect = host.getBoundingClientRect();
+      const hasSyntheticY =
+        element.dataset.layoutY !== undefined || host.dataset.layoutY !== undefined;
+      const y = hasSyntheticY
+        ? Number(element.dataset.layoutY ?? 0) - Number(host.dataset.layoutY ?? 0)
+        : ownRect.top - hostRect.top;
+      onSuccess(ownRect.left - hostRect.left, y, ownRect.width, ownRect.height);
+    };
     if (asScrollView) {
       const scrollTo = (
         first?:

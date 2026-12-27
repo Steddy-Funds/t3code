@@ -124,6 +124,7 @@ export interface BundleUploadEntry {
 }
 
 export interface BundleBlocker {
+  readonly seq: number;
   readonly kind: "moved_on" | "refused" | "empty_row" | "action_lost";
   readonly mailId: MailId | null;
   readonly mailIds: ReadonlyArray<MailId>;
@@ -325,7 +326,20 @@ export function useMailBundle(
   const awayReason = useMailboxAway()?.says ?? null;
 
   const [shownSeqByMail, setShownSeqByMail] = useState<Readonly<Record<string, number>>>({});
-  const [rawBlocker, setRawBlocker] = useState<RawBundleBlocker | null>(null);
+  const [rawBlockerState, setRawBlockerState] = useState<{
+    readonly seq: number;
+    readonly blocker: RawBundleBlocker | null;
+  }>({ seq: 0, blocker: null });
+  const rawBlocker = rawBlockerState.blocker;
+  const blockerSeq = rawBlockerState.seq;
+  const showBlocker = (next: RawBundleBlocker) => {
+    setRawBlockerState((before) => ({ seq: before.seq + 1, blocker: next }));
+  };
+  const clearBlocker = () => {
+    setRawBlockerState((before) =>
+      before.blocker === null ? before : { ...before, blocker: null },
+    );
+  };
   const [notice, setNotice] = useState<MailReplyNotice | null>(null);
   const [expandedMailIds, setExpandedMailIds] = useState<ReadonlySet<MailId>>(() => new Set());
   const [commentingMailIds, setCommentingMailIds] = useState<ReadonlySet<MailId>>(() => new Set());
@@ -534,12 +548,17 @@ export function useMailBundle(
       }
     }
     if (lost.length > 0) {
-      setRawBlocker((before) => {
-        const existing = before?.kind === "action_lost" ? before.items : [];
+      setRawBlockerState((before) => {
+        const existing = before.blocker?.kind === "action_lost" ? before.blocker.items : [];
         const seenIds = new Set(existing.map((item) => item.mailId));
+        const additions = lost.filter((item) => !seenIds.has(item.mailId));
+        if (additions.length === 0) return before;
         return {
-          kind: "action_lost",
-          items: [...existing, ...lost.filter((item) => !seenIds.has(item.mailId))],
+          seq: before.seq + 1,
+          blocker: {
+            kind: "action_lost",
+            items: [...existing, ...additions],
+          },
         };
       });
     }
@@ -685,6 +704,7 @@ export function useMailBundle(
         const rowIndex = rows.findIndex(({ summary }) => summary.id === only.mailId);
         const rowNumber = rowIndex >= 0 ? rowIndex + 1 : null;
         return {
+          seq: blockerSeq,
           kind: "action_lost",
           mailId: only.mailId,
           mailIds: [only.mailId],
@@ -699,6 +719,7 @@ export function useMailBundle(
         .map((item) => gt`"${{ action: item.actionLabel }}" on "${{ mail: item.mailTitle }}"`)
         .join(", ");
       return {
+        seq: blockerSeq,
         kind: "action_lost",
         mailId: null,
         mailIds: items.map(({ mailId }) => mailId),
@@ -720,6 +741,7 @@ export function useMailBundle(
     const mailIdsForBlocker = rawBlocker.mailId === null ? [] : [rawBlocker.mailId];
     if (rawBlocker.kind === "moved_on") {
       return {
+        seq: blockerSeq,
         kind: "moved_on",
         mailId: rawBlocker.mailId,
         mailIds: mailIdsForBlocker,
@@ -735,6 +757,7 @@ export function useMailBundle(
     }
     if (rawBlocker.kind === "empty_row") {
       return {
+        seq: blockerSeq,
         kind: "empty_row",
         mailId: rawBlocker.mailId,
         mailIds: mailIdsForBlocker,
@@ -747,6 +770,7 @@ export function useMailBundle(
     }
     if (rawBlocker.kind === "invalid_row") {
       return {
+        seq: blockerSeq,
         kind: "refused",
         mailId: rawBlocker.mailId,
         mailIds: mailIdsForBlocker,
@@ -759,6 +783,7 @@ export function useMailBundle(
     }
     if (rawBlocker.kind === "missing_shared") {
       return {
+        seq: blockerSeq,
         kind: "refused",
         mailId: rawBlocker.mailId,
         mailIds: mailIdsForBlocker,
@@ -769,7 +794,7 @@ export function useMailBundle(
             : gt`Row ${{ row: rowNumber }} doesn't have the shared reply. Check its draft before sending again.`,
       };
     }
-    return { ...rawBlocker, mailIds: mailIdsForBlocker };
+    return { seq: blockerSeq, ...rawBlocker, mailIds: mailIdsForBlocker };
   })();
 
   const isAllEmpty =
@@ -818,18 +843,22 @@ export function useMailBundle(
     setComposerLimitError(null);
     setRowNoteLimitErrors({});
     if (rawBlocker?.kind === "empty_row" || rawBlocker?.kind === "missing_shared") {
-      setRawBlocker(null);
+      clearBlocker();
     }
   };
 
   const clearBlockerForMail = (mailId: MailId) => {
-    setRawBlocker((before) => {
-      if (before === null) return null;
-      if (before.kind === "action_lost") {
-        const remaining = before.items.filter((item) => item.mailId !== mailId);
-        return remaining.length === 0 ? null : { kind: "action_lost", items: remaining };
+    setRawBlockerState((before) => {
+      if (before.blocker === null) return before;
+      if (before.blocker.kind === "action_lost") {
+        const remaining = before.blocker.items.filter((item) => item.mailId !== mailId);
+        return remaining.length === 0
+          ? { ...before, blocker: null }
+          : { ...before, blocker: { kind: "action_lost", items: remaining } };
       }
-      if (before.mailId === mailId || before.kind === "empty_row") return null;
+      if (before.blocker.mailId === mailId || before.blocker.kind === "empty_row") {
+        return { ...before, blocker: null };
+      }
       return before;
     });
   };
@@ -1048,7 +1077,7 @@ export function useMailBundle(
     setShownSeqByMail((before) => ({ ...before, [mailId]: Math.max(before[mailId] ?? 0, newest) }));
     setExpanded(mailId, true);
     if (rawBlocker !== null && rawBlocker.kind !== "action_lost" && rawBlocker.mailId === mailId) {
-      setRawBlocker(null);
+      clearBlocker();
     }
   };
 
@@ -1065,7 +1094,7 @@ export function useMailBundle(
       setExpanded(mailId, true);
       refreshMail(mailId);
     }
-    setRawBlocker({
+    showBlocker({
       kind: "moved_on",
       mailId,
       agent: row?.agent ?? "",
@@ -1075,7 +1104,7 @@ export function useMailBundle(
 
   const settle = (result: MailSendResult, staysOpen = false) => {
     if (result.state === "sent") {
-      setRawBlocker(null);
+      clearBlocker();
       clearScopedBundleNotice(noticeScopeKey);
       if (!staysOpen) {
         composerTextRef.current = "";
@@ -1106,7 +1135,7 @@ export function useMailBundle(
       const row = rowInfoOf(mailId);
       if (mailId !== null) refreshMail(mailId);
       const mailTitle = row?.detail?.title ?? row?.summary.title;
-      setRawBlocker({
+      showBlocker({
         kind: "refused",
         mailId,
         title:
@@ -1127,7 +1156,7 @@ export function useMailBundle(
     }
     if (drift.kind === "joined") {
       setExpanded(drift.mailId, true);
-      setRawBlocker({
+      showBlocker({
         kind: "refused",
         mailId: drift.mailId,
         title: gt`Nothing was sent: "${{ mail: drift.title }}" joined this bundle`,
@@ -1136,7 +1165,7 @@ export function useMailBundle(
       return;
     }
     if (drift.kind === "left") {
-      setRawBlocker({
+      showBlocker({
         kind: "refused",
         mailId: null,
         title: gt`Nothing was sent: this bundle changed`,
@@ -1145,7 +1174,7 @@ export function useMailBundle(
       return;
     }
     setExpanded(drift.mailId, true);
-    setRawBlocker({
+    showBlocker({
       kind: "refused",
       mailId: drift.mailId,
       title: gt`Nothing was sent: "${{ mail: drift.title }}" changed`,
@@ -1203,7 +1232,7 @@ export function useMailBundle(
           composerTextRef.current = nextShared;
           setComposerTextState(nextShared);
           setExpanded(missingShared.mail.id, true);
-          setRawBlocker({
+          showBlocker({
             kind: "missing_shared",
             mailId: missingShared.mail.id,
             mailTitle: missingShared.mail.title,
@@ -1224,7 +1253,7 @@ export function useMailBundle(
       if (!built.ok) {
         const row = rows[built.rowIndex];
         const mailTitle = row?.detail?.title ?? row?.summary.title ?? "";
-        setRawBlocker({
+        showBlocker({
           kind: built.reason === "empty_row" ? "empty_row" : "invalid_row",
           mailId: built.mailId,
           mailTitle,
@@ -1232,7 +1261,7 @@ export function useMailBundle(
         return;
       }
 
-      setRawBlocker(null);
+      clearBlocker();
       const chipLabel =
         plan === null
           ? effectiveText.trim() || null
@@ -1271,7 +1300,7 @@ export function useMailBundle(
       reportMovedOn(stale.summary.id, newestAgentSeq(stale.detail.messages));
       return;
     }
-    setRawBlocker(null);
+    clearBlocker();
     settle(
       await finishMailBatch({
         environmentId,
@@ -1305,7 +1334,7 @@ export function useMailBundle(
     files,
     uploads,
     blocker,
-    dismissBlocker: () => setRawBlocker(null),
+    dismissBlocker: clearBlocker,
     expandedMailIds,
     toggleExpanded,
     setExpanded,

@@ -63,6 +63,7 @@ import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { AccessibilityInfo } from "react-native";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { environmentCatalog } from "../../../connection/catalog";
@@ -2326,5 +2327,62 @@ describe("mobile mailbox bundles", () => {
     await flush();
     expect(dom.textContent).toContain("Waiting: Office takes only signed messages");
     expect(dom.querySelector('[role="button"][aria-label="Open environments"]')).toBeNull();
+  });
+
+  it("scrolls to the blocker card and announces it to screen readers on every blocked send", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-blocker-scroll", title: "Blocker scroll" };
+    const m1 = harness.add(
+      makeMail({
+        title: "Row 1",
+        agent: "Alpha",
+        body: "1",
+        bundle,
+        questions: [yesNoQuestion("q1", "Ship 1?")],
+      }),
+    );
+    harness.add(
+      makeMail({
+        title: "Row 2",
+        agent: "Beta",
+        body: "2",
+        bundle,
+        questions: [yesNoQuestion("q2", "Ship 2?")],
+      }),
+    );
+    installBundleRpc(harness);
+
+    const announceSpy = vi.spyOn(AccessibilityInfo, "announceForAccessibility");
+    const dom = await renderNode(openRoute(m1.detail.id).element);
+    await flush();
+
+    // Answer row 1 only so row 2 is empty and Send triggers a blocker.
+    await act(async () => {
+      dom
+        .querySelector('[role="radiogroup"][aria-label="Ship 1?"]')!
+        .querySelector<HTMLElement>('[role="radio"][aria-label="Yes"]')!
+        .click();
+    });
+    const scrollView = dom.querySelector<HTMLElement>("[data-scroll-view]")!;
+    scrollView.dataset.scrollY = "600";
+
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flush();
+
+    expect(dom.textContent).toContain("has nothing to send");
+    expect(scrollView.dataset.scrollY).toBe("0");
+    expect(announceSpy).toHaveBeenCalledTimes(1);
+    expect(announceSpy.mock.calls[0]?.[0]).toContain("has nothing to send");
+
+    // Pressing Send a second time with the same blocker re-scrolls and re-announces.
+    scrollView.dataset.scrollY = "500";
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flush();
+    expect(scrollView.dataset.scrollY).toBe("0");
+    expect(announceSpy).toHaveBeenCalledTimes(2);
   });
 });

@@ -7,8 +7,9 @@ import type { EnvironmentId, MailId, MailSummary } from "@t3tools/contracts";
 import { textDirection } from "@t3tools/shared/textDirection";
 import { useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
-import { use, useRef, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   Platform,
   Pressable,
   ScrollView,
@@ -72,6 +73,7 @@ export function OpenMailBundle(props: {
 
   const scrollRef = useRef<ScrollViewInstance>(null);
   const contentRef = useRef<ViewInstance>(null);
+  const blockerRef = useRef<ViewInstance>(null);
   const rowNodesRef = useRef<Map<MailId, ViewInstance>>(new Map());
   const [composerHeight, setComposerHeight] = useState(140);
   const [composerFocused, setComposerFocused] = useState(false);
@@ -147,6 +149,22 @@ export function OpenMailBundle(props: {
 
   const anyLoading = control.rows.some((row) => row.isLoading);
   if (pullRefreshing && !anyLoading) setPullRefreshing(false);
+
+  const blockerSeq = control.blocker?.seq ?? 0;
+  const revealBlocker = useStableCallback(() => {
+    const current = control.blocker;
+    if (current === null) return;
+    if (blockerRef.current !== null) scrollToElement(blockerRef.current);
+    else scrollRef.current?.scrollTo({ y: 0, animated: true });
+    if (Platform.OS === "ios") {
+      AccessibilityInfo.announceForAccessibility(`${current.title}. ${current.description}`);
+    }
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls to the top blocker card and announces it on iOS whenever a blocked send occurs
+  useEffect(() => {
+    if (blockerSeq === 0) return;
+    revealBlocker();
+  }, [blockerSeq, revealBlocker]);
 
   const allUsersTurn = control.rows.every((row) => row.usersTurn);
   const delay = useMailBundleDelayMenu({
@@ -315,6 +333,8 @@ export function OpenMailBundle(props: {
 
               {control.blocker !== null ? (
                 <View
+                  ref={blockerRef}
+                  collapsable={false}
                   accessibilityLiveRegion="polite"
                   className="mt-4 gap-3 rounded-2xl border border-danger-border bg-danger p-3.5"
                 >

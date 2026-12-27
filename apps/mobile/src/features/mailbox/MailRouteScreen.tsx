@@ -83,6 +83,25 @@ const isGone = (failure: unknown): boolean =>
   "_tag" in failure &&
   failure._tag === "MailNotFoundError";
 
+interface RememberedRouteBundleState {
+  readonly environmentId: EnvironmentId;
+  readonly remembered: RememberedMailBundle;
+}
+
+function sameRememberedRouteBundle(
+  a: RememberedRouteBundleState | null,
+  b: RememberedRouteBundleState | null,
+): boolean {
+  if (a === b) return true;
+  if (a === null || b === null) return false;
+  return (
+    a.environmentId === b.environmentId &&
+    a.remembered.routeMailId === b.remembered.routeMailId &&
+    a.remembered.targetMailId === b.remembered.targetMailId &&
+    a.remembered.bundleId === b.remembered.bundleId
+  );
+}
+
 export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
   const gt = useGT();
   const navigation = useNavigation();
@@ -92,16 +111,14 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
   const environmentId =
     (props.route.params.environmentId as EnvironmentId | undefined) ?? activeMailboxEnv;
   const mailId = props.route.params.mailId as MailId;
-  const [rememberedState, setRememberedState] = useState<{
-    readonly environmentId: EnvironmentId;
-    readonly remembered: RememberedMailBundle;
-  } | null>(null);
+  const [rememberedState, setRememberedState] = useState<RememberedRouteBundleState | null>(null);
   const mails = mailbox.state === "ready" ? mailbox.view.mails : [];
   const queue = mailQueue(mails);
   const activeRemembered =
     environmentId !== null &&
     mailbox.state === "ready" &&
-    rememberedState?.environmentId === environmentId
+    rememberedState !== null &&
+    rememberedState.environmentId === environmentId
       ? rememberedState.remembered
       : null;
   const resolved =
@@ -110,16 +127,10 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
       : null;
 
   if (environmentId !== null && mailbox.state === "ready") {
+    const nextRemembered = resolved === null ? null : resolved.nextRemembered;
     const nextRememberedState =
-      resolved?.nextRemembered == null
-        ? null
-        : { environmentId, remembered: resolved.nextRemembered };
-    if (
-      rememberedState?.environmentId !== nextRememberedState?.environmentId ||
-      rememberedState?.remembered.routeMailId !== nextRememberedState?.remembered.routeMailId ||
-      rememberedState?.remembered.targetMailId !== nextRememberedState?.remembered.targetMailId ||
-      rememberedState?.remembered.bundleId !== nextRememberedState?.remembered.bundleId
-    ) {
+      nextRemembered === null ? null : { environmentId, remembered: nextRemembered };
+    if (!sameRememberedRouteBundle(rememberedState, nextRememberedState)) {
       setRememberedState(nextRememberedState);
     }
   }

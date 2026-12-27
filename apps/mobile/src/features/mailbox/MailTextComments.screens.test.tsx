@@ -20,8 +20,13 @@ import {
   MailMessageId,
   type MailMessageView,
   type MailReply,
+  MessageId,
+  ThreadId,
 } from "@t3tools/contracts";
-import { findAssistantCitationText } from "@t3tools/shared/assistantCitations";
+import {
+  findAssistantCitationText,
+  formatAssistantCitationHref,
+} from "@t3tools/shared/assistantCitations";
 import { serializeRenderedMarkdownBlock } from "@t3tools/shared/markdownClipboard";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -1881,5 +1886,87 @@ describe("MailTextComments on phone", () => {
       rowLink.click();
     });
     expect(openedLinks).toEqual(["https://example.com/guide", "https://example.com/details"]);
+  });
+
+  it("opens AssistantCitationSheet when tapping a t3-citation link inside a heading or table cell", async () => {
+    const headingHref = formatAssistantCitationHref({
+      version: 1,
+      environmentId: ENV,
+      threadId: ThreadId.make("thread-1"),
+      messageId: MessageId.make("msg-1"),
+      text: "Quoted from heading",
+      start: 0,
+      end: 19,
+      prefix: "",
+      suffix: "",
+    });
+    const cellHref = formatAssistantCitationHref({
+      version: 1,
+      environmentId: ENV,
+      threadId: ThreadId.make("thread-1"),
+      messageId: MessageId.make("msg-2"),
+      text: "Quoted from table",
+      start: 0,
+      end: 17,
+      prefix: "",
+      suffix: "",
+    });
+    const openedLinks: string[] = [];
+    const citedMsg: AgentMailMessage = {
+      id: MailMessageId.make("00000000-0000-4000-8000-000000000412"),
+      seq: 1,
+      at: AT,
+      by: "agent",
+      body: [
+        `## See [Assistant quote](${headingHref})`,
+        "",
+        "| Source | Ref |",
+        "| --- | --- |",
+        `| Log | [Assistant quote](${cellHref}) |`,
+      ].join("\n"),
+      files: [],
+    } as unknown as AgentMailMessage;
+
+    const dom = await renderNode(
+      <MailCommentEditorsProvider mailId={MAIL_A} sending={false}>
+        <MailTextCommentsProvider
+          mailId={MAIL_A}
+          messages={[citedMsg]}
+          comments={[]}
+          canComment
+          onChange={() => true}
+        >
+          <MailCommentableMarkdown
+            seq={1}
+            file={null}
+            message={citedMsg}
+            markdown={citedMsg.body}
+            onLinkPress={(href) => openedLinks.push(href)}
+          />
+        </MailTextCommentsProvider>
+      </MailCommentEditorsProvider>,
+    );
+
+    const headingLink = dom.querySelector<HTMLElement>('[role="header"] [role="link"]')!;
+    await act(async () => {
+      headingLink.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+      headingLink.click();
+    });
+    expect(dom.textContent).toContain("Quoted from heading");
+    expect(openedLinks).toEqual([]);
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Close Quote"]')!.click();
+    });
+
+    const row = dom.querySelector<HTMLElement>(
+      '[data-long-pressable="true"]:not([role="header"]):not([role="link"])',
+    )!;
+    const rowLink = row.querySelector<HTMLElement>('[role="link"]')!;
+    await act(async () => {
+      rowLink.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+      rowLink.click();
+    });
+    expect(dom.textContent).toContain("Quoted from table");
+    expect(openedLinks).toEqual([]);
   });
 });

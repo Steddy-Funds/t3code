@@ -18,6 +18,7 @@ import {
   withUpdatedMailTextComment,
 } from "@t3tools/client-runtime/state/mailTextComments";
 import {
+  type AssistantCitation,
   isMarkdownDocumentName,
   MAIL_COMMENT_MAX_CHARS,
   MAIL_DOCUMENT_MAX_BYTES,
@@ -27,6 +28,7 @@ import {
   type MailMessageView,
   type MailReply,
 } from "@t3tools/contracts";
+import { parseAssistantCitationHref } from "@t3tools/shared/assistantCitations";
 import { markdownProseDirection, textDirection } from "@t3tools/shared/textDirection";
 import * as Haptics from "expo-haptics";
 import { part, plural, useGT } from "gt-react-native";
@@ -57,6 +59,7 @@ import type { RenderedTextChangeEvent } from "react-native-enriched-markdown";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { AssistantCitationSheet } from "../../components/AssistantCitationSheet";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -1238,6 +1241,7 @@ function InlineCommentableText(props: {
   const styles = useMarkdownPreviewStyles();
   const isSheetOpen = useOptionalMailTextComments()?.isSheetOpen === true;
   const longPressedRef = useRef(false);
+  const [citation, setCitation] = useState<AssistantCitation | null>(null);
   const { runs, textRole, numberOfLines, className, style, suffix, onLinkPress, onLongPress } =
     props;
 
@@ -1248,6 +1252,7 @@ function InlineCommentableText(props: {
     items.map((run, index) => {
       const key = `${prefix}${index}`;
       if (run.kind === "link") {
+        const hasCitation = run.href.includes("t3-citation:");
         return (
           <RNText
             key={key}
@@ -1272,13 +1277,18 @@ function InlineCommentableText(props: {
                 : undefined
             }
             onPress={
-              onLinkPress
+              onLinkPress || hasCitation
                 ? () => {
                     if (longPressedRef.current || isSheetOpen) {
                       longPressedRef.current = false;
                       return;
                     }
-                    onLinkPress(run.href);
+                    const quote = hasCitation ? parseAssistantCitationHref(run.href) : null;
+                    if (quote) {
+                      setCitation(quote);
+                      return;
+                    }
+                    onLinkPress?.(run.href);
                   }
                 : undefined
             }
@@ -1309,10 +1319,15 @@ function InlineCommentableText(props: {
     });
 
   return (
-    <Text textRole={textRole} numberOfLines={numberOfLines} className={className} style={style}>
-      {renderRuns(runs, "r-")}
-      {suffix}
-    </Text>
+    <>
+      <Text textRole={textRole} numberOfLines={numberOfLines} className={className} style={style}>
+        {renderRuns(runs, "r-")}
+        {suffix}
+      </Text>
+      {citation ? (
+        <AssistantCitationSheet citation={citation} onClose={() => setCitation(null)} />
+      ) : null}
+    </>
   );
 }
 

@@ -43,6 +43,7 @@ import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
 import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
 import { DesktopWebLinkCoordinator } from "../components/desktop/DesktopWebLinkCoordinator";
 import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
+import { FireHost } from "../fire/FireHost";
 import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
 import { ShortcutQuickReference } from "../components/ShortcutQuickReference";
 import { isShellLessPage } from "../components/sidebar/mainAppLocation";
@@ -217,6 +218,7 @@ function RootRouteBranch() {
       <SshPasswordPromptDialog />
       <SnapShotCoordinator />
       <ReopenClosedViewShortcut />
+      <FireHost />
       <ShortcutQuickReference />
       <SnoozeReasonPromptHost />
       {/* Each of these draws in the window the user works in when it opens: see DialogWindow. */}

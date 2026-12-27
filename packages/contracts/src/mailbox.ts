@@ -952,7 +952,13 @@ const deviceIdentity = {
 };
 
 export const MailDeviceRegistration = Schema.Union([
-  Schema.Struct({ ...deviceIdentity, kind: Schema.Literal("desktop"), active: Schema.Boolean }),
+  Schema.Struct({
+    ...deviceIdentity,
+    kind: Schema.Literal("desktop"),
+    active: Schema.Boolean,
+    alertsBlocked: Schema.optionalKey(Schema.Boolean),
+    focused: Schema.optionalKey(Schema.Boolean),
+  }),
   Schema.Struct({
     ...deviceIdentity,
     kind: Schema.Literal("iphone"),
@@ -973,6 +979,9 @@ export const MailDesktopPresence = Schema.Struct({
   active: Schema.Boolean,
   shown: Schema.optionalKey(Schema.Array(PositiveInt)),
   opened: Schema.optionalKey(Schema.Array(PositiveInt)),
+  unable: Schema.optionalKey(Schema.Array(PositiveInt)),
+  alertsBlocked: Schema.optionalKey(Schema.Boolean),
+  focused: Schema.optionalKey(Schema.Boolean),
 });
 export type MailDesktopPresence = typeof MailDesktopPresence.Type;
 
@@ -1001,6 +1010,7 @@ export const MailDevice = Schema.Union([
     kind: Schema.Literal("desktop"),
     active: Schema.Boolean,
     connected: Schema.optionalKey(Schema.Boolean),
+    alertsBlocked: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({ ...device, kind: Schema.Literal("iphone"), hasToken: Schema.Boolean }),
 ]);
@@ -1019,7 +1029,13 @@ export const MailNotifications = Schema.Struct({
 export type MailNotifications = typeof MailNotifications.Type;
 
 export const mailDesktopActive = ({ devices }: MailNotifications): boolean =>
-  devices.some((device) => device.kind === "desktop" && device.enabled && device.active);
+  devices.some(
+    (device) =>
+      device.kind === "desktop" && device.enabled && device.active && !device.alertsBlocked,
+  );
+
+export const hasCapableMailNotificationDevice = (devices: ReadonlyArray<MailDevice>): boolean =>
+  devices.some((device) => device.enabled && !(device.kind === "desktop" && device.alertsBlocked));
 
 export const MailboxSnapshot = Schema.Struct({
   now: IsoDateTime,

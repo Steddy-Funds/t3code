@@ -83,6 +83,11 @@ export class ElectronShell extends Context.Service<
   }
 >()("@t3tools/desktop/electron/ElectronShell") {}
 
+const SYSTEM_SETTINGS_URLS: Record<SystemSettingsPane, string> = {
+  "full-disk-access": MAC_PERMISSION_SETTINGS_URLS["full-disk-access"],
+  notifications: "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
+};
+
 /** @public */
 export const make = ElectronShell.of({
   openExternal: Effect.fn("ElectronShell.openExternal")(function (rawUrl) {
@@ -99,7 +104,7 @@ export const make = ElectronShell.of({
   }),
   openSystemSettings: Effect.fn("ElectronShell.openSystemSettings")(function (pane) {
     return Effect.promise(() =>
-      Electron.shell.openExternal(MAC_PERMISSION_SETTINGS_URLS[pane]).then(
+      Electron.shell.openExternal(SYSTEM_SETTINGS_URLS[pane]).then(
         () => true,
         () => false,
       ),

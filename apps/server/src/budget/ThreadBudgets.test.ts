@@ -4,6 +4,7 @@ import {
   CommandId,
   EnvironmentId,
   EventId,
+  type MailDetail,
   MessageId,
   type OrchestrationMessageContext,
   type OrchestrationV2AppThread,
@@ -28,6 +29,7 @@ import {
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { budgetGoOnActions } from "@t3tools/shared/threadBudgetGoOn";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -46,6 +48,14 @@ import type { ChildKey } from "../appKeys/GatewayChildKeys.ts";
 import * as ThreadAppUsage from "../appKeys/ThreadAppUsage.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import { senderMachine } from "../mailbox/LinkedMachines.testkit.ts";
+import { says, untilMailIs, words } from "../mailbox/Mailbox.testkit.ts";
+import { MailDraftRefusedError, MailFromT3 } from "../mailbox/MailOutbox.ts";
+import { findMailIn } from "../mailbox/mailSentFromHere.ts";
+import { OutboxStore } from "../mailbox/OutboxStore.ts";
+import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
+import { FindMailSentFromHere } from "../orchestration-v2/QuickActions.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -739,6 +749,442 @@ const saySomething = (threadId: ThreadId, key: string) =>
 const scenario = <E>(
   body: (world: World) => Effect.Effect<void, E, Layer.Success<typeof layerServer> | Scope.Scope>,
 ) => Effect.suspend(() => body(makeWorld())).pipe(Effect.scoped, Effect.provide(layerServer));
+
+const mailScenario = <E>(
+  body: (
+    world: World,
+    mail: Effect.Success<typeof mailboxForTest>,
+  ) => Effect.Effect<
+    void,
+    E,
+    Layer.Success<typeof layerServer> | Scope.Scope | MailFromT3 | OutboxStore
+  >,
+) =>
+  Effect.suspend(() => {
+    let find: ReturnType<typeof findMailIn> = () => Effect.succeed(null);
+    return Effect.gen(function* () {
+      const mail = yield* mailboxForTest;
+      find = findMailIn(mail.store);
+      yield* body(makeWorld(), mail).pipe(
+        Effect.provideService(MailFromT3, mail.fromT3),
+        Effect.provideService(OutboxStore, mail.store),
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerServer.pipe(Layer.provide(Layer.succeed(FindMailSentFromHere, (id) => find(id)))),
+      ),
+    );
+  });
+
+const mailboxForTest = Effect.gen(function* () {
+  const services = yield* Layer.build(
+    ThreadManagementService.layer.pipe(Layer.provideMerge(CommandReceiptStore.layer)),
+  );
+  const laptop = yield* senderMachine({
+    threads: Context.get(services, ThreadManagementService.ThreadManagementService),
+    receipts: Context.get(services, CommandReceiptStore.CommandReceiptStoreV2),
+  });
+  const { mailbox, store, until, fromT3 } = yield* laptop.start;
+  const open = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const waiting = (yield* fromT3.open).filter((ref) => ref.threadId === threadId);
+    assert.lengthOf(waiting, 1);
+    const request = yield* store.requestOf({ origin: "t3", threadId }, waiting[0]!.key);
+    const mailId = request!.mailId;
+    yield* untilMailIs(mailbox, "open", mailId);
+    return yield* mailbox.get({ mailId });
+  });
+  const answer = Effect.fnUntraced(function* (mail: MailDetail, click: boolean) {
+    const reply = click ? words("", { action: mail.actions[0]! }) : words("What remains?");
+    yield* mailbox.reply(says("reply", reply, 1, mail.id));
+    yield* TestClock.adjust("10 seconds");
+    yield* arrived(mail.id);
+  });
+  const arrived = (id: MailDetail["id"]) =>
+    until(store.said(id).pipe(store.read("test")), (said) =>
+      said.some((entry) => entry.by === "user" && entry.arrival?.reached === "thread"),
+    );
+  return { mailbox, store, fromT3, open, answer, arrived, until };
+});
+
+const mailLook = (worker: Effect.Success<typeof ThreadBudgetWorker.make>) =>
+  Effect.andThen(worker.refresh, worker.drainMail);
+
+describe("budget mail", () => {
+  it.effect("brings back a withdrawn stop, but keeps Done final across restarts", () =>
+    mailScenario((world, mail) =>
+      Effect.gen(function* () {
+        let requests = 0;
+        const worker = yield* startServer(world).pipe(
+          Effect.provideService(OutboxStore, {
+            ...mail.store,
+            requestOf: (caller, key) => {
+              requests++;
+              return mail.store.requestOf(caller, key);
+            },
+          }),
+        );
+        const threadId = yield* working(world, "Inventory");
+        yield* worker.budgets.set(user, { threadId, usd: 10 });
+        yield* spend(world, threadId, 13);
+        yield* mailLook(worker);
+        yield* endCutTurn(threadId);
+        const first = yield* mail.open(threadId);
+        yield* settle(threadId);
+        yield* mailLook(worker);
+        assert.lengthOf(yield* mail.fromT3.open, 0);
+        const { dispatch } = yield* Orchestrator.OrchestratorV2;
+        yield* dispatch({
+          type: "thread.unsettle",
+          threadId,
+          commandId: CommandId.make("restore"),
+          reason: "user",
+        });
+        yield* mailLook(yield* startServer(world));
+        const next = yield* mail.open(threadId);
+        assert.notEqual(first.id, next.id);
+        yield* mail.mailbox.done({ mails: [{ mailId: next.id, lastSeen: 1 }], surface: "web" });
+        yield* TestClock.adjust("10 seconds");
+        yield* mail.until(mail.fromT3.open, (refs) => refs.length === 0);
+        yield* mailLook(worker);
+        const afterDone = requests;
+        yield* mailLook(worker);
+        assert.equal(requests, afterDone);
+        yield* mailLook(yield* startServer(world));
+        assert.lengthOf(yield* mail.fromT3.open, 0);
+      }),
+    ),
+  );
+
+  it.effect(
+    "catches up only visible stops after installation and removes archived or deleted mail",
+    () =>
+      mailScenario((world, mail) =>
+        Effect.gen(function* () {
+          const old = yield* startServer(world).pipe(
+            Effect.updateContext(
+              (context: Context.Context<Effect.Services<ReturnType<typeof startServer>>>) =>
+                Context.omit(MailFromT3)(context),
+            ),
+          );
+          const ids = [];
+          for (const name of ["First", "Second", "Settled", "Archived"]) {
+            const threadId = yield* working(world, name);
+            ids.push(threadId);
+            yield* old.budgets.set(user, { threadId, usd: 10 });
+            yield* spend(world, threadId, 13);
+            yield* mailLook(old);
+            yield* endCutTurn(threadId);
+          }
+          assert.lengthOf(yield* mail.fromT3.open, 0);
+          yield* settle(ids[2]!);
+          yield* patchThread(ids[3]!, { archivedAt: yield* DateTime.now });
+          const worker = yield* startServer(world);
+          yield* mailLook(worker);
+          const first = yield* mail.open(ids[0]!);
+          yield* mail.open(ids[1]!);
+          assert.lengthOf(yield* mail.fromT3.open, 2);
+          yield* mailLook(yield* startServer(world));
+          assert.equal((yield* mail.open(ids[0]!)).id, first.id);
+          yield* patchThread(ids[0]!, { archivedAt: yield* DateTime.now });
+          yield* patchThread(ids[1]!, { deletedAt: yield* DateTime.now });
+          yield* mailLook(worker);
+          assert.lengthOf(yield* mail.fromT3.open, 0);
+        }),
+      ),
+  );
+
+  it.effect(
+    "keeps only the latest look when Mail hangs, retries a refusal and leaves idle mail alone",
+    () =>
+      mailScenario((world, mail) =>
+        Effect.gen(function* () {
+          const entered = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          const attempts: Array<ThreadId | null> = [];
+          const slow = yield* working(world, "Packing");
+          const other = yield* working(world, "Orders");
+          const waiting = yield* Deferred.make<void>();
+          const sending = yield* Deferred.make<void>();
+          let unavailable = true;
+          let refused = true;
+          let reads = 0;
+          let withdrawals = 0;
+          const worker = yield* startServer(world).pipe(
+            Effect.provideService(MailFromT3, {
+              ...mail.fromT3,
+              open: Effect.suspend(() => {
+                reads++;
+                return unavailable
+                  ? Effect.andThen(
+                      Deferred.succeed(entered, undefined),
+                      Effect.andThen(Deferred.await(release), mail.fromT3.open),
+                    )
+                  : mail.fromT3.open;
+              }),
+              send: (input) =>
+                Effect.gen(function* () {
+                  attempts.push(input.threadId);
+                  if (input.threadId === slow && refused) {
+                    refused = false;
+                    yield* Deferred.succeed(sending, undefined);
+                    yield* Deferred.await(waiting);
+                    return yield* new MailDraftRefusedError({ problem: "try later" });
+                  }
+                  if (input.threadId === other) yield* Deferred.await(sending);
+                  const sent = yield* mail.fromT3.send(input);
+                  if (input.threadId === other) yield* Deferred.succeed(waiting, undefined);
+                  return sent;
+                }),
+              withdraw: (ref) =>
+                Effect.suspend(() => {
+                  withdrawals++;
+                  return mail.fromT3.withdraw(ref);
+                }),
+            }),
+          );
+          yield* worker.budgets.set(user, { threadId: slow, usd: 10 });
+          yield* Deferred.await(entered);
+          yield* worker.budgets.set(user, { threadId: other, usd: 10 });
+          yield* spend(world, slow, 11);
+          yield* worker.refresh;
+          yield* spend(world, slow, 2);
+          yield* spend(world, other, 11);
+          yield* worker.refresh;
+          assert.isTrue(yield* isStopped(slow));
+          assert.isDefined((yield* budgetOf(other))?.alerts?.over);
+          assert.equal(reads, 1);
+          unavailable = false;
+          yield* Deferred.succeed(release, undefined);
+          yield* Deferred.await(waiting);
+          yield* worker.drainMail;
+          assert.equal(reads, 2);
+          assert.lengthOf(attempts, 2);
+          assert.lengthOf(yield* mail.fromT3.open, 1);
+          yield* mailLook(worker);
+          assert.lengthOf((yield* mail.open(slow)).actions, 1);
+          const writes = world.writes;
+          yield* mailLook(worker);
+          assert.lengthOf(attempts, 3);
+          assert.equal(withdrawals, 0);
+          assert.equal(world.writes, writes);
+        }),
+      ),
+  );
+
+  it.effect("combines late and over, keeps the user's clock and clears each resolved alert", () =>
+    mailScenario((world, mail) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const late = yield* working(world, "Receipts");
+        const both = yield* working(world, "Orders");
+        const child = yield* working(world, "Managed", { under: both });
+        const remote = yield* working(world, "Linked");
+        yield* patchThread(remote, { managedFrom: { threadId: both, environmentId: THERE } });
+        for (const threadId of [late, both, child, remote])
+          yield* server.budgets.set(user, { threadId, usd: 10, dueAt: yield* inMinutes(120) });
+        yield* spend(world, both, 11);
+        yield* TestClock.adjust("126 minutes");
+        yield* mailLook(server);
+        const reminder = yield* mail.open(late);
+        assert.equal(reminder.kind, "reminder");
+        assert.deepEqual(reminder.actions, []);
+        if (reminder.messages[0].by !== "agent") return assert.fail("missing budget mail");
+        assert.include(reminder.messages[0].body, "6 minutes late. It was due at 9:00 PM.");
+        const combined = yield* mail.open(both);
+        assert.include(combined.title, "over budget and late");
+        assert.deepEqual(combined.actions, []);
+        assert.lengthOf(yield* mail.fromT3.open, 2);
+        yield* mailLook(yield* startServer(world));
+        assert.equal((yield* mail.open(late)).id, reminder.id);
+        assert.equal((yield* mail.open(both)).id, combined.id);
+        yield* server.budgets.set(user, { threadId: late, dueAt: yield* inMinutes(30) });
+        yield* server.budgets.set(user, { threadId: both, usd: null, dueAt: null });
+        yield* server.drainMail;
+        assert.lengthOf(yield* mail.fromT3.open, 0);
+      }),
+    ),
+  );
+
+  it.effect("withdraws after Undo, without opening two mails while the answer is held", () =>
+    mailScenario((world, mail) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const threadId = yield* working(world, "Packing");
+        yield* server.budgets.set(user, { threadId, usd: 10 });
+        yield* spend(world, threadId, 11);
+        yield* mailLook(server);
+        const first = yield* mail.open(threadId);
+        const reply = says("held", words("Please finish"), 1, first.id);
+        yield* mail.mailbox.reply(reply);
+        yield* spend(world, threadId, 2);
+        yield* mailLook(server);
+        assert.lengthOf(yield* mail.fromT3.open, 1);
+        yield* mail.mailbox.undo({
+          mails: [{ mailId: first.id, messageId: reply.mails[0].messageId }],
+        });
+        yield* mailLook(server);
+        const replacement = yield* mail.open(threadId);
+        assert.notEqual(replacement.id, first.id);
+        assert.lengthOf(replacement.actions, 1);
+        yield* server.budgets.set(user, { threadId, usd: 30 });
+        yield* server.drainMail;
+        assert.lengthOf(yield* mail.fromT3.open, 0);
+      }),
+    ),
+  );
+
+  it.effect("does not take an old click if the budget changed during Undo", () =>
+    mailScenario((world, mail) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const threadId = yield* working(world, "Review");
+        yield* server.budgets.set(user, {
+          threadId,
+          usd: 10,
+          hard: true,
+          dueAt: yield* inMinutes(48),
+        });
+        yield* spend(world, threadId, 10);
+        yield* TestClock.adjust("48 minutes");
+        yield* mailLook(server);
+        yield* endCutTurn(threadId);
+        const stop = yield* mail.open(threadId);
+        assert.equal(stop.actions[0]?.label, "Let it go on, to $12.50 and for 12 more minutes");
+        yield* mail.mailbox.reply(says("old", words("", { action: stop.actions[0]! }), 1, stop.id));
+        yield* server.budgets.set(user, { threadId, usd: 9 });
+        yield* server.drainMail;
+        yield* TestClock.adjust("10 seconds");
+        yield* mail.arrived(stop.id);
+        assert.isTrue(yield* isStopped(threadId));
+        assert.deepEqual((yield* budgetOf(threadId))?.wentOnTo, {});
+        yield* mailLook(server);
+        assert.notEqual((yield* mail.open(threadId)).id, stop.id);
+      }),
+    ),
+  );
+
+  it.effect("replaces the warning with the stop and accepts the click from that mail", () =>
+    mailScenario((world, mail) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "Check receipts");
+        yield* server.budgets.set(user, { threadId: top, usd: 10 });
+        yield* spend(world, top, 11);
+        yield* mailLook(server);
+        const over = yield* mail.open(top);
+        assert.equal(over.amount, "$11 of $10");
+        assert.deepEqual(over.actions, []);
+        assert.deepEqual((yield* budgetOf(top))?.alerts?.over?.mailbox, HERE);
+        yield* mailLook(server);
+        assert.equal((yield* mail.open(top)).id, over.id);
+
+        yield* spend(world, top, 1.5);
+        world.failsToStop.add(top);
+        yield* mailLook(server);
+        assert.isFalse(yield* isStopped(top));
+        assert.lengthOf(yield* mail.fromT3.open, 0);
+        world.failsToStop.clear();
+        yield* mailLook(yield* startServer(world));
+        yield* endCutTurn(top);
+        const stopped = yield* mail.open(top);
+        assert.equal((yield* mail.mailbox.get({ mailId: over.id })).closing?.outcome, "withdrawn");
+        assert.equal(stopped.about[0]?.threadId, top);
+        assert.equal(stopped.actions[0]?.label, (yield* offerSeenOn(top))?.actions[0]?.label);
+        const restart = yield* startServer(world);
+        yield* mailLook(restart);
+        assert.equal((yield* mail.open(top)).id, stopped.id);
+        const beforeClick = yield* DateTime.now;
+        yield* mail.answer(stopped, true);
+        assert.isFalse(yield* isStopped(top));
+        assert.equal((yield* budgetOf(top))?.wentOnTo.usd, 15);
+        const store = yield* BudgetStore.BudgetStore;
+        assert.isFalse(yield* store.userWroteSince(top, beforeClick));
+        yield* mailLook(restart);
+        assert.lengthOf(yield* mail.fromT3.open, 0);
+      }),
+    ),
+  );
+
+  it.effect("keeps a warning that still holds when the other limit changes", () =>
+    mailScenario((world, mail) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "Totals");
+        yield* server.budgets.set(user, { threadId: top, usd: 10 });
+        yield* spend(world, top, 11);
+        yield* mailLook(server);
+        const first = yield* mail.open(top);
+        yield* TestClock.adjust("1 minute");
+        yield* server.budgets.set(user, { threadId: top, dueAt: yield* inMinutes(60) });
+        yield* mailLook(server);
+        const over = yield* mail.open(top);
+        assert.notEqual(over.id, first.id);
+        assert.equal(over.amount, "$11 of $10");
+        yield* TestClock.adjust("63 minutes");
+        yield* mailLook(server);
+        const both = yield* mail.open(top);
+        assert.include(both.title, "over budget and late");
+        assert.equal(both.amount, "$11 of $10");
+      }),
+    ),
+  );
+
+  it.effect("keeps one time offer overnight and gives the full interval from the click", () =>
+    mailScenario((world, mail) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "Plan");
+        yield* server.budgets.set(user, { threadId: top, dueAt: yield* inMinutes(48) });
+        yield* TestClock.adjust("48 minutes");
+        yield* mailLook(server);
+        yield* endCutTurn(top);
+        const stopped = yield* mail.open(top);
+        assert.equal(stopped.actions[0]?.label, "Let it go on for 12 more minutes");
+        for (let hour = 0; hour < 12; hour++) {
+          yield* TestClock.adjust("1 hour");
+          yield* mailLook(server);
+          assert.equal((yield* mail.open(top)).id, stopped.id);
+        }
+        yield* mail.answer(stopped, true);
+        assert.isFalse(yield* isStopped(top));
+        assert.deepEqual((yield* budgetOf(top))?.wentOnTo.at, yield* inMinutes(12));
+      }),
+    ),
+  );
+
+  it.effect("waits out a plain answer's turn before offering again, once", () =>
+    mailScenario((world, mail) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "Invoices");
+        yield* server.budgets.set(user, { threadId: top, usd: 10 });
+        yield* spend(world, top, 13);
+        yield* mailLook(server);
+        yield* endCutTurn(top);
+        const stopped = yield* mail.open(top);
+        yield* mail.answer(stopped, false);
+        assert.isTrue(yield* isStopped(top));
+        yield* mailLook(server);
+        assert.lengthOf(yield* mail.fromT3.open, 0);
+        yield* setRun(top, "completed");
+        yield* mailLook(server);
+        const again = yield* mail.open(top);
+        assert.notEqual(again.id, stopped.id);
+        yield* mailLook(yield* startServer(world));
+        assert.equal((yield* mail.open(top)).id, again.id);
+        yield* spend(world, top, 3);
+        yield* mailLook(server);
+        const changed = yield* mail.open(top);
+        assert.equal(changed.actions[0]?.label, "Let it go on, to $17.50");
+        assert.notEqual(changed.id, again.id);
+        yield* click(top, (yield* offerSeenOn(top))!);
+        yield* mailLook(server);
+        assert.lengthOf(yield* mail.fromT3.open, 0);
+      }),
+    ),
+  );
+});
 
 describe("the worker", () => {
   it.effect(
@@ -1768,6 +2214,18 @@ describe("Let it go on", () => {
         yield* TestClock.adjust("1 second");
         yield* clickedMessage(top, "typed", { quickAction, typedLength: 12 });
         assert.equal(yield* raise(300), "allowed");
+        yield* TestClock.adjust("1 second");
+        const inMail = { ...quickAction, mailId: "mail" };
+        yield* clickedMessage(top, "bare-mail", {
+          quickAction: inMail,
+          typedLength: inMail.label.length,
+        });
+        assert.equal(yield* raise(400), "notAllowed");
+        yield* clickedMessage(top, "typed-mail", {
+          quickAction: inMail,
+          typedLength: inMail.label.length + "\n\nRaise it".length,
+        });
+        assert.equal(yield* raise(400), "allowed");
       }),
     ),
   );

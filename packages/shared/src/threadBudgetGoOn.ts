@@ -20,7 +20,7 @@ export const usdText = (usd: number) => {
 const utcMinuteText = (at: DateTime.Utc) =>
   `${DateTime.formatIso(at).slice(0, 16).replace("T", " ")} UTC`;
 
-const isStoppedByOwnBudget = (
+export const isStoppedByOwnBudget = (
   thread: Pick<OrchestrationV2AppThread, "pause">,
   budget: Pick<ThreadBudget, "id">,
 ) => {

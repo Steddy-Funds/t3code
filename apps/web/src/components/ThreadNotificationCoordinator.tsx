@@ -27,6 +27,7 @@ import {
 
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { isWindowsPlatform } from "../lib/utils";
+import { mailboxStateAtom } from "../state/mailbox";
 import { pinChipsAtom, pinTagCatalogsAtom } from "../state/pinChips";
 import { environmentSummaries } from "../state/presentation";
 import { environmentShell } from "../state/shell";
@@ -453,6 +454,18 @@ export function startThreadNotifications(
       gate: createThreadNotificationGate<ThreadId>((threadId, kind) => {
         const state = entry.previous.get(threadId);
         if (!state) return;
+        if (kind === "input" && state.budgetAlert !== null) {
+          const destination = state.raw.budget?.alerts?.[state.budgetAlert]?.mailbox;
+          if (destination) {
+            const mailbox = registry.get(mailboxStateAtom);
+            if (
+              mailbox.state === "ready" &&
+              mailbox.away === null &&
+              mailbox.environmentId === destination
+            )
+              return;
+          }
+        }
         void getMessages().then((m) => {
           if (watched.get(environmentId) !== entry) return;
           const current = entry.previous.get(threadId);

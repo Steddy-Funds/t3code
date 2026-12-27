@@ -33,6 +33,10 @@ export interface QuickActionSource {
     thread: OrchestrationV2AppThread,
     runs: ReadonlyArray<OrchestrationV2Run>,
   ) => Effect.Effect<ThreadQuickActions | null>;
+  readonly onMailClick?: (
+    thread: OrchestrationV2AppThread,
+    sent: ComposerAction,
+  ) => Effect.Effect<OrchestrationV2AppThread | null>;
   readonly onClick: (
     thread: OrchestrationV2AppThread,
     actionId: string,
@@ -120,6 +124,28 @@ export const takeQuickAction = Effect.fn("QuickActions.takeQuickAction")(functio
 }): Effect.fn.Return<QuickActionOutcome, E, R> {
   const { command, click, thread, runs } = input;
   const { actionId, text, from } = click;
+  const notOffered = { type: "not-offered" } as const;
+  if (!isSentByUser(command) || isSentForAnotherThread(command)) return notOffered;
+  let sentAction: ComposerAction | undefined;
+  if (from.type === "mail") {
+    const mail = yield* input.findMailSentFromHere(from.mailId);
+    sentAction = mail?.actions.find((candidate) => candidate.id === actionId);
+    if (
+      mail === null ||
+      mail.origin !== "t3" ||
+      mail.threadId !== thread.id ||
+      Redacted.value(mail.key) !== Redacted.value(from.key) ||
+      sentAction === undefined ||
+      (yield* input.mailWasUsed(from.mailId))
+    )
+      return notOffered;
+    for (const candidate of input.sourcesBeforeStored) {
+      if (!candidate.onMailClick) continue;
+      const updated = yield* candidate.onMailClick(thread, sentAction);
+      if (updated !== null)
+        return { type: "taken", thread: updated, action: { ...sentAction, mailId: from.mailId } };
+    }
+  }
   const sources = [...input.sourcesBeforeStored, storedSource];
   let source = storedSource;
   let offered: ThreadQuickActions | null = null;
@@ -130,26 +156,10 @@ export const takeQuickAction = Effect.fn("QuickActions.takeQuickAction")(functio
       break;
     }
   }
-  const notOffered = { type: "not-offered" } as const;
   const action = offered?.actions.find((candidate) => candidate.id === actionId);
   if (offered === null || action === undefined) return notOffered;
-  if (!isSentByUser(command) || isSentForAnotherThread(command)) return notOffered;
-  if (from.type === "socket") {
-    if (!isSameOffer(from.offer, offered)) return notOffered;
-  } else {
-    const mail = yield* input.findMailSentFromHere(from.mailId);
-    const sentAction = mail?.actions.find((candidate) => candidate.id === actionId);
-    if (
-      mail === null ||
-      mail.origin !== "t3" ||
-      mail.threadId !== thread.id ||
-      Redacted.value(mail.key) !== Redacted.value(from.key) ||
-      sentAction === undefined ||
-      !isSameQuickAction(sentAction, action) ||
-      (yield* input.mailWasUsed(from.mailId))
-    )
-      return notOffered;
-  }
+  if (from.type === "socket" && !isSameOffer(from.offer, offered)) return notOffered;
+  if (sentAction && !isSameQuickAction(sentAction, action)) return notOffered;
   return {
     type: "taken",
     thread: yield* source.onClick(thread, actionId, text, from),

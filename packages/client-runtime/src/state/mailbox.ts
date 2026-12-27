@@ -19,8 +19,10 @@ import { AsyncResult, Atom } from "effect/reactivity";
 
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { signMailReplyBatch } from "../operations/mailSigning.ts";
 import { subscribe } from "../rpc/client.ts";
 import {
+  createEnvironmentCommand,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentSubscriptionAtomFamily,
@@ -347,6 +349,10 @@ export function createMailboxEnvironmentAtoms<R, E>(
     logo: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:mailbox:logo",
       tag: WS_METHODS.mailboxLogo,
+    }),
+    signReplies: createEnvironmentCommand(runtime, {
+      label: "environment-command:mailbox:sign-replies",
+      execute: signMailReplyBatch,
     }),
     reply: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:mailbox:reply",

@@ -18,6 +18,7 @@ import type {
   OpenMailQuestion,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
+import { signedOnlyRejectionMessage } from "@t3tools/client-runtime/signed-message-ui";
 import { useGT, useMessages } from "gt-react";
 import { ExternalLinkIcon, FileIcon, ShieldIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -322,6 +323,7 @@ export function DeliveryWaitLine({
   readonly align?: "start" | "end";
 }) {
   const gt = useGT();
+  const m = useMessages();
   const targetMachine = useEnvironment(wait.thread.environmentId)?.label ?? null;
   const { title: threadTitle, isInThisApp } = useMailThread(wait.thread);
   const message =
@@ -343,6 +345,12 @@ export function DeliveryWaitLine({
   return (
     <DeliveryLine align={align}>
       {message}
+      {wait.signedOnly && wait.signedOnly.reason !== "unsigned" ? (
+        <>
+          {" · "}
+          {m(signedOnlyRejectionMessage(wait.signedOnly))}
+        </>
+      ) : null}
       {isInThisApp ? (
         <>
           {" · "}

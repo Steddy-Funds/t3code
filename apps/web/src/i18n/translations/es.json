@@ -22268,6 +22268,7 @@
   "d6098471463b3107": "Es demasiado largo para un mensaje. Envíalo en dos.",
   "a342226d493ca101": "Este servidor no admite archivos.",
   "d1a544b5c08bbcdd": "Este archivo está vacío.",
+  "3051da625c571e9f": "El archivo cambió antes de que se pudiera firmar.",
   "9f08d187cf69c56d": [["agent"], " escribió antes"],
   "b82ebee3ef6fbd2b": "No se envió nada. Lee el mensaje nuevo y vuelve a enviar.",
   "7e853af046707486": "Se perdió la conexión durante el envío",

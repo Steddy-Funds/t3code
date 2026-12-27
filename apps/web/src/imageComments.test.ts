@@ -306,6 +306,61 @@ describe("automatic image comments", () => {
     };
   };
 
+  it("pauses a refused pin batch and sends only pending pins on an explicit signing retry", async () => {
+    vi.useFakeTimers();
+    const batch = queue("signing");
+    batch.send.mockResolvedValueOnce({ status: "failed", reason: "locked", signingBlocked: true });
+    batch.bind([pending("first")]);
+    await vi.advanceTimersByTimeAsync(3 * idle);
+    expect(batch.send).toHaveBeenCalledOnce();
+    expect(batch.read()).toHaveLength(1);
+    const retry = batch.send.mock.calls[0]![1]!.retrySigning!;
+    retry(true);
+    retry(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(batch.send).toHaveBeenCalledTimes(2);
+    expect(batch.send.mock.calls[1]![1]?.sendUnsigned).toBe(true);
+    expect(batch.freshSrc).toHaveBeenCalledTimes(2);
+    expect(batch.read()).toEqual([]);
+    retry(false);
+    await vi.advanceTimersByTimeAsync(idle);
+    expect(batch.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("restarts the signed debounce after dismissing a blocked pin batch", async () => {
+    vi.useFakeTimers();
+    const batch = queue("dismissed");
+    batch.send.mockResolvedValueOnce({ status: "failed", reason: "locked", signingBlocked: true });
+    batch.bind([pending("first")]);
+    await vi.advanceTimersByTimeAsync(2 * idle);
+    expect(batch.send).toHaveBeenCalledOnce();
+    const dismiss = batch.send.mock.calls[0]![1]!.dismissSigning!;
+    dismiss();
+    await vi.advanceTimersByTimeAsync(idle - 1);
+    expect(batch.send).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(batch.send).toHaveBeenCalledTimes(2);
+    expect(batch.send.mock.calls[1]![1]?.sendUnsigned).toBeUndefined();
+    expect(batch.read()).toEqual([]);
+    dismiss();
+    await vi.advanceTimersByTimeAsync(idle);
+    expect(batch.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not let a stale unsigned retry authorize edited pins", async () => {
+    vi.useFakeTimers();
+    const batch = queue("changed");
+    batch.send.mockResolvedValueOnce({ status: "failed", reason: "locked", signingBlocked: true });
+    batch.bind([pending("first")]);
+    await vi.advanceTimersByTimeAsync(idle);
+    batch.bind([{ ...pending("first"), text: "changed" }]);
+    batch.send.mock.calls[0]![1]!.retrySigning!(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(batch.send).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(idle);
+    expect(batch.send.mock.calls[1]![1]?.sendUnsigned).toBeUndefined();
+  });
+
   it("respects the last activity in another tab even if this tab's timer expires first", async () => {
     vi.useFakeTimers({ now: 0 });
     const batch = queue("second-tab");
@@ -336,6 +391,8 @@ describe("automatic image comments", () => {
       images: [],
       keepOutOfDraft: true,
       threadRef: second.threadRef,
+      retrySigning: expect.any(Function),
+      dismissSigning: expect.any(Function),
     });
     expect(second.freshSrc).not.toHaveBeenCalled();
     first.bind([pending("a"), reply]);

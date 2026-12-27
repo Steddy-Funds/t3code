@@ -41,9 +41,15 @@ there. A new question, a choice to make or a reply you asked for later brings th
 With the composer focused, press `Option` (macOS) or `Alt` and a number to pick an answer. Outside it,
 the number alone is enough.
 
-An answer that can't get through yet says why under your reply. If a machine takes
-[only signed messages](./signed-messages.md), answers from Mail wait there until you turn **Signed
-only** off for it.
+With [signing](./signed-messages.md) set up, the Mac app signs each reply automatically. The
+signature includes your words, choices, comments, files and any marked copies of pictures. Each agent
+gets a separate signed reply, including the policy agent when it asks you a question.
+
+If signing fails, your draft stays in Mail. Choose **Try again** or, when the receiving machine allows
+it, **Send unsigned**. A browser sends unsigned replies. A machine that requires **Signed only** holds
+an unsigned reply and shows why it’s waiting. Turning **Signed only** off releases held unsigned
+replies. If the machine doesn’t recognize your key, pin it in **Settings → Identity**. Mail retries
+delivery automatically.
 
 ### Put a mail off
 

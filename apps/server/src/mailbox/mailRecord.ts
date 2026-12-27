@@ -31,6 +31,7 @@ import {
   type ThreadId,
   withoutPrediction,
 } from "@t3tools/contracts";
+import { saysNothing } from "@t3tools/shared/mailReplySignedText";
 import * as Schema from "effect/Schema";
 
 import {
@@ -206,12 +207,6 @@ export const userSaidWith = ({ said }: Pick<MailRecord, "said">, id: MailMessage
 export const isPastUndo = (said: UserSaid, now: IsoDateTime) =>
   said.handedOutAt !== null || said.deliverAfter <= now;
 
-export const saysNothing = ({ text, answers, comments, files }: MailReply) =>
-  text.trim() === "" &&
-  Object.keys(answers).length === 0 &&
-  comments.length === 0 &&
-  files.length === 0;
-
 export const draftWithoutClick = (
   reply: MailReply,
   savedAt: IsoDateTime,
@@ -343,6 +338,14 @@ export const mailDetailOf = (
     ...shown,
     ...(icon === undefined ? {} : { icon }),
     originalTitle: title,
+    ...(record.policyQuestion === null
+      ? {}
+      : {
+          policyTarget: {
+            threadId: record.policyQuestion.askedBy,
+            questionId: record.policyQuestion.question.id,
+          },
+        }),
     written,
     questions: asks.questions.map(withoutPrediction),
     combined: asks.combined,

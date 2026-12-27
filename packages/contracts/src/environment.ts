@@ -174,6 +174,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Serves `servedSites.*`; absent on older servers. */
   servedSites: Schema.optionalKey(ServedSitesCapability),
   mailbox: Schema.optionalKey(Schema.Boolean),
+  mailboxSignedReplies: Schema.optionalKey(Schema.Boolean),
   mailboxDelay: Schema.optionalKey(Schema.Boolean),
   mailboxScreening: Schema.optionalKey(Schema.Boolean),
   mailboxPush: Schema.optionalKey(Schema.Boolean),

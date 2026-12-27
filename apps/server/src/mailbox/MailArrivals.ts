@@ -1,4 +1,5 @@
 import {
+  type AuthSessionId,
   type IsoDateTime,
   MailAlreadyClosedError,
   type MailAnswersRequest,
@@ -54,7 +55,10 @@ export class MailArrivals extends Context.Service<
   MailArrivals,
   {
     readonly deliver: (
-      input: MailDeliverRequest & { readonly arrivedOver: MailOrigin["arrivedOver"] },
+      input: MailDeliverRequest & {
+        readonly arrivedOver: MailOrigin["arrivedOver"];
+        readonly sessionId?: AuthSessionId;
+      },
     ) => Effect.Effect<MailDeliverResponse, MailMessageIdReusedError | Refused>;
     readonly writeBack: (
       input: MailWriteBackRequest,
@@ -95,6 +99,9 @@ const isThreadGone = (arrival: MailArrival | null) =>
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 
+const seriesKey = (sessionId: AuthSessionId | null, series: string) =>
+  new TextEncoder().encode(JSON.stringify([sessionId, series]));
+
 const make = Effect.gen(function* () {
   const store = yield* MailStore.MailStore;
   const files = yield* MailFiles.MailFiles;
@@ -113,11 +120,26 @@ const make = Effect.gen(function* () {
   });
 
   const deliver: MailArrivals["Service"]["deliver"] = Effect.fn("MailArrivals.deliver")(function* ({
-    envelope: sent,
+    envelope: { series, ...sent },
     key,
     arrivedOver,
+    sessionId,
   }) {
-    const envelope = { ...sent, from: withoutFalseIcon(sent.from) };
+    const senderId = arrivedOver.via === "this_machine" ? null : sessionId;
+    const scopedSeries =
+      series &&
+      senderId !== undefined &&
+      sent.from.origin === "t3" &&
+      !sent.from.thread &&
+      sent.draft.kind === "reminder" &&
+      sent.draft.deliverAt
+        ? yield* digest.digestHex(Digest.sha256, seriesKey(senderId, series))
+        : undefined;
+    const envelope = {
+      ...sent,
+      from: withoutFalseIcon(sent.from),
+      ...(scopedSeries && { series: scopedSeries }),
+    };
     const { id: mailId, from } = envelope;
     const keyHash = yield* hashOf(key);
     const { project, ...sender } = from;
@@ -227,10 +249,11 @@ const make = Effect.gen(function* () {
 
   const handOut = Effect.fn("MailArrivals.handOut")(function* (
     asks: ReadonlyArray<MailStore.MailAsk>,
+    takesSignatures: boolean,
   ) {
     const now = yield* nowIso;
     return yield* Effect.gen(function* () {
-      const news = yield* store.answers(asks, now);
+      const news = yield* store.answers(asks, now, takesSignatures);
       yield* store.markHandedOut(
         news.mails.flatMap(({ messages }) => messages.map(({ id }) => id)),
         now,
@@ -252,6 +275,7 @@ const make = Effect.gen(function* () {
     asks,
     arrivals,
     waits = [],
+    takesSignatures = false,
     waitSeconds,
   }) {
     const hashed = yield* Effect.forEach(asks, ({ key, ...ask }) =>
@@ -280,10 +304,11 @@ const make = Effect.gen(function* () {
     while (true) {
       const at = yield* nowIso;
       const { news, next } = yield* Effect.all({
-        news: store.answers(hashed, at),
+        news: store.answers(hashed, at, takesSignatures),
         next: store.nextDelivery(at),
       }).pipe(store.read("mailbox.answers"));
-      if (news.mails.length > 0) return { ...(yield* handOut(hashed)), ...tookWaits };
+      if (news.mails.length > 0)
+        return { ...(yield* handOut(hashed, takesSignatures)), ...tookWaits };
       const now = DateTime.toEpochMillis(yield* DateTime.now);
       const left = DateTime.toEpochMillis(waitUntil) - now;
       if (news.notFound.length > 0 || left <= 0) return { ...news, ...tookWaits };
@@ -297,12 +322,23 @@ const make = Effect.gen(function* () {
   }, Effect.scoped);
 
   const withdraw: MailArrivals["Service"]["withdraw"] = Effect.fn("MailArrivals.withdraw")(
-    function* ({ mailId, key, waitingReplyId, ...why }) {
+    function* ({ mailId, key, waitingReplyId, onlyIfNotDue, ...why }) {
       const keyHash = yield* hashOf(key);
-      const now = yield* nowIso;
       return yield* Effect.gen(function* () {
+        const now = yield* nowIso;
         const record = yield* loadWithKey(mailId, keyHash, now);
         const { standing, waitingReply } = record;
+        if (onlyIfNotDue && standing.state !== "not_due") {
+          if (
+            standing.state === "closed" &&
+            standing.outcome === "withdrawn" &&
+            record.envelope.draft.deliverAt &&
+            standing.closedAt < record.envelope.draft.deliverAt
+          ) {
+            return { outcome: "withdrawn" } as const;
+          }
+          return { outcome: "already_due" } as const;
+        }
         const cancelled = waitingReply === null ? {} : { cancelledReplyId: waitingReply.id };
         const posted =
           waitingReplyId === undefined

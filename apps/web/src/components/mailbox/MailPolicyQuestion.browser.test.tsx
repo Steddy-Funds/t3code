@@ -1,3 +1,4 @@
+import { mailSigningFixture } from "./mailSigning.testkit";
 import { useAtomInitialValues } from "@effect/atom-react";
 import {
   AVAILABLE_CONNECTION_STATE,
@@ -104,6 +105,7 @@ const DESCRIPTOR_INPUT = {
   capabilities: {
     mailbox: true,
     mailboxScreening: true,
+    mailboxSignedReplies: true,
   },
 } as const;
 
@@ -560,6 +562,7 @@ function createController() {
       }),
   } as unknown as Persistence.EnvironmentCacheStore["Service"]);
   const layer = Layer.mergeAll(
+    mailSigningFixture().layer,
     Runtime.layer,
     cacheLayer,
     sessionsLayer,
@@ -814,7 +817,9 @@ describe("Policy agent questions, money guidelines, and policy delivery notices"
       options: [{ label: "Always allow" }, { label: "Keep asking" }],
       askedBy: "policy_agent" as const,
     };
+    const policyThreadId = ThreadId.make("policy-original-asker");
     const firstMail = makeMail(firstId, {
+      policyTarget: { questionId: policyQ.id, threadId: policyThreadId },
       questionCount: 2,
       questions: [agentQ, policyQ],
       messages: [
@@ -848,8 +853,16 @@ describe("Policy agent questions, money guidelines, and policy delivery notices"
     await vi.waitFor(() => {
       expect(run.replyCalls()).toHaveLength(1);
     });
-    expect(run.replyCalls()[0]?.mails[0]?.reply.answers).toEqual({
+    const answer = run.replyCalls()[0]!.mails[0];
+    expect(answer.reply.answers).toEqual({
       "standing-rule": { picked: ["Always allow"] },
+    });
+    expect(answer.signature).toBeUndefined();
+    expect(answer.policySignature?.statement).toMatchObject({
+      id: `mail-reply:policy-agent:${answer.messageId}`,
+      kind: "mail-reply",
+      to: { environmentId: ENV_ID, threadId: policyThreadId },
+      files: [],
     });
 
     expect(view.router.state.location.pathname).toBe(`/mailbox/${firstId}`);

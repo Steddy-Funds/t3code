@@ -1,3 +1,5 @@
+import { hashAttachmentBytes } from "@t3tools/client-runtime/operations";
+import { MessageSigner } from "@t3tools/client-runtime/platform";
 import { translatableError } from "@t3tools/client-runtime/errors";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { attachmentUploadError } from "@t3tools/client-runtime/state/attachment-uploads";
@@ -8,9 +10,12 @@ import {
 } from "@t3tools/client-runtime/state/attachments";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { MailFile } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import { AtomRegistry } from "effect/reactivity";
 import { msg } from "gt-react";
 
+import { connectionAtomRuntime } from "~/connection/runtime";
 import { uploadBytes } from "~/lib/attachmentUploadQueue";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { attachmentEnvironment } from "~/state/attachments";
@@ -82,7 +87,22 @@ export async function uploadMailFile({
     },
     { reportFailure: false, ...(signal === undefined ? {} : { signal }) },
   );
-  if (added._tag === "Success") return added.value;
+  if (added._tag === "Success") {
+    const context = await Effect.runPromise(
+      AtomRegistry.getResult(appAtomRegistry, connectionAtomRuntime),
+    );
+    const signer = Context.getOrElse(
+      context,
+      MessageSigner.MessageSigner,
+      () => MessageSigner.unavailable,
+    );
+    if (signer === MessageSigner.unavailable) return added.value;
+    const sha256 = await hashAttachmentBytes(new Uint8Array(await file.arrayBuffer()));
+    if (sha256 !== added.value.sha256) {
+      throw translatableError(msg("The file changed before it could be signed."));
+    }
+    return added.value;
+  }
   deletePendingAttachmentUpload({
     registry: appAtomRegistry,
     remove: attachmentEnvironment.remove,

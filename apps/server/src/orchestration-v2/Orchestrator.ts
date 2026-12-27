@@ -16000,7 +16000,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (
         expected &&
         (!message?.signature ||
-          message.text !== expected.text ||
+          (message.signature.signedText ?? message.text) !== expected.text ||
           message.signature.armored !== expected.armored ||
           !statementsEqual(message.signature.statement, expected.statement) ||
           !verdictsEqual(message.signature.verdict, expected.verdict))

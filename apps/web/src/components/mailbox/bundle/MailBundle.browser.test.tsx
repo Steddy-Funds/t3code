@@ -1,3 +1,5 @@
+import { mailSigningFixture } from "../mailSigning.testkit";
+import { sha256Hex } from "@t3tools/shared/signedText";
 import { useAtomInitialValues } from "@effect/atom-react";
 import {
   AVAILABLE_CONNECTION_STATE,
@@ -171,6 +173,8 @@ const DESCRIPTOR_INPUT = {
   orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
   capabilities: {
     mailbox: true,
+    mailboxSignedReplies: true,
+    signedMessages: true,
     mailboxDelay: true,
     voiceTranscription: true,
     cloudVoiceTranscription: false,
@@ -311,6 +315,7 @@ const makeStoredMail = ({
       machine: "Mailbox host",
       origin: "internal" as const,
       client: agent,
+      thread: { threadId: ThreadId.make(`thread-${id}`), title: agent },
     },
   };
   const first: MailMessageView = {
@@ -745,9 +750,8 @@ function createBundleController() {
       [WS_METHODS.mailboxAddFile]: (input: MailAddFileInput) =>
         Effect.sync(() => {
           const pending = pendingUploads.get(input.attachmentId);
-          const index = addFileCalls.length + 1;
           const returned: MailFile = {
-            sha256: MailFileHash.make(index.toString(16).padStart(64, "0")),
+            sha256: MailFileHash.make(sha256Hex("ok")),
             name: input.name,
             mimeType: pending?.mimeType ?? "text/plain",
             bytes: pending?.bytes ?? 12,
@@ -877,7 +881,9 @@ function createBundleController() {
   );
 
   const sessionsLayer = EnvironmentSessions.layer.pipe(Layer.provide(registryLayer));
+  const signing = mailSigningFixture();
   const layer = Layer.mergeAll(
+    signing.layer,
     Runtime.layer,
     AssetUrlMinter.layer,
     ConnectionStorage.layer,
@@ -1007,6 +1013,7 @@ function createBundleController() {
       window.localStorage.removeItem("t3code:mail-drafts:v1");
       mails.clear();
       pendingUploads.clear();
+      signing.reset();
       assetUrls.clear();
       failGetIds.clear();
       undoWindowMs = options?.undoWindowMs ?? 0;
@@ -1226,6 +1233,7 @@ function createBundleController() {
           };
           publish();
         },
+        signing,
         replyCalls: () => replyCalls,
         doneCalls: () => doneCalls,
         delayCalls: () => delayCalls,
@@ -1489,6 +1497,14 @@ describe("mailbox bundles", () => {
     const posted = env.replyCalls()[0]!;
     expect(posted.mails.map(({ mailId }) => mailId)).toEqual([m1, m2, m3]);
     expect(new Set(posted.mails.map(({ messageId }) => messageId)).size).toBe(3);
+    for (const { mailId, messageId, signature } of posted.mails) {
+      expect(signature?.statement).toMatchObject({
+        kind: "mail-reply",
+        id: `mail-reply:${messageId}`,
+        to: { environmentId: ENV_ID, threadId: `thread-${mailId}` },
+        answers: [{ id: `mail:${mailId}:1` }],
+      });
+    }
 
     const [sent1, sent2, sent3] = posted.mails;
     expect(sent1!.reply.text).toBe("Proceed carefully");
@@ -2397,6 +2413,75 @@ describe("mailbox bundles", () => {
     await expect.element(opened.screen.getByText(/Too long for one message/u)).toBeVisible();
   });
 
+  it("drops a failed Yes to all retry when the user edits a bundle", async () => {
+    const { m1, m2, bundle } = makeCaseIds(96);
+    const both = bundle();
+    using env = controller.start(
+      [m1, m2].map((id, index) =>
+        makeStoredMail({
+          id,
+          title: `Plan ${index}`,
+          agent: `Builder ${index}`,
+          body: "Ready?",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          bundle: both,
+          questions: [yesNoQuestion("proceed", "Proceed?")],
+        }),
+      ),
+    );
+    env.signing.failOn(2, "Key locked");
+    await using opened = await openBundleScreen(`/mailbox/${m1}`);
+    await opened.screen.getByRole("button", { name: "Yes to all 2" }).click();
+    await expect.element(opened.screen.getByText(/Key locked/)).toBeVisible();
+    await opened.screen.getByRole("textbox", { name: "Reply to all 2" }).fill("Hold off");
+    await expect
+      .element(opened.screen.getByRole("button", { name: "Send unsigned" }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(opened.screen.getByRole("button", { name: "Try again" }))
+      .not.toBeInTheDocument();
+    expect(env.replyCalls()).toHaveLength(0);
+  });
+
+  it.each(["Try again", "Send unsigned"])(
+    "sends no part of a bundle on signing failure and keeps the rows for %s",
+    async (choice) => {
+      const { m1, m2, bundle } = makeCaseIds(95);
+      const both = bundle("Plan", undefined);
+      using env = controller.start(
+        [m1, m2].map((id, index) =>
+          makeStoredMail({
+            id,
+            title: `Plan ${index}`,
+            agent: `Builder ${index}`,
+            body: "Ready?",
+            queuedAt: "2026-12-26T10:01:00.000Z",
+            bundle: both,
+          }),
+        ),
+      );
+      env.signing.failOn(2, "Key locked");
+      await using opened = await openBundleScreen(`/mailbox/${m1}`);
+      const composer = opened.screen.getByRole("textbox", { name: "Reply to all 2" });
+      await expect.element(composer).toBeEnabled();
+      await composer.fill("Ship both");
+      await opened.screen.getByRole("button", { name: "Send", exact: true }).click();
+      await expect.element(opened.screen.getByText(/Key locked/)).toBeVisible();
+      await expect.element(composer).toHaveValue("Ship both");
+      expect(env.replyCalls()).toHaveLength(0);
+      await opened.screen.getByRole("button", { name: choice, exact: true }).click();
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(env.replyCalls()[0]!.mails.map(({ reply }) => reply.text)).toEqual([
+        "Ship both",
+        "Ship both",
+      ]);
+      expect(env.replyCalls()[0]!.mails.map(({ signature }) => signature !== undefined)).toEqual([
+        choice === "Try again",
+        choice === "Try again",
+      ]);
+    },
+  );
+
   it("reuses messageIds after a cut before arrival and settles without double-sending after a cut after arrival", async () => {
     const { m1, m2, m3, m4, bundle } = makeCaseIds(17);
     const firstBundle = bundle("Cut before", undefined);
@@ -2441,6 +2526,10 @@ describe("mailbox bundles", () => {
 
       await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(2));
       expect(env.replyCalls()[1]!.mails.map(({ messageId }) => messageId)).toEqual(firstIds);
+      expect(env.replyCalls()[1]!.mails.map(({ signature }) => signature)).toEqual(
+        env.replyCalls()[0]!.mails.map(({ signature }) => signature),
+      );
+      expect(env.signing.calls).toHaveLength(2);
       expect(env.mail(m1).detail.messages.filter((msg) => msg.by === "user")).toHaveLength(1);
       expect(env.mail(m2).detail.messages.filter((msg) => msg.by === "user")).toHaveLength(1);
     }

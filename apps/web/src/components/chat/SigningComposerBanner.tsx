@@ -1,5 +1,6 @@
 import {
   findRosterKey,
+  signedOnlyComposerBlocker,
   signedOnlyRejectionMessage,
 } from "@t3tools/client-runtime/signed-message-ui";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
@@ -9,6 +10,7 @@ import { ShieldAlertIcon, TriangleAlertIcon } from "lucide-react";
 
 import {
   activeDesktopSigningKey,
+  type ComposerSigningNotice,
   isMacDesktopSigningAvailable,
   navigateToIdentitySettings,
   setComposerSigningNotice,
@@ -28,11 +30,30 @@ export function useSigningComposerBannerItems(input: {
   readonly onRetrySend: () => void;
   readonly onSendUnsigned: () => void;
 }): readonly ComposerBannerStackItem[] {
+  const notice = useComposerSigningNotice(input.routeThreadKey);
+  return useSigningBannerItems({
+    ...input,
+    notice,
+    onDismiss: () => {
+      setComposerSigningNotice(input.routeThreadKey, null);
+      notice?.onDismiss?.();
+    },
+  });
+}
+
+export function useSigningBannerItems(input: {
+  readonly environmentId: EnvironmentId;
+  readonly projectId?: ProjectId | null | undefined;
+  readonly notice: ComposerSigningNotice | null;
+  readonly onRetrySend: () => void;
+  readonly onSendUnsigned: () => void;
+  readonly onDismiss: () => void;
+}): readonly ComposerBannerStackItem[] {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const navigate = useNavigate();
-  const notice = useComposerSigningNotice(input.routeThreadKey);
+  const { notice } = input;
   const offersSignedMessages = useOffersSignedMessages(input.environmentId);
   const signedMessagesOnly = useSignedMessagesOnly(input.environmentId);
   const roster = useEnvironmentRoster(input.environmentId);
@@ -56,7 +77,7 @@ export function useSigningComposerBannerItems(input: {
       title,
       actions: (
         <>
-          {notice.canSendUnsigned ? (
+          {notice.canSendUnsigned && !signedMessagesOnly ? (
             <Button size="xs" variant="ghost" onClick={handleSendUnsigned}>
               <T>Send unsigned</T>
             </Button>
@@ -67,7 +88,7 @@ export function useSigningComposerBannerItems(input: {
         </>
       ),
       dismissLabel: gt`Dismiss`,
-      onDismiss: () => setComposerSigningNotice(input.routeThreadKey, null),
+      onDismiss: input.onDismiss,
     });
   } else if (notice?.kind === "signed_only") {
     items.push({
@@ -81,26 +102,34 @@ export function useSigningComposerBannerItems(input: {
         }),
       ),
       actions: (
-        <Button size="xs" variant="ghost" onClick={() => navigateToIdentitySettings(navigate)}>
-          <T>Identity settings</T>
-        </Button>
+        <>
+          <Button size="xs" variant="ghost" onClick={() => navigateToIdentitySettings(navigate)}>
+            <T>Identity settings</T>
+          </Button>
+          {notice.onRetry ? (
+            <Button size="xs" variant="default" onClick={notice.onRetry}>
+              <T>Try again</T>
+            </Button>
+          ) : null}
+        </>
       ),
       dismissLabel: gt`Dismiss`,
-      onDismiss: () => setComposerSigningNotice(input.routeThreadKey, null),
+      onDismiss: input.onDismiss,
     });
   } else if (offersSignedMessages && signedMessagesOnly) {
-    const hasMacBridge = isMacDesktopSigningAvailable();
+    const blocker = signedOnlyComposerBlocker({
+      hasBridge: isMacDesktopSigningAvailable(),
+      keysLoaded: desktopKeys !== null,
+      hasKey: activeKey !== null,
+      roster,
+      rosterKey: activeRosterKey,
+    });
     let blockerTitle: string | null = null;
-    if (!hasMacBridge) {
+    if (blocker === "unsupported") {
       blockerTitle = gt`This server only accepts signed messages. Open T3 Code on your Mac to sign.`;
-    } else if (desktopKeys !== null && activeKey === null) {
+    } else if (blocker === "no_key") {
       blockerTitle = gt`This server only accepts signed messages. Set up a signing key to send.`;
-    } else if (
-      activeKey !== null &&
-      roster !== null &&
-      roster.keys.length > 0 &&
-      (activeRosterKey === null || activeRosterKey.removedAt !== undefined)
-    ) {
+    } else if (blocker === "unknown_key") {
       blockerTitle = gt`Your signing key is not pinned on this server.`;
     }
     if (blockerTitle !== null) {

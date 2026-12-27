@@ -33,6 +33,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { createPendingAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { HtmlRenderViewportHeightError } from "../htmlRender/HtmlRender.ts";
+import { key as testSigningKey } from "../identity/signing.testkit.ts";
 import { linkTo } from "../peer/PeerLinks.testkit.ts";
 import {
   agent,
@@ -50,6 +51,7 @@ import {
   messageIdOf,
   overLink,
   says,
+  signedReply,
   setTime,
   snapshotWhere,
   startMailbox,
@@ -630,6 +632,31 @@ describe("mail over a link", () => {
       ),
   );
 
+  it.effect("carries a signed reply through both machines and admits it under Signed only", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const key = yield* testSigningKey("jordan");
+        yield* laptop.roster.pinFirst(key);
+        yield* laptop.settings.updateSettings({ signedMessagesOnly: true });
+        const { outbox, store, until } = yield* laptop.start;
+        const { id } = yield* outbox.send({ caller: agent, draft: picksAColour });
+        yield* untilMailIs(desk.mailbox, "open", id);
+        const row = yield* signedReply(key, yield* desk.mailbox.get({ mailId: id }), blue);
+        yield* desk.mailbox.reply({ surface: "desktop", mails: [row] });
+        yield* TestClock.adjust("10 seconds");
+        const rows = yield* until(store.said(id).pipe(store.read("test")), (said) =>
+          said.some((entry) => entry.by === "user" && entry.arrival !== null),
+        );
+        const arrived = rows.find((entry) => entry.by === "user");
+        assert.deepStrictEqual(arrived?.message.signature, row.signature);
+        assert.strictEqual(arrived?.arrival?.reached, "thread");
+        const dispatched = laptop.received.find((command) => command.type === "message.dispatch");
+        assert.isDefined(dispatched);
+      }),
+    ),
+  );
+
   it.effect("carries every message both ways, once and in order", () =>
     onTwoMachines(
       Effect.gen(function* () {
@@ -808,6 +835,7 @@ describe("mail over a link", () => {
 describe("why the user's answer waits", () => {
   const forASignature = {
     reason: "signed_only",
+    signedOnly: { reason: "unsigned" },
     thread: {
       environmentId: EnvironmentId.make("environment-laptop"),
       threadId: agent.threadId,
@@ -933,6 +961,7 @@ describe("an answer that waits on another machine for a signature", () => {
             reached: "not_yet",
             waits: {
               reason: "signed_only",
+              signedOnly: { reason: "unsigned" },
               thread: {
                 environmentId: EnvironmentId.make("environment-laptop"),
                 threadId: agent.threadId,
@@ -1641,6 +1670,30 @@ describe("mail from T3 itself", () => {
           assert.deepInclude(sent, { origin: "t3", threadId, actions: stopped.actions });
         }),
       ),
+  );
+
+  it.effect("sends and withdraws a scheduled mail from T3 without a thread over a link", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { laptop } = yield* linkedMachines;
+        const { store, fromT3, until } = yield* laptop.start;
+        const ref = { threadId: null, key: stop.key };
+        const draft = { ...stopped, deliverAt: at("11:00:00") };
+        const { id } = yield* fromT3.send({ ...ref, draft });
+        const other = yield* fromT3.send({ ...stop, draft });
+        assert.notStrictEqual(other.id, id);
+        const mail = yield* until(
+          store.mail(id).pipe(store.read("test")),
+          (row) => row?.deliveredAt != null,
+        );
+        assert.isNull(mail?.threadId);
+        assert.strictEqual(mail?.envelope.from.origin, "t3");
+        assert.isUndefined(mail?.envelope.from.thread);
+        assert.sameDeepMembers([...(yield* fromT3.open)], [ref, stop]);
+        yield* fromT3.withdraw(ref);
+        assert.deepStrictEqual(yield* fromT3.open, [stop]);
+      }),
+    ),
   );
 
   it.effect("is out of reach for the thread's own agent", () =>

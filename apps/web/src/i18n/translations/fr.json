@@ -13580,6 +13580,10 @@
   "e3ab2e2511c53475": "Envoi en cours",
   "fa0a5b9eecf63d72": "Des fichiers sont encore en cours d’envoi",
   "f31917b6fa995267": "Envoyer",
+  "64242c0f43a34d8d": "Retirer ce message de la liste à l’envoi",
+  "77201374138f873f": "Garder ce message dans la liste à l’envoi",
+  "7f18a3e65d22e9e2": "Reste ouvert",
+  "8b5202a3364fe3a5": "Fermé à l’envoi",
   "a0d2096ba137d22e": "Agent de règles",
   "cd510d9826cff631": "Question",
   "49702871e455a897": [
@@ -13673,6 +13677,8 @@
     ]
   },
   "d3cefa3c951eb2b9": "Rédaction…",
+  "b659f5338f939f6e": "Chez l’agent",
+  "f0b1df47abb235bd": "L’agent s’en occupe",
   "dce884789b47e43e": "Répondu par votre agent de règles",
   "2158db48a0c156f1": "Afficher moins",
   "125c28af399d3808": "Afficher plus",

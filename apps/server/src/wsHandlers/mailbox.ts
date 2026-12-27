@@ -59,6 +59,7 @@ export const mailboxHandlers = Effect.fn("ws.mailboxHandlers")(function* (sessio
     [WS_METHODS.mailboxDone]: (input) => mailbox.done(input),
     [WS_METHODS.mailboxReply]: (input) => mailbox.reply(input),
     [WS_METHODS.mailboxSaveDraft]: saveDraft,
+    [WS_METHODS.mailboxDraftVerdict]: (input) => mailbox.draftVerdict(input),
     [WS_METHODS.mailboxDelay]: (input) => mailbox.delay(input),
     [WS_METHODS.mailboxUndo]: (input) => mailbox.undo(input),
     [WS_METHODS.mailboxAddFile]: (input) => mailbox.addFile(input),

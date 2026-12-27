@@ -2236,7 +2236,8 @@ describe("signed mailbox replies", () => {
               },
             ],
           });
-          const row = yield* signedReply(signer, detail, reply);
+          const kind = { is: "chat", by: "user" } as const;
+          const row = yield* signedReply(signer, detail, reply, "signed", kind);
           yield* world.laptop.settings.updateSettings({ signedMessagesOnly: true });
           yield* mailbox.reply({ surface: "desktop", mails: [row] });
           yield* TestClock.adjust("10 seconds");
@@ -2248,6 +2249,8 @@ describe("signed mailbox replies", () => {
           )).messages.at(-1)!;
           assert.equal(sender.signature?.verdict.is, "valid");
           assert.equal(policy.signature?.verdict.is, "valid");
+          assert.include(sender.signature!.signedText!, "Kind: chat");
+          assert.include(policy.signature!.signedText!, "Kind: chat");
           assert.equal(sender.signature?.statement.id, `mail-reply:${row.messageId}`);
           assert.equal(policy.signature?.statement.id, `mail-reply:policy-agent:${row.messageId}`);
           assert.include(sender.signature!.signedText!, "Matte");
@@ -2260,6 +2263,7 @@ describe("signed mailbox replies", () => {
             (message) => message.by === "user",
           )!;
           assert.isUndefined(delivered.message.policySignature);
+          assert.deepStrictEqual(delivered.message.kind, kind);
           assert.notInclude(JSON.stringify(delivered.message.reply), "Private");
           const roster = yield* world.laptop.roster.current;
           const prompt = withMessageSenderNote(sender, sender.text, {
@@ -2449,23 +2453,33 @@ describe("signed mailbox replies", () => {
       ),
   );
 
-  it.effect("labels altered text and a replay at another message id", () =>
+  it.effect("labels altered text, altered user kind, and a replay at another message id", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
         const signer = yield* testSigningKey("jordan");
         yield* world.laptop.roster.pinFirst(signer);
         const { send, mailbox, hears, arrived } = yield* world.start;
         const id = yield* send();
-        const row = yield* signedReply(signer, yield* mailbox.get({ mailId: id }), blue("Keep.  "));
+        const detail = yield* mailbox.get({ mailId: id });
+        const row = yield* signedReply(signer, detail, blue("Keep.  "));
+        const flipped = yield* signedReply(signer, detail, blue("Keep."), "flipped", {
+          is: "chat",
+          by: "user",
+        });
         yield* hears(id, "signed", 2, blue("Keep."), { signature: row.signature });
         yield* hears(id, "replay", 3, row.reply, { signature: row.signature });
-        yield* arrived(id, 2);
+        yield* hears(id, "flipped", 4, flipped.reply, {
+          kind: { is: "answer", by: "user" },
+          signature: flipped.signature,
+        });
+        yield* arrived(id, 3);
         const { messages } = yield* world.orchestrator.getThreadProjection(threadId);
         assert.deepStrictEqual(
           messages.map((message) => message.signature?.verdict),
           [
             { is: "bad", why: "context_changed" },
             { is: "bad", why: "wrong_address" },
+            { is: "bad", why: "mismatch" },
           ],
         );
       }),
@@ -2537,6 +2551,36 @@ describe("an answer while the environment takes only signed messages", () => {
     const id = yield* sendFromT3;
     return { ids: [id], answer: mailbox.reply(says("click", goesOn(), 1, id)) };
   });
+
+  it.effect("counts a chat waiting for a signature until the agent can receive it", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { mailbox, send, heldBack, arrived } = yield* world.start;
+        const id = yield* send();
+        yield* onlySigned(world, true);
+        const [row] = says("chat", words("Can I see it?"), 1, id).mails;
+        yield* mailbox.reply({
+          surface: "web",
+          mails: [{ ...row, kind: { is: "chat", by: "user" } }],
+        });
+        yield* TestClock.adjust("10 seconds");
+        assert.deepStrictEqual(yield* heldBack(id), [waitsForSignedOnly(threadId)]);
+        assert.deepStrictEqual((yield* mailbox.get({ mailId: id })).status, { state: "open" });
+        const held = yield* untilMailIs(mailbox, "open", id);
+        assert.strictEqual(held.counts.open, 1);
+        assert.deepStrictEqual(held.mails[0]?.status, { state: "open" });
+        yield* onlySigned(world, false);
+        yield* TestClock.adjust("5 minutes");
+        yield* arrived(id);
+        const received = yield* mailbox.get({ mailId: id });
+        assert.deepStrictEqual(received.status, {
+          state: "open",
+          waitingOnAgent: received.messages[1]!.at,
+        });
+        assert.strictEqual((yield* untilMailIs(mailbox, "open", id)).counts.open, 0);
+      }),
+    ),
+  );
 
   it.effect.each<[string, typeof plain | typeof inABundle | typeof clicked]>([
     ["a plain mail", plain],
@@ -3170,6 +3214,149 @@ describe("an answer the agent gave only in its thread", () => {
 });
 
 describe("the reminder of a reply that the agent didn't answer in its mail", () => {
+  it.effect.each(["waiting", "on its way", "cancelled", "refused"] as const)(
+    "counts an agent reply by position when it is %s and has no delivery number",
+    (state) =>
+      inAWorld(
+        Effect.fnUntraced(function* (world) {
+          yield* world.startTurn();
+          const { send, mailbox, arrived, store, outbox, settled } = yield* world.start;
+          const id = yield* send();
+          const ref = { caller: agent, mailId: id };
+          const question = "How long does the paint last?";
+          const write = Effect.fnUntraced(function* (
+            name: string,
+            reply: MailReply,
+            count: number,
+          ) {
+            const [entry] = says(name, reply, 1, id).mails;
+            const kind = { is: count === 1 ? "chat" : "answer", by: "user" } as const;
+            yield* mailbox.reply({ surface: "web", mails: [{ ...entry, kind }] });
+            yield* TestClock.adjust("10 seconds");
+            yield* arrived(id, count);
+          });
+          yield* write("chat", words(question), 1);
+          const timed = state === "waiting" || state === "cancelled";
+          const followUp = Effect.gen(function* () {
+            yield* outbox.reply({
+              ...ref,
+              said: { body: "Ten years.", ...(timed ? { deliverAt: at("17:00:00") } : {}) },
+              waitForMailbox: timed,
+            });
+            const agentReply = (yield* store.said(id).pipe(store.read("test"))).at(-1)!;
+            assert.isTrue(agentReply.by === "agent" && agentReply.seq === null);
+            yield* write("pick", blue(), 2);
+            const picked = (yield* world.inThread).at(-1)!.text;
+            assert.notInclude(picked, "You still owe them an answer");
+            assert.notInclude(picked, question);
+            if (timed) assert.include(picked, "Any new reply replaces it.");
+            const turns = yield* store.awaitedTurns(threadId).pipe(store.read("test"));
+            assert.isFalse(turns.some(({ messageId }) => messageId === messageIdOf("pick")));
+
+            if (state === "cancelled") {
+              assert.strictEqual((yield* outbox.withdraw(ref)).cancelledReplyId, agentReply.id);
+            }
+            if (state === "refused") {
+              const now = DateTime.formatIso(yield* DateTime.now);
+              yield* store.refused(agentReply.id, now).pipe(store.change("test"));
+            }
+            yield* write("thanks", words("Thanks"), 3);
+            const latest = (yield* world.inThread).at(-1)!;
+            yield* world.endTurn("I have the answer.");
+            yield* settled();
+            const [reminder, ...more] = yield* world.reminded;
+            assert.deepStrictEqual(more, []);
+            const owed = state === "cancelled" || state === "refused";
+            for (const { text } of [latest, reminder!]) {
+              assert.strictEqual(text.includes("You still owe them an answer"), owed, text);
+              assert.strictEqual(text.includes(question), owed, text);
+            }
+          });
+          yield* timed ? followUp : store.alone(id, followUp);
+        }),
+      ),
+  );
+
+  it.effect.each(["a pick", "thanks"])(
+    "keeps an earlier question in the next turn and its reminder after %s",
+    (followUp) =>
+      inAWorld(
+        Effect.fnUntraced(function* (world) {
+          yield* world.startTurn();
+          const { send, mailbox, arrived, settled, outbox, until } = yield* world.start;
+          const mailId = yield* send();
+          const question = "How long does the paint last?";
+          const [first] = says("chat", words(question), 1, mailId).mails;
+          const [second] = says(
+            "answer",
+            followUp === "thanks" ? words("Thanks") : blue(),
+            1,
+            mailId,
+          ).mails;
+          yield* mailbox.reply({
+            surface: "web",
+            mails: [{ ...first, kind: { is: "chat", by: "user" } }],
+          });
+          yield* mailbox.reply({
+            surface: "web",
+            mails: [{ ...second, kind: { is: "answer", by: "t3" } }],
+          });
+          yield* TestClock.adjust("10 seconds");
+          yield* arrived(mailId, 2);
+          const latest = (yield* world.inThread).at(-1)!;
+          assert.include(latest.text, "T3 reads this as an answer.");
+          assert.include(
+            latest.text,
+            "You still owe them an answer to what they wrote before this.",
+          );
+          assert.include(latest.text, question);
+          assert.strictEqual((yield* mailbox.get({ mailId })).status.state, "closed");
+          yield* world.endTurn("I have the answer.");
+          yield* settled();
+          const [reminder, ...more] = yield* world.reminded;
+          assert.deepStrictEqual(more, []);
+          assert.include(
+            reminder!.text,
+            "You still owe them an answer to what they wrote before this.",
+          );
+          assert.strictEqual(reminder!.text.split(question).length, 2);
+          yield* outbox.reply({ caller: agent, mailId, said: { body: "At least ten years." } });
+          yield* until(mailbox.get({ mailId }), ({ status }) => status.state === "open");
+          assert.strictEqual((yield* untilMailIs(mailbox, "open", mailId)).counts.open, 1);
+        }),
+      ),
+  );
+
+  it.effect.each(["user", "t3"] as const)(
+    "keeps the source of a chat from %s in the turn and reminder",
+    (by) =>
+      inAWorld(
+        Effect.fnUntraced(function* (world) {
+          yield* world.startTurn();
+          const { send, mailbox, arrived, settled } = yield* world.start;
+          const id = yield* send();
+          const [mail] = says("chat", words("I worry the blue will fade."), 1, id).mails;
+          yield* mailbox.reply({ surface: "web", mails: [{ ...mail, kind: { is: "chat", by } }] });
+          yield* TestClock.adjust("10 seconds");
+          yield* arrived(id);
+          const { messages } = yield* world.orchestrator.getThreadProjection(threadId);
+          const source =
+            by === "user" ? "The user chose to keep this mail open." : "T3 reads this as chat.";
+          const delivered = messages.find(({ id }) => id.startsWith("mail-reply:"))!;
+          assert.include(delivered.text, source);
+          assert.include(delivered.text, "Always answer them in this mail");
+          assert.notInclude(delivered.text, "The user answered");
+          yield* world.endTurn("The dye is lightfast.");
+          yield* settled();
+          const [reminder, ...more] = yield* world.reminded;
+          assert.deepStrictEqual(more, []);
+          assert.include(reminder!.text, source);
+          assert.include(reminder!.text, "You still owe them an answer in this mail.");
+          assert.notInclude(reminder!.text, "Carry out a change or decision silently");
+        }),
+      ),
+  );
+
   const steeredIn = Effect.fnUntraced(function* (world: World) {
     yield* world.startTurn();
     const services = yield* world.start;

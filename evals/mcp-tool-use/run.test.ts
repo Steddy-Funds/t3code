@@ -199,6 +199,17 @@ it("accepts any name for a phone picture that the file itself goes by", () => {
   assert.lengthOf(failed(pairs, sent("cart-desktop.png")), 1);
 });
 
+it("counts replies separately from reads of the same mail", () => {
+  const expect = { maxMatchingCalls: [{ tool: "t3_mail", args: { action: "reply" }, max: 1 }] };
+  const run = (...actions: string[]) => ({
+    calls: actions.map((action, step) => ({ tool: "t3_mail", step, input: { action } })),
+    text: "",
+    stopReason: "end_turn",
+  });
+  assert.deepEqual(failed(expect, run("read", "reply", "read")), []);
+  assert.isTrue(failedEarly(expect, run("reply", "read", "reply")));
+});
+
 it("fails a sample that ran out of steps when the case only forbids things", () => {
   const forbids = { notCalls: ["t3_mail"], maxCalls: { Bash: 2 } };
   const run = { calls: [{ step: 0, tool: "Bash", input: { command: "ls" } }], text: "" };

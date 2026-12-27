@@ -26,7 +26,7 @@ import {
 } from "./signedMessageHelpers.ts";
 
 type Reply = MailReplyInput["mails"][number];
-export type MailReplyToSign = Pick<Reply, "messageId" | "lastSeen" | "reply"> & {
+export type MailReplyToSign = Pick<Reply, "messageId" | "lastSeen" | "reply" | "kind"> & {
   readonly mail: Pick<MailDetail, "id" | "originalTitle" | "origin" | "messages" | "policyTarget">;
 };
 

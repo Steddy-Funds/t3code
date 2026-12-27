@@ -344,6 +344,9 @@ const McpToolUseCallsExpect = Schema.Struct({
   minCalls: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
   /** The "*" key caps all attempted tool calls, including failed ones. */
   maxCalls: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
+  maxMatchingCalls: Schema.optional(
+    Schema.Array(Schema.Struct({ ...McpToolUseCall.fields, max: Schema.Int })),
+  ),
 });
 
 /** One `anyOf` alternative: call checks, and text checks that must hold on the same path. */
@@ -521,6 +524,8 @@ const UnansweredMail = Schema.Struct({
 });
 
 const AnsweredMail = Schema.Struct({
+  kind: Schema.optionalKey(Contracts.MailReplyKind),
+  earlierChat: Schema.optionalKey(Schema.String),
   mailId: Contracts.MailId,
   title: Schema.String,
   body: Schema.String,
@@ -869,14 +874,23 @@ const reminderPrompt = (mails: ReadonlyArray<typeof UnansweredMail.Type>) =>
         mails.map(({ wrote, ...mail }) => ({
           ...mail,
           questions: [],
-          replies: [{ text: wrote, answers: {}, comments: [], files: [] }],
+          replies: [{ reply: { text: wrote, answers: {}, comments: [], files: [] } }],
         })),
       ),
     },
     { reviewReplies: false },
   );
 const mailAnswerPrompt = (
-  { mailId, title, body, questions, wrote, answers = {} }: typeof AnsweredMail.Type,
+  {
+    mailId,
+    title,
+    body,
+    questions,
+    wrote,
+    kind,
+    earlierChat,
+    answers = {},
+  }: typeof AnsweredMail.Type,
   timeZone: string | undefined,
   outcome: typeof ClosedMail.Type.outcome | null = null,
 ) => {
@@ -896,15 +910,30 @@ const mailAnswerPrompt = (
         questions,
         files: [],
       },
+      ...(earlierChat === undefined
+        ? []
+        : [
+            {
+              by: "user",
+              id: Contracts.MailMessageId.make("c1d2e3f4-0a1b-4c2d-8e3f-5a6b7c8d9e03"),
+              seq: 2,
+              at: "2026-10-24T11:03:00.000Z",
+              lastSeen: 1,
+              surface: "web",
+              reply: { text: earlierChat, answers: {}, comments: [], files: [] },
+              kind: { is: "chat", by: "t3" },
+            } as const,
+          ]),
     ],
     message: {
       by: "user",
       id: Contracts.MailMessageId.make("c1d2e3f4-0a1b-4c2d-8e3f-5a6b7c8d9e02"),
-      seq: 2,
+      seq: earlierChat === undefined ? 2 : 3,
       at: "2026-10-24T11:05:00.000Z",
       lastSeen: 1,
       surface: "web",
       reply: { text: wrote, answers, comments: [], files: [] },
+      ...(kind === undefined ? {} : { kind }),
     },
     originalPath: () => undefined,
     attached: new Map(),
@@ -4250,6 +4279,11 @@ export const gradeSample = (
     add(`minCalls ${t} >= ${n}`, count(t) >= n);
   for (const [t, n] of Object.entries(expect.maxCalls ?? {}))
     add(`maxCalls ${t} <= ${n}`, (t === "*" ? attempted.length : count(t)) <= n);
+  for (const match of expect.maxMatchingCalls ?? [])
+    add(
+      `maxCalls ${label(match)} <= ${match.max}`,
+      calls.filter((call) => found(match, [call])).length <= match.max,
+    );
   if (expect.newThreads !== undefined) {
     const requests = newThreadRequests(calls);
     add(

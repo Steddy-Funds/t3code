@@ -26,6 +26,7 @@ import {
   MailId,
   MailMessageId,
   MailMessageIdReusedError,
+  mailNeedsAttention,
   MailNotFoundError,
   ORCHESTRATION_PROTOCOL_VERSION,
   ServerConfig,
@@ -41,6 +42,7 @@ import {
   type MailMessageView,
   type MailReply,
   type MailReplyInput,
+  type MailReplyKind,
   type MailSaveDraftInput,
   type MailSaveDraftResult,
   type MailSummary,
@@ -67,7 +69,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { RpcClientError, RpcSchema } from "effect/rpc";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { APP_VERSION } from "~/branding";
@@ -75,11 +77,14 @@ import { connectionAtomRuntime } from "~/connection/runtime";
 import * as ConnectionStorage from "~/connection/storage";
 import * as Runtime from "~/lib/runtime";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
+import { useWaitingMailCount } from "~/state/mailbox";
 
 import { act, fakeTimers, render } from "../../../test/render";
 import { AnchoredToastProvider, ToastProvider } from "../ui/toast";
 import { SidebarProvider } from "../ui/sidebar";
+import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { MailboxPage } from "./MailboxPage";
+import { MailQueue } from "./MailQueue";
 import { MailSigningBanner } from "./MailSigningBanner";
 
 const MAILBOX_ENV_ID = EnvironmentId.make("mailbox-connection-test-env");
@@ -103,6 +108,7 @@ const DESCRIPTOR_INPUT = {
   orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
   capabilities: {
     mailbox: true,
+    mailboxDelay: true,
     mailboxSignedReplies: true,
     signedMessages: true,
     fileAttachments: { maxUploadBytes: 10_000_000 },
@@ -242,6 +248,7 @@ const makeInitialMail = (
   };
   const detail: MailDetail = {
     id: mailId,
+    supportsReplyKind: true,
     revision: 1,
     kind: "decision",
     title: options?.title ?? "Release review",
@@ -305,6 +312,7 @@ function createMailboxController() {
   let replyCalls: RecordedReplyCall[] = [];
   let undoCalls: MailUndoInput[] = [];
   let saveDraftCalls: MailSaveDraftInput[] = [];
+  let verdict: Effect.Effect<MailReplyKind["is"] | null> = Effect.succeed(null);
   let addFileCalls: Array<{ readonly input: MailAddFileInput; readonly returned: MailFile }> = [];
   let uploadUrlCalls = 0;
   let getCalls: MailId[] = [];
@@ -325,7 +333,7 @@ function createMailboxController() {
       mails: active.map(toSummary),
       newIcons: {},
       counts: {
-        open: active.filter(({ detail }) => detail.status.state === "open").length,
+        open: active.filter(({ detail }) => mailNeedsAttention(detail)).length,
         incoming: active.filter(({ detail }) => detail.status.state === "incoming").length,
       },
       closedRevision,
@@ -355,13 +363,16 @@ function createMailboxController() {
       lastSeen: entry.lastSeen,
       surface,
       reply: entry.reply,
+      ...(entry.kind === undefined ? {} : { kind: entry.kind }),
       ...(stored.undoWindowMs > 0 ? { undoUntil: heldUntil } : {}),
       delivery: { reached: "not_yet" },
     };
-    const nextStatus =
-      stored.undoWindowMs > 0
-        ? ({ state: "held", outcome: "answered", undoUntil: heldUntil } as const)
-        : ({ state: "closed", outcome: "answered", closedAt: BASE_TIME } as const);
+    const nextStatus: MailDetail["status"] =
+      entry.kind?.is === "chat"
+        ? { state: "open", waitingOnAgent: BASE_TIME }
+        : stored.undoWindowMs > 0
+          ? ({ state: "held", outcome: "answered", undoUntil: heldUntil } as const)
+          : ({ state: "closed", outcome: "answered", closedAt: BASE_TIME } as const);
     stored.revision += 1;
     if (nextStatus.state === "closed") closedRevision += 1;
     stored.detail = {
@@ -535,6 +546,7 @@ function createMailboxController() {
           putDraft(stored, input.reply);
           return answered("saved");
         }),
+      [WS_METHODS.mailboxDraftVerdict]: () => verdict,
       [WS_METHODS.attachmentsCreateUploadUrl]: (input: AttachmentCreateUploadUrlInput) =>
         Effect.sync(() => {
           uploadUrlCalls += 1;
@@ -800,6 +812,7 @@ function createMailboxController() {
       replyCalls = [];
       undoCalls = [];
       saveDraftCalls = [];
+      verdict = Effect.succeed(null);
       addFileCalls = [];
       uploadUrlCalls = 0;
       getCalls = [];
@@ -815,6 +828,15 @@ function createMailboxController() {
         },
         setUndoWindowMs: (ms: number) => {
           mails.get(mailId)!.undoWindowMs = ms;
+        },
+        setVerdict: (value: MailReplyKind["is"] | Effect.Effect<MailReplyKind["is"]>) => {
+          verdict = typeof value === "string" ? Effect.succeed(value) : value;
+        },
+        update: (change: (detail: MailDetail) => MailDetail) => {
+          stored.revision += 1;
+          stored.detail = { ...change(stored.detail), revision: stored.revision };
+          if (stored.detail.status.state === "closed") closedRevision += 1;
+          publishSnapshot();
         },
         draftElsewhere: (text: string) =>
           putDraft(mails.get(mailId)!, { text, answers: {}, comments: [], files: [] }),
@@ -847,25 +869,41 @@ function ConnectionSetup({ children }: { readonly children: ReactNode }) {
   return children;
 }
 
-function makeMailboxRouter(initialPath: string) {
-  const rootRoute = createRootRoute({
+function QueueWithCount() {
+  const count = useWaitingMailCount();
+  return (
+    <aside className="flex w-64 shrink-0 flex-col bg-sidebar">
+      <output>Waiting: {count}</output>
+      <MailQueue />
+    </aside>
+  );
+}
+
+function makeMailboxRouter(initialPath: string, showQueue = false) {
+  const rootRoute = createRootRoute();
+  const chat = createRoute({
+    getParentRoute: () => rootRoute,
+    id: "_chat",
     component: () => (
-      <SidebarProvider defaultOpen={false}>
+      <SidebarProvider defaultOpen={showQueue}>
         <AnchoredToastProvider>
           <ToastProvider>
-            <Outlet />
+            <SharedTooltipProvider>
+              {showQueue ? <QueueWithCount /> : null}
+              <Outlet />
+            </SharedTooltipProvider>
           </ToastProvider>
         </AnchoredToastProvider>
       </SidebarProvider>
     ),
   });
   const mailboxIndexRoute = createRoute({
-    getParentRoute: () => rootRoute,
+    getParentRoute: () => chat,
     path: "/mailbox",
     component: () => <MailboxPage />,
   });
   const mailRoute = createRoute({
-    getParentRoute: () => rootRoute,
+    getParentRoute: () => chat,
     path: "/mailbox/$mailId",
     component: function MailDetailRoute() {
       const { mailId } = mailRoute.useParams();
@@ -873,14 +911,14 @@ function makeMailboxRouter(initialPath: string) {
     },
   });
   return createRouter({
-    routeTree: rootRoute.addChildren([mailboxIndexRoute, mailRoute]),
+    routeTree: rootRoute.addChildren([chat.addChildren([mailboxIndexRoute, mailRoute])]),
     history: createMemoryHistory({ initialEntries: [initialPath] }),
     disableGlobalCatchBoundary: true,
   });
 }
 
-async function openMailPage(mailId: MailId) {
-  const router = makeMailboxRouter(`/mailbox/${mailId}`);
+async function openMailPage(mailId: MailId, showQueue = false) {
+  const router = makeMailboxRouter(`/mailbox/${mailId}`, showQueue);
   await router.load();
   await using stack = new AsyncDisposableStack();
   const screen = stack.use(
@@ -920,6 +958,407 @@ async function addCartPin(screen: Awaited<ReturnType<typeof render>>, note: stri
   await page.getByRole("button", { name: "Close picture", exact: true }).click();
   await expect.element(screen.getByText(note)).toBeVisible();
 }
+
+describe("chat and answers in one mail", () => {
+  it.each(["answer", "chat"] as const)(
+    "keeps a user choice of %s when an action sends the draft",
+    async (is) => {
+      const mailId = MailId.make(
+        is === "chat"
+          ? "aabbccdd-0000-4000-8000-000000000028"
+          : "aabbccdd-0000-4000-8000-000000000021",
+      );
+      using mailbox = mailboxController.start(mailId, {
+        actions: [{ id: "ship", label: "Ship it" }],
+      });
+      mailbox.setVerdict(is === "chat" ? "answer" : "chat");
+      await using opened = await openMailPage(mailId);
+      await opened.composer().fill("Tell me when it's out.");
+      await opened.screen
+        .getByRole("button", { name: is === "chat" ? "Leaves when sent" : "Stays open" })
+        .click();
+      await opened.screen.getByRole("button", { name: "Ship it" }).click();
+      await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
+      expect(mailbox.replyCalls()[0]?.input.mails[0]).toMatchObject({
+        kind: { is, by: "user" },
+        reply: { action: { id: "ship" }, text: "Tell me when it's out." },
+      });
+      expect(mailbox.signing.calls[0]?.text).toContain(`Kind: ${is}`);
+    },
+  );
+
+  it("sends with Enter after a pointer flip and restores that flip on Undo", async () => {
+    const mailId = MailId.make("aabbccdd-0000-4000-8000-000000000022");
+    using mailbox = mailboxController.start(mailId, { undoWindowMs: 10_000 });
+    mailbox.setVerdict("answer");
+    await using opened = await openMailPage(mailId);
+    await opened.composer().fill("Why was it changed?");
+    await opened.screen.getByRole("button", { name: "Leaves when sent" }).click();
+    await expect.element(opened.composer()).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    const conversation = opened.screen.getByRole("list", { name: "Conversation" });
+    await conversation.getByRole("button", { name: "Undo" }).click();
+    await expect.element(opened.composer()).toHaveValue("Why was it changed?");
+    await expect.element(opened.screen.getByRole("button", { name: "Stays open" })).toBeVisible();
+    await opened.sendButton().click();
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(2));
+    expect(mailbox.replyCalls().map((call) => call.input.mails[0].kind)).toEqual([
+      { is: "chat", by: "user" },
+      { is: "chat", by: "user" },
+    ]);
+  });
+
+  it("uses the original send behavior with an older mailbox", async () => {
+    const mailId = MailId.make("aabbccdd-0000-4000-8000-000000000023");
+    using mailbox = mailboxController.start(mailId);
+    mailbox.update(({ supportsReplyKind: _support, ...mail }) => mail);
+    mailbox.setVerdict("chat");
+    await using opened = await openMailPage(mailId);
+    await opened.composer().fill("Why did it change?");
+    await vi.waitFor(() => expect(mailbox.saveDraftCalls()).toHaveLength(1), { timeout: 4_000 });
+    expect(mailbox.saveDraftCalls()[0]?.predictKind).toBeUndefined();
+    expect(opened.screen.getByRole("button", { name: "Stays open" }).query()).toBeNull();
+    await opened.sendButton().click();
+    await expect.element(opened.screen.getByText("Mailbox empty")).toBeVisible();
+    expect(mailbox.replyCalls()[0]?.input.mails[0].kind).toBeUndefined();
+  });
+
+  it("leaves the kind off a retry after reconnecting to an older mailbox", async () => {
+    const mailId = MailId.make("aabbccdd-0000-4000-8000-000000000036");
+    using mailbox = mailboxController.start(mailId);
+    mailbox.setVerdict("chat");
+    await using opened = await openMailPage(mailId);
+    await opened.composer().fill("Why did it change?");
+    const stays = opened.screen.getByRole("button", { name: "Stays open" });
+    await expect.element(stays).toBeVisible();
+    mailbox.setNextReplyBehavior("cut_before");
+    await opened.sendButton().click();
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
+    mailbox.update(({ supportsReplyKind: _support, ...mail }) => mail);
+    mailbox.reconnect();
+    await vi.waitFor(() => expect(stays.query()).toBeNull());
+    await opened.sendButton().click();
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(2));
+    expect(mailbox.replyCalls()[1]?.input.mails[0].kind).toBeUndefined();
+    await expect.element(opened.screen.getByText("Mailbox empty")).toBeVisible();
+  });
+
+  it("offers an answer for files alone, including a mail left on its own from a bundle", async () => {
+    const mailId = MailId.make("aabbccdd-0000-4000-8000-000000000024");
+    using mailbox = mailboxController.start(mailId);
+    mailbox.update((mail) => ({ ...mail, bundle: { id: "checkout", title: "Checkout" } }));
+    await using opened = await openMailPage(mailId);
+    const picker = opened
+      .composer()
+      .element()
+      .closest("form")!
+      .querySelector<HTMLInputElement>('input[type="file"]')!;
+    await userEvent.upload(picker, new File(["test"], "notes.txt", { type: "text/plain" }));
+    await expect.element(opened.sendButton()).toBeEnabled();
+    await opened.screen.getByRole("button", { name: "Leaves when sent" }).click();
+    await opened.sendButton().click();
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
+    expect(mailbox.replyCalls()[0]?.input.mails[0].kind).toEqual({ is: "chat", by: "user" });
+    expect(mailbox.saveDraftCalls().every((input) => input.predictKind === undefined)).toBe(true);
+  });
+
+  it("saves edits during a slow verdict and compares the answers that are still in the mail", async () => {
+    const mailId = MailId.make("aabbccdd-0000-4000-8000-000000000029");
+    using mailbox = mailboxController.start(mailId);
+    mailbox.update((mail) => ({
+      ...mail,
+      draft: {
+        savedAt: BASE_TIME,
+        reply: {
+          text: "",
+          files: [],
+          comments: [],
+          answers: { old: { picked: ["Yes"] }, blank: { typed: " " } },
+        },
+      },
+    }));
+    const started = Promise.withResolvers<void>();
+    const slow = Promise.withResolvers<MailReplyKind["is"]>();
+    mailbox.setVerdict(
+      Effect.promise(() => {
+        started.resolve();
+        return slow.promise;
+      }),
+    );
+    await using opened = await openMailPage(mailId);
+    await opened.composer().fill("Yes");
+    await started.promise;
+    mailbox.setVerdict("chat");
+    await opened.composer().fill("Yes, but how soon?");
+    const stays = opened.screen.getByRole("button", { name: "Stays open" });
+    await expect.element(stays).toBeVisible();
+    expect(mailbox.saveDraftCalls().map(({ reply }) => reply.text)).toEqual([
+      "Yes",
+      "Yes, but how soon?",
+    ]);
+    await act(async () => slow.resolve("answer"));
+    await stays.click();
+    await opened.sendButton().click();
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
+    expect(mailbox.replyCalls()[0]?.input.mails[0]).toMatchObject({
+      kind: { is: "answer", by: "user" },
+      reply: { text: "Yes, but how soon?", answers: {} },
+    });
+  });
+
+  it("retries with a new message id when the user flips after losing the connection", async () => {
+    const mailId = MailId.make("aabbccdd-0000-4000-8000-000000000025");
+    using mailbox = mailboxController.start(mailId);
+    mailbox.setVerdict("chat");
+    await using opened = await openMailPage(mailId);
+    await opened.composer().fill("Please check the cart.");
+    const stays = opened.screen.getByRole("button", { name: "Stays open" });
+    await expect.element(stays).toBeVisible();
+    mailbox.setNextReplyBehavior("cut_before");
+    await opened.sendButton().click();
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
+    mailbox.reconnect();
+    await stays.click();
+    await opened.sendButton().click();
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(2));
+    const [first, second] = mailbox.replyCalls().map((call) => call.input.mails[0]);
+    expect(second?.kind).toEqual({ is: "answer", by: "user" });
+    expect(second?.messageId).not.toBe(first?.messageId);
+  });
+
+  it("keeps Send still, honors the flip and shows the agent's reply inline", async () => {
+    const mailId = MailId.make("aabbccdd-0000-4000-8000-000000000011");
+    using mailbox = mailboxController.start(mailId, { undoWindowMs: 10_000 });
+    mailbox.setVerdict("answer");
+    await using opened = await openMailPage(mailId, true);
+    const { screen } = opened;
+    const stays = screen.getByRole("button", { name: "Stays open" });
+    const leaves = screen.getByRole("button", { name: "Leaves when sent" });
+    await opened.composer().fill("What changed in the cart?");
+    const sendRect = () => opened.sendButton().element().getBoundingClientRect().toJSON();
+    const before = sendRect();
+    expect(stays.query()).toBeNull();
+    expect(leaves.query()).toBeNull();
+    await expect.element(leaves).toBeVisible();
+    expect(mailbox.saveDraftCalls()[0]?.predictKind).toBe(true);
+    expect(sendRect()).toEqual(before);
+    await leaves.hover();
+    await expect.element(page.getByText("Keep this mail in the list when you send")).toBeVisible();
+    await leaves.click();
+    await expect.element(stays).toBeVisible();
+    expect(sendRect()).toEqual(before);
+    await opened.composer().hover();
+    await stays.hover();
+    await expect.element(page.getByText("Take this mail off the list when you send")).toBeVisible();
+    await opened.sendButton().click();
+    const conversation = screen.getByRole("list", { name: "Conversation" });
+    await expect.element(conversation.getByText("What changed in the cart?")).toBeVisible();
+    await expect.element(conversation.getByRole("button", { name: "Undo" })).toBeVisible();
+    expect(mailbox.replyCalls()[0]?.input.mails[0].kind).toEqual({ by: "user", is: "chat" });
+    const progress = conversation.getByText(/The agent is on it ·/);
+    await expect.element(progress).toBeVisible();
+    await expect.element(screen.getByText("With agent")).toBeVisible();
+    await expect.element(screen.getByText("Waiting: 0")).toBeVisible();
+    await expect.element(opened.composer()).toHaveValue("");
+    const last = mailbox.mail().detail.messages.at(-1);
+    if (last?.by !== "user") throw new Error("Missing submitted reply");
+    const { undoUntil: _undoUntil, ...sent } = last;
+    mailbox.update((mail) => ({
+      ...mail,
+      messages: [mail.messages[0], { ...sent, delivery: { reached: "thread", at: UNDO_TIME } }],
+    }));
+    await expect
+      .element(conversation.getByRole("button", { name: "Undo" }))
+      .not.toBeInTheDocument();
+    await expect.element(progress).toBeVisible();
+    mailbox.update((mail) => ({
+      ...mail,
+      status: { state: "open" },
+      messages: [
+        ...mail.messages,
+        {
+          by: "agent",
+          id: MailMessageId.make("aabbccdd-0000-4000-8000-000000000012"),
+          seq: 3,
+          at: UNDO_TIME,
+          body: "The total now includes tax.",
+          files: [],
+        },
+      ],
+    }));
+    await expect.element(conversation.getByText("The total now includes tax.")).toBeVisible();
+    await expect.element(screen.getByText("Waiting: 1")).toBeVisible();
+    expect(progress.query()).toBeNull();
+    expect(screen.getByText("With agent").query()).toBeNull();
+    expect(opened.router.state.location.pathname).toBe(`/mailbox/${mailId}`);
+  });
+
+  it("drops a flip on editing and moves on when the new draft is an answer", async () => {
+    const mailId = MailId.make("aabbccdd-0000-4000-8000-000000000013");
+    using mailbox = mailboxController.start(mailId);
+    mailbox.setVerdict("chat");
+    await using opened = await openMailPage(mailId);
+    const stays = opened.screen.getByRole("button", { name: "Stays open" });
+    const leaves = opened.screen.getByRole("button", { name: "Leaves when sent" });
+    await opened.composer().fill("Why change it?");
+    await stays.click();
+    await expect.element(leaves).toBeVisible();
+    mailbox.setVerdict("answer");
+    await opened.composer().fill("Use the new version.");
+    expect(leaves.query()).toBeNull();
+    expect(stays.query()).toBeNull();
+    await expect.element(leaves).toBeVisible();
+    await opened.sendButton().click();
+    await expect.element(opened.screen.getByText("Mailbox empty")).toBeVisible();
+    expect(mailbox.replyCalls()[0]?.input.mails[0].kind).toEqual({ by: "t3", is: "answer" });
+    expect(mailbox.signing.calls[0]?.text).not.toContain("Kind:");
+  });
+
+  it("sends before the verdict and keeps a late answer in view only until leaving", async () => {
+    const mailId = MailId.make("aabbccdd-0000-4000-8000-000000000014");
+    using mailbox = mailboxController.start(mailId, { undoWindowMs: 10_000 });
+    await using opened = await openMailPage(mailId, true);
+    await opened.composer().fill("Go ahead.");
+    await opened.sendButton().click();
+    const row = opened.screen.getByRole("link", { name: /Release review/ });
+    await expect.element(row.getByText("With agent")).toBeVisible();
+    expect(mailbox.replyCalls()[0]?.input.mails[0].kind).toEqual({ by: "t3", is: "chat" });
+    const last = mailbox.mail().detail.messages.at(-1);
+    if (last?.by !== "user") throw new Error("Missing submitted reply");
+    mailbox.update((mail) => ({
+      ...mail,
+      status: { state: "held", outcome: "answered", undoUntil: UNDO_TIME },
+      messages: [mail.messages[0], { ...last, kind: { is: "answer", by: "t3" } }],
+    }));
+    await expect
+      .element(opened.screen.getByRole("button", { name: "Done" }))
+      .not.toBeInTheDocument();
+    await expect.element(row).toBeVisible();
+    mailbox.update((mail) => ({
+      ...mail,
+      status: { state: "closed", outcome: "answered", closedAt: UNDO_TIME },
+    }));
+    await expect.element(opened.screen.getByText("Go ahead.")).toBeVisible();
+    await expect.element(opened.screen.getByText(/The agent is on it ·/)).toBeVisible();
+    await expect.element(row).toBeVisible();
+    const { undoUntil: _, ...sent } = last;
+    mailbox.update((mail) => ({
+      ...mail,
+      messages: [
+        mail.messages[0],
+        {
+          ...sent,
+          kind: { is: "answer", by: "t3" },
+          delivery: {
+            reached: "not_yet",
+            waits: {
+              reason: "signed_only",
+              thread: { environmentId: MAILBOX_ENV_ID, threadId: AGENT_THREAD_ID },
+            },
+          },
+        },
+      ],
+    }));
+    await expect.element(opened.screen.getByText(/takes only signed messages/)).toBeVisible();
+    await expect.element(opened.screen.getByText(/The agent is on it/)).not.toBeInTheDocument();
+    await expect.element(row.getByText("With agent")).not.toBeInTheDocument();
+    await expect.element(row).toBeVisible();
+    await act(async () => {
+      await opened.router.navigate({ to: "/mailbox" });
+    });
+    await expect.element(row).not.toBeInTheDocument();
+    await expect.element(opened.screen.getByText("Mailbox empty")).toBeVisible();
+  });
+
+  it("offers the word for a follow-up to a late answer and shows an agent's scheduled reply", async () => {
+    const mailId = MailId.make("aabbccdd-0000-4000-8000-000000000026");
+    using mailbox = mailboxController.start(mailId);
+    await using opened = await openMailPage(mailId, true);
+    await opened.composer().fill("Go ahead.");
+    await opened.sendButton().click();
+    const row = opened.screen.getByRole("link", { name: /Release review/ });
+    await expect.element(row.getByText("With agent")).toBeVisible();
+    const last = mailbox.mail().detail.messages.at(-1);
+    if (last?.by !== "user") throw new Error("Missing submitted reply");
+    mailbox.update((mail) => ({
+      ...mail,
+      status: { state: "closed", outcome: "answered", closedAt: UNDO_TIME },
+      messages: [mail.messages[0], { ...last, kind: { is: "answer", by: "t3" } }],
+    }));
+    mailbox.setVerdict("chat");
+    await opened.composer().fill("What time?");
+    const stays = opened.screen.getByRole("button", { name: "Stays open" });
+    await expect.element(stays).toBeVisible();
+    mailbox.setNextReplyBehavior("cut_before");
+    await opened.sendButton().click();
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(2));
+    mailbox.reconnect();
+    await expect.element(row.getByText("With agent")).toBeVisible();
+    await expect.element(stays).toBeVisible();
+    await opened.sendButton().click();
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(3));
+    expect(mailbox.replyCalls()[2]?.input.mails[0].kind).toEqual({ is: "chat", by: "t3" });
+    mailbox.update((mail) => ({
+      ...mail,
+      waitingReply: {
+        id: MailMessageId.make("aabbccdd-0000-4000-8000-000000000042"),
+        deliverAt: "2032-04-11T11:00:00.000Z",
+      },
+    }));
+    await expect.element(row.getByText("With agent")).toBeVisible();
+    await expect.element(opened.screen.getByText(/Reply due/)).toBeVisible();
+    await expect
+      .element(opened.screen.getByRole("button", { name: "Bring back now" }))
+      .toBeVisible();
+  });
+
+  it("keeps a chat sent to a moved thread on screen until leaving", async () => {
+    const mailId = MailId.make("aabbccdd-0000-4000-8000-000000000027");
+    using mailbox = mailboxController.start(mailId);
+    mailbox.setVerdict("answer");
+    await using opened = await openMailPage(mailId, true);
+    await opened.composer().fill("Why?");
+    await opened.screen.getByRole("button", { name: "Leaves when sent" }).click();
+    await opened.sendButton().click();
+    const row = opened.screen.getByRole("link", { name: /Release review/ });
+    await expect.element(row.getByText("With agent")).toBeVisible();
+    const last = mailbox.mail().detail.messages.at(-1);
+    if (last?.by !== "user") throw new Error("Missing submitted reply");
+    mailbox.update((mail) => ({
+      ...mail,
+      status: { state: "closed", outcome: "answered", closedAt: UNDO_TIME },
+      messages: [
+        mail.messages[0],
+        {
+          ...last,
+          delivery: {
+            reached: "moved_thread",
+            at: UNDO_TIME,
+            thread: { environmentId: EnvironmentId.make("away"), threadId: AGENT_THREAD_ID },
+          },
+        },
+      ],
+    }));
+    await expect.element(opened.screen.getByText("Went to the thread's new place")).toBeVisible();
+    await expect.element(row).toBeVisible();
+    await act(async () => {
+      await opened.router.navigate({ to: "/mailbox" });
+    });
+    await expect.element(row).not.toBeInTheDocument();
+  });
+
+  it("treats a button without any words as an answer immediately", async () => {
+    const mailId = MailId.make("aabbccdd-0000-4000-8000-000000000015");
+    using mailbox = mailboxController.start(mailId, {
+      actions: [{ id: "ship", label: "Ship it" }],
+    });
+    await using opened = await openMailPage(mailId);
+    await opened.screen.getByRole("button", { name: "Ship it" }).click();
+    await expect.element(opened.screen.getByText("Mailbox empty")).toBeVisible();
+    expect(mailbox.replyCalls()[0]?.input.mails[0].kind).toEqual({ by: "t3", is: "answer" });
+    expect(mailbox.saveDraftCalls()).toHaveLength(0);
+  });
+});
 
 describe("mailbox reply over a cut or unreachable connection", () => {
   it("shows a signing failure even when the reply has no recipients left", async () => {
@@ -1066,10 +1505,11 @@ describe("mailbox reply over a cut or unreachable connection", () => {
     await opened.sendButton().click();
 
     await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(2));
-    await expect.element(opened.screen.getByText("Mailbox empty")).toBeVisible();
+    await expect.element(opened.screen.getByRole("list", { name: "Conversation" })).toBeVisible();
 
     const secondPosted = mailbox.replyCalls()[1]!.input.mails[0];
     expect(secondPosted.messageId).toBe(firstPosted.messageId);
+    expect(secondPosted.kind).toEqual(firstPosted.kind);
     expect(secondPosted.signature).toEqual(firstPosted.signature);
     expect(mailbox.signing.calls).toHaveLength(1);
     expect(secondPosted.reply.text).toBe("Fix the padding");
@@ -1153,7 +1593,7 @@ describe("mailbox reply over a cut or unreachable connection", () => {
     await opened.screen.getByRole("button", { name: "Ship it", exact: true }).click();
 
     await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
-    await expect.element(opened.screen.getByText('Sent "Ship it"')).toBeVisible();
+    await expect.element(opened.screen.getByRole("list", { name: "Conversation" })).toBeVisible();
 
     const firstPosted = mailbox.replyCalls()[0]!.input.mails[0];
     const firstCopy = firstPosted.reply.files[0]!;
@@ -1161,6 +1601,7 @@ describe("mailbox reply over a cut or unreachable connection", () => {
     expect(firstCopy.name).toBe("cart-pins.png");
     expect(mailbox.addFileCalls()).toHaveLength(1);
 
+    mailbox.setVerdict("answer");
     await opened.screen.getByRole("button", { name: "Undo", exact: true }).click();
 
     await vi.waitFor(() => expect(mailbox.undoCalls()).toHaveLength(1));
@@ -1171,6 +1612,9 @@ describe("mailbox reply over a cut or unreachable connection", () => {
     await expect.element(opened.screen.getByText("Check spacing")).toBeVisible();
 
     mailbox.setUndoWindowMs(0);
+    await expect
+      .element(opened.screen.getByRole("button", { name: "Leaves when sent" }))
+      .toBeVisible();
     await opened.sendButton().click();
 
     await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(2));
@@ -1216,6 +1660,7 @@ describe("mailbox reply over a cut or unreachable connection", () => {
 
     const conversation = opened.screen.getByRole("list", { name: "Conversation" });
     await expect.element(conversation.getByText("Ready after icon fix")).toBeVisible();
+    mailbox.setVerdict("answer");
     await conversation.getByRole("button", { name: "Undo", exact: true }).click();
 
     await vi.waitFor(() => expect(mailbox.undoCalls()).toHaveLength(1));
@@ -1223,6 +1668,9 @@ describe("mailbox reply over a cut or unreachable connection", () => {
     await expect.element(opened.screen.getByText("Align icon")).toBeVisible();
 
     mailbox.setUndoWindowMs(0);
+    await expect
+      .element(opened.screen.getByRole("button", { name: "Leaves when sent" }))
+      .toBeVisible();
     await opened.sendButton().click();
 
     await expect.element(opened.screen.getByText("Mailbox empty")).toBeVisible();
@@ -1255,7 +1703,11 @@ describe("mailbox reply over a cut or unreachable connection", () => {
       expect(mailbox.mail().detail.messages.filter((msg) => msg.by === "user")).toHaveLength(0);
     };
 
+    mailbox.setVerdict("answer");
     await opened.composer().fill(words);
+    await expect
+      .element(opened.screen.getByRole("button", { name: "Leaves when sent" }))
+      .toBeVisible();
     await expect.element(opened.sendButton()).toBeEnabled();
     {
       using _timers = fakeTimers();

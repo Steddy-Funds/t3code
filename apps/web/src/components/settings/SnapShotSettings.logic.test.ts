@@ -1,37 +1,41 @@
 import { expect, it } from "vite-plus/test";
 import { DEFAULT_CLIENT_SETTINGS, type DesktopSnapShotState } from "@t3tools/contracts";
+import { needsScreenshotSetup, needsWaylandShortcut } from "./SnapShotSettings.logic";
 
-import {
-  snapShotStatus,
-  snapShotSetupButtonLabel,
-  snapShotSetupComplete,
-} from "./SnapShotSettings.logic";
+const state: DesktopSnapShotState = {
+  mode: "direct",
+  shortcut: DEFAULT_CLIENT_SETTINGS.snapShotShortcut,
+  shortcutRegistered: false,
+  shortcutMessage: null,
+  message: null,
+};
 
-it("hides macOS setup only while permissions and the shortcut are all in place", () => {
-  const ready: DesktopSnapShotState = {
-    mode: "direct",
-    shortcut: DEFAULT_CLIENT_SETTINGS.snapShotShortcut,
+it("offers screenshot permission independently of global shortcut registration", () => {
+  const ready = { ...state, macPermissions: { screenRecording: true, accessibility: true } };
+  expect(needsScreenshotSetup(ready, true)).toBe(false);
+  expect(needsScreenshotSetup({ ...state, windows: true }, true)).toBe(false);
+  const limited = {
+    ...state,
     shortcutRegistered: true,
-    shortcutMessage: null,
-    message: null,
-    macPermissions: { screenRecording: true, accessibility: true },
-  };
-  expect(snapShotSetupComplete(ready, true)).toBe(true);
-  expect(snapShotSetupComplete({ ...ready, macPermissions: undefined }, true)).toBe(false);
-  expect(snapShotSetupComplete({ ...ready, shortcutRegistered: false }, true)).toBe(false);
-  const revoked = {
-    ...ready,
     macPermissions: { screenRecording: true, accessibility: false },
-    message: "Allow Accessibility in System Settings, then restart T3 Code.",
   };
-  expect(snapShotSetupComplete(revoked, true)).toBe(false);
-  expect(snapShotStatus(revoked, true)).toBe("Capture needs attention");
-  expect(snapShotSetupButtonLabel(revoked)).toBe("Continue setup");
-  expect(snapShotSetupComplete({ ...revoked, message: null }, false)).toBe(true);
+  expect(needsScreenshotSetup(limited, true)).toBe(true);
+  expect(needsScreenshotSetup(limited, false)).toBe(false);
   expect(
-    snapShotSetupComplete(
-      { ...ready, windows: true, macPermissions: undefined, shortcutRegistered: false },
-      true,
+    needsScreenshotSetup(
+      {
+        ...limited,
+        macPermissions: { screenRecording: false, accessibility: false },
+      },
+      false,
     ),
   ).toBe(true);
+});
+
+it("offers an outside shortcut for a Wayland Shift pair independently of capture setup", () => {
+  const wayland = { ...state, mode: "portal" as const, linuxBackend: "gnome-extension" as const };
+  expect(needsWaylandShortcut(wayland)).toBe(true);
+  expect(needsWaylandShortcut({ ...wayland, shortcutRegistered: true })).toBe(false);
+  expect(needsWaylandShortcut({ ...wayland, shortcutVerified: true })).toBe(false);
+  expect(needsWaylandShortcut(state)).toBe(false);
 });

@@ -48,7 +48,7 @@ import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { QUIT_SHORTCUT_CHANNEL, SNAP_SHOT_EVENT_CHANNEL } from "../ipc/channels.ts";
+import { FIRE_CAPTURE_CHANNEL, FIRE_KEY_CHANNEL, QUIT_SHORTCUT_CHANNEL } from "../ipc/channels.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import { QUIT_HOLD_DURATION_MS } from "./QuitHold.ts";
@@ -1103,7 +1103,7 @@ describe("DesktopWindow", () => {
     }),
   );
 
-  it.effect("delivers capture completion and late errors without taking focus back", () =>
+  it.effect("delivers fire keys, captures and late errors without taking focus", () =>
     Effect.gen(function* () {
       const operations: Array<string> = [];
       let foreground = "Discord";
@@ -1130,18 +1130,20 @@ describe("DesktopWindow", () => {
         yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
         operations.length = 0;
         foreground = "Discord";
-        yield* desktopWindow.dispatchSnapShotEvent({ type: "started", id: captureOne });
-        assert.equal(foreground, "T3 Code");
+        const key = { captureId: captureOne, inFront: false };
+        const ready = { state: "ready", id: captureOne };
+        const failed = { state: "failed", reason: "failed", id: captureTwo };
+        yield* desktopWindow.dispatchRendererEvent(FIRE_KEY_CHANNEL, key, { reveal: false });
+        assert.equal(foreground, "Discord");
         foreground = "Explorer";
-        yield* desktopWindow.dispatchSnapShotEvent({ type: "ready", id: captureOne });
-        yield* desktopWindow.dispatchSnapShotEvent({ type: "failed", id: captureTwo });
-
+        yield* desktopWindow.dispatchRendererEvent(FIRE_CAPTURE_CHANNEL, ready, { reveal: false });
+        yield* desktopWindow.dispatchRendererEvent(FIRE_CAPTURE_CHANNEL, failed, { reveal: false });
         assert.equal(foreground, "Explorer");
-        assert.deepEqual(operations, ["send", "reveal", "send", "send"]);
+        assert.deepEqual(operations, ["send", "send", "send"]);
         assert.deepEqual(fakeWindow.send.mock.calls, [
-          [SNAP_SHOT_EVENT_CHANNEL, { type: "started", id: captureOne }],
-          [SNAP_SHOT_EVENT_CHANNEL, { type: "ready", id: captureOne }],
-          [SNAP_SHOT_EVENT_CHANNEL, { type: "failed", id: captureTwo }],
+          [FIRE_KEY_CHANNEL, key],
+          [FIRE_CAPTURE_CHANNEL, ready],
+          [FIRE_CAPTURE_CHANNEL, failed],
         ]);
       }).pipe(Effect.provide(layer));
     }),

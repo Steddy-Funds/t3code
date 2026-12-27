@@ -240,16 +240,6 @@ export const DesktopSnapShotId = TrimmedNonEmptyString.check(
 );
 export type DesktopSnapShotId = typeof DesktopSnapShotId.Type;
 
-/** `id` is absent for failures before a capture exists. */
-export const DesktopSnapShotEvent = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("requested"), id: DesktopSnapShotId }),
-  Schema.Struct({ type: Schema.Literal("started"), id: DesktopSnapShotId }),
-  Schema.Struct({ type: Schema.Literal("ready"), id: DesktopSnapShotId }),
-  Schema.Struct({ type: Schema.Literal("failed"), id: Schema.optional(DesktopSnapShotId) }),
-  Schema.Struct({ type: Schema.Literal("shortcut-changed") }),
-]);
-export type DesktopSnapShotEvent = typeof DesktopSnapShotEvent.Type;
-
 export const DesktopFireKeyEvent = Schema.Struct({
   captureId: Schema.optionalKey(DesktopSnapShotId),
   app: Schema.optionalKey(Schema.String),
@@ -284,28 +274,6 @@ export const DesktopSnapShot = Schema.Struct({
   dataUrl: Schema.String,
 });
 export type DesktopSnapShot = typeof DesktopSnapShot.Type;
-
-export const DesktopSnapShotAnimationDestination = Schema.Struct({
-  id: DesktopSnapShotId,
-  viewportFrame: Schema.Struct({
-    x: Schema.Number,
-    y: Schema.Number,
-    width: Schema.Number,
-    height: Schema.Number,
-  }),
-  backgroundColor: Schema.String,
-  borderColor: Schema.String,
-  borderWidth: Schema.Number,
-  cornerRadius: Schema.Number,
-  details: Schema.optional(
-    Schema.Struct({
-      appName: SnapShotSource.fields.appName,
-      windowTitle: SnapShotSource.fields.windowTitle,
-      appIconDataUrl: SnapShotSource.fields.appIconDataUrl,
-    }),
-  ),
-});
-export type DesktopSnapShotAnimationDestination = typeof DesktopSnapShotAnimationDestination.Type;
 
 export interface DesktopRuntimeInfo {
   hostArch: DesktopRuntimeArch;
@@ -1274,6 +1242,7 @@ export interface DesktopBridge {
   getFireFrontmostState?: () => Promise<{ readonly inFront: boolean }>;
   onFireKey?: (listener: (event: DesktopFireKeyEvent) => void) => () => void;
   onCapture?: (listener: (event: DesktopFireCaptureEvent) => void) => () => void;
+  requestFireCapture?: () => Promise<{ readonly captureId?: DesktopSnapShotId }>;
   readCapture?: (id: DesktopSnapShotId) => Promise<DesktopSnapShot>;
   acknowledgeCapture?: (id: DesktopSnapShotId) => Promise<void>;
   discardCapture?: (id: DesktopSnapShotId) => Promise<void>;
@@ -1289,13 +1258,7 @@ export interface DesktopBridge {
     shortcut: SnapShotShortcut,
   ) => Promise<DesktopSnapShotShortcutAvailability>;
   setSnapShotShortcutSuppressed: (suppressed: boolean) => Promise<void>;
-  listPendingSnapShots: () => Promise<readonly DesktopPendingSnapShot[]>;
-  readSnapShot: (id: string) => Promise<DesktopSnapShot>;
-  setSnapShotAnimationDestination: (
-    destination: DesktopSnapShotAnimationDestination,
-  ) => Promise<void>;
-  dismissSnapShotAnimation: (id: DesktopSnapShotId) => Promise<void>;
-  acknowledgeSnapShot: (id: string) => Promise<void>;
+  onSnapShotShortcutChanged?: (listener: () => void) => () => void;
   ensureSshEnvironment: (
     target: DesktopSshEnvironmentTarget,
     options?: DesktopSshEnvironmentEnsureOptions,
@@ -1351,7 +1314,6 @@ export interface DesktopBridge {
    */
   pasteAsText: (threadPopoutName?: string) => Promise<void>;
   onMenuAction: (listener: (action: string) => void) => () => void;
-  onSnapShotEvent: (listener: (event: DesktopSnapShotEvent) => void) => () => void;
   onQuitShortcut: (listener: (event: QuitShortcutHintEvent) => void) => () => void;
   getWindowFullscreenState: () => boolean;
   /** Hears the main window, or only the thread pop-out `threadPopoutName`. */

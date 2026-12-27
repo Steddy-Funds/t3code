@@ -89,7 +89,7 @@ it.each(["niri"] as const)(
     using _env = setup();
     await using screen = await renderConfig(desktop);
     expect(screen.recorder().getAttribute("aria-label")).toBe(
-      "Record snapshot shortcut, currently Ctrl+Shift+2",
+      "Record shortcut, currently Ctrl+Shift+2",
     );
     await expect.element(screen.recorder()).not.toHaveAttribute("data-keybinding-capture");
     await userEvent.click(screen.recorder());
@@ -100,7 +100,7 @@ it.each(["niri"] as const)(
     expect(bridge.previewSnapShotConfig).not.toHaveBeenCalled();
     await screen.click("Review changes");
     expect(screen.recorder().getAttribute("aria-label")).toBe(
-      "Record snapshot shortcut, currently Ctrl+Shift+2",
+      "Record shortcut, currently Ctrl+Shift+2",
     );
     expect(bridge.applySnapShotConfig).not.toHaveBeenCalled();
     expect(screen.diff()).not.toBeNull();

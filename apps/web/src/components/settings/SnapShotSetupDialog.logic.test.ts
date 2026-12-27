@@ -40,6 +40,13 @@ it("does not skip native permission setup when capture has not been enabled", ()
   ).toBe("access");
 });
 
+it("allows a Wayland shortcut to be set up independently of screenshot access", () => {
+  const blocked = { ...gnome, message: "Permission denied" };
+  expect(captureSetupInitialStep(blocked, "shortcut")).toBe("shortcut");
+  expect(captureSetupShortcutReady(blocked, false)).toBe(true);
+  expect(captureSetupInitialStep(blocked, "access")).toBe("access");
+});
+
 it("requires saving a changed chord before finishing setup", () => {
   expect(captureSetupShortcutReady(gnome, true)).toBe(false);
   expect(captureSetupShortcutReady(gnome, false)).toBe(true);

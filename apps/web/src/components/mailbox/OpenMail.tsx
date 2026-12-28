@@ -82,11 +82,13 @@ export function OpenMail({
   environmentId,
   mailId,
   queue,
+  fallbackTitle,
   workspaceCard,
 }: {
   environmentId: EnvironmentId;
   mailId: MailId;
   queue: ReadonlyArray<MailSummary>;
+  fallbackTitle?: string | undefined;
   workspaceCard?: WorkspaceMailCardTarget;
 }) {
   const { data, error, failure, refresh } = useEnvironmentQuery(
@@ -111,7 +113,7 @@ export function OpenMail({
       />
     );
   }
-  const title = queue.find(({ id }) => id === mailId)?.title;
+  const title = fallbackTitle ?? queue.find(({ id }) => id === mailId)?.title;
   return (
     <MailboxShell
       header={title === undefined ? undefined : <MailHeader title={title} />}
@@ -371,10 +373,12 @@ function MailPage({
       : replyBringingMailBack(mail);
   const machine = mailMachine(mail.origin);
   const closed = useMailClosedMeanwhile(mail);
-  const waitingOnAgent = mail.status.state === "open" && mail.status.waitingOnAgent !== undefined;
+  const waitingOnAgent = mail.status.state === "open" ? mail.status.waitingOnAgent : undefined;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remembers that this open mail was waiting on the agent so an agent close keeps it in view until leaving
   useEffect(() => {
-    if (waitingOnAgent) rememberWaiting({ environmentId, mailId: mail.id });
+    if (waitingOnAgent !== undefined) {
+      rememberWaiting({ environmentId, mailId: mail.id }, waitingOnAgent);
+    }
   }, [waitingOnAgent, environmentId, mail.id]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the in-view chat memory when leaving this mail
   useEffect(() => () => leaveChat(environmentId, mail.id), [environmentId, mail.id]);

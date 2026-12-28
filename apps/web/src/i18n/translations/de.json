@@ -29208,5 +29208,7 @@
     ". Wähle andere Optionen oder bearbeite deine Antwort vor dem Senden."
   ],
   "e64d0e82ac82a7db": ["Fertig (", ["count"], ")"],
-  "7d64caa450476aa3": "Deine Antwort wurde auf einem anderen Gerät geändert und deshalb nicht gesendet."
+  "7d64caa450476aa3": "Deine Antwort wurde auf einem anderen Gerät geändert und deshalb nicht gesendet.",
+  "7fdd4bff2a1ec494": "Mails in Arbeit",
+  "0d2f9abaf30472f4": "Nichts wartet auf dich"
 }

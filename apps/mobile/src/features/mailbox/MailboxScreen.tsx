@@ -1,5 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
+  compareWorkingMails,
   isMailDelayed,
   mailAgentName,
   mailCrowd,
@@ -8,6 +9,7 @@ import {
   mailQueue,
   mailRowTime,
   mailTag,
+  mailWorking,
   mergeClosedMailPages,
   replyBringingMailBack,
   type MailIcons,
@@ -18,7 +20,7 @@ import type { EnvironmentId, MailProjectIcon, MailSummary } from "@t3tools/contr
 import { useNavigation } from "@react-navigation/native";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { part, plural, T, useGT, useMessages } from "gt-react-native";
-import { use, useMemo, useState } from "react";
+import { use, useEffect, useMemo, useState } from "react";
 import { Keyboard, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -52,7 +54,7 @@ import {
   useMailboxSupportsDelay,
   useStuckMail,
 } from "./mailboxState";
-import { agentClosedInView, isAgentClosed, useWaitingInView } from "./mailChat";
+import { agentClosedInView, isAgentClosed, rememberWaiting, useWaitingInView } from "./mailChat";
 import { BringBackMail, mailReturnTime } from "./MailDelay";
 import { MailIcon } from "./MailIcon";
 import { isSelectedMailKey, selectedMailIdFor } from "./mailRouteParams";
@@ -75,6 +77,7 @@ export function MailboxScreen(props: {
   const supportsDelay = useMailboxSupportsDelay();
   const stuck = useStuckMail();
   const [list, setList] = useState<MailList>("waiting");
+  const [workingExpanded, setWorkingExpanded] = useState(true);
   const delayedCount =
     mailbox.state === "ready" && supportsDelay ? mailDelayedCount(mailbox.view.mails) : 0;
   if (list === "delayed" && mailbox.state === "ready" && delayedCount === 0) setList("waiting");
@@ -150,6 +153,8 @@ export function MailboxScreen(props: {
             list={list}
             delayedCount={delayedCount}
             onChange={changeList}
+            workingExpanded={workingExpanded}
+            onToggleWorking={() => setWorkingExpanded((current) => !current)}
             environmentId={mailbox.environmentId}
             view={mailbox.view}
             sidebar={sidebar}
@@ -186,11 +191,15 @@ function MailboxList({
   list,
   onChange,
   delayedCount,
+  workingExpanded,
+  onToggleWorking,
   ...props
 }: MailListProps & {
   readonly list: MailList;
   readonly onChange: (list: MailList) => void;
   readonly delayedCount: number;
+  readonly workingExpanded: boolean;
+  readonly onToggleWorking: () => void;
 }) {
   const gt = useGT();
   const delayed = gt({ context: "list of delayed mails" })`Delayed`;
@@ -198,7 +207,11 @@ function MailboxList({
   if (list === "waiting") {
     return (
       <>
-        <MailQueueContent {...props} />
+        <MailQueueContent
+          {...props}
+          workingExpanded={workingExpanded}
+          onToggleWorking={onToggleWorking}
+        />
         <View>
           {delayedCount > 0 ? (
             <MailListLink
@@ -330,14 +343,13 @@ function AnsweredMail(props: MailListProps & { readonly label: string }) {
   );
 }
 
-const queueTimeOf = ({ queuedAt, sentAt }: MailSummary) => queuedAt ?? sentAt;
-
-function useQueueWhileReading(
+function useMailQueueSections(
   environmentId: EnvironmentId,
   view: MailboxView,
   selectedKey: string | null,
 ): {
-  readonly mails: ReadonlyArray<MailSummary>;
+  readonly queue: ReadonlyArray<MailSummary>;
+  readonly working: ReadonlyArray<MailSummary>;
   readonly keptIcon?: {
     readonly id: MailSummary["id"];
     readonly icon: MailProjectIcon | undefined;
@@ -350,7 +362,26 @@ function useQueueWhileReading(
       ? null
       : mailboxEnvironment.mail({ environmentId, input: { mailId: waiting.mailId } }),
   );
-  const base = mailQueue(view.mails);
+  const selectedSummary =
+    selectedMailId === null ? undefined : view.mails.find(({ id }) => id === selectedMailId);
+  const selectedWaitingAt =
+    selectedSummary?.status.state === "open"
+      ? selectedSummary.status.waitingOnAgent
+      : data?.status.state === "open"
+        ? data.status.waitingOnAgent
+        : undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the open mail's waitingOnAgent timestamp in the shared mailChat store so an agent close keeps its slot in Working
+  useEffect(() => {
+    if (
+      waiting !== null &&
+      selectedWaitingAt !== undefined &&
+      waiting.waitingAt !== selectedWaitingAt
+    ) {
+      rememberWaiting(waiting, selectedWaitingAt);
+    }
+  }, [waiting, selectedWaitingAt]);
+  const baseQueue = mailQueue(view.mails);
+  const baseWorking = mailWorking(view.mails);
   const holdingWaiting =
     isPending &&
     waiting !== null &&
@@ -360,31 +391,53 @@ function useQueueWhileReading(
   if (
     data !== null &&
     (agentClosedInView(data, waiting) || holdingWaiting) &&
-    !base.some(({ id }) => id === data.id)
+    !baseQueue.some(({ id }) => id === data.id) &&
+    !baseWorking.some(({ id }) => id === data.id)
   ) {
     const current = view.mails.find(({ id }) => id === data.id);
+    const retained = current ?? data;
+    const retainedTime =
+      retained.status.state === "open" && retained.status.waitingOnAgent !== undefined
+        ? retained.status.waitingOnAgent
+        : (waiting?.waitingAt ??
+          data.messages.findLast((message) => message.by === "user")?.at ??
+          mailRowTime(retained));
     return {
-      mails: [...base, current ?? data].sort((left, right) =>
-        queueTimeOf(right).localeCompare(queueTimeOf(left)),
+      queue: baseQueue,
+      working: [...baseWorking, retained].sort((left, right) =>
+        compareWorkingMails(left, right, (mail) =>
+          mail.id === data.id ? retainedTime : mailRowTime(mail),
+        ),
       ),
       ...(current ? {} : { keptIcon: { id: data.id, icon: data.icon } }),
     };
   }
-  return { mails: base };
+  return { queue: baseQueue, working: baseWorking };
 }
 
-function MailQueueContent(props: MailListProps) {
+function MailQueueContent(
+  props: MailListProps & {
+    readonly workingExpanded: boolean;
+    readonly onToggleWorking: () => void;
+  },
+) {
   const gt = useGT();
   const selectDetail = useSelectWorkspaceDetail();
-  const { mails, keptIcon } = useQueueWhileReading(
+  const { queue, working, keptIcon } = useMailQueueSections(
     props.environmentId,
     props.view,
     props.selectedKey,
   );
-  const rows = mailQueueRows(mails);
-  const crowd = mailCrowd(mails);
+  const rows = mailQueueRows(queue);
+  const crowd = mailCrowd(queue);
+  const iconOf = (mail: MailSummary) =>
+    mail.iconId === undefined
+      ? keptIcon?.id === mail.id
+        ? keptIcon.icon
+        : null
+      : props.view.icons[mail.iconId];
 
-  if (mails.length === 0) {
+  if (queue.length === 0 && working.length === 0) {
     return (
       <View className="flex-1 items-center justify-center py-20">
         <View className="items-center gap-4">
@@ -415,7 +468,7 @@ function MailQueueContent(props: MailListProps) {
         : crowdWaiting;
 
   return (
-    <View className="gap-2">
+    <View className="gap-3">
       {crowd ? (
         <View
           accessible
@@ -447,70 +500,174 @@ function MailQueueContent(props: MailListProps) {
           </Text>
         </View>
       ) : null}
-      <View
-        accessibilityRole="list"
-        accessibilityLabel={gt`Mail waiting for you`}
-        className={
-          props.sidebar ? "gap-0.5" : "overflow-hidden rounded-2xl border border-border bg-card"
-        }
-      >
-        {rows.map((row, index) => (
-          <View
-            key={row.kind === "bundle" ? `bundle:${row.bundle.id}` : row.mail.id}
-            style={
-              !props.sidebar && index > 0 ? { borderTopWidth: StyleSheet.hairlineWidth } : undefined
-            }
-            className={!props.sidebar && index > 0 ? "border-border" : undefined}
+      {rows.length > 0 ? (
+        <View
+          accessibilityRole="list"
+          accessibilityLabel={gt`Mail waiting for you`}
+          className={
+            props.sidebar ? "gap-0.5" : "overflow-hidden rounded-2xl border border-border bg-card"
+          }
+        >
+          {rows.map((row, index) => (
+            <View
+              key={row.kind === "bundle" ? `bundle:${row.bundle.id}` : row.mail.id}
+              style={
+                !props.sidebar && index > 0
+                  ? { borderTopWidth: StyleSheet.hairlineWidth }
+                  : undefined
+              }
+              className={!props.sidebar && index > 0 ? "border-border" : undefined}
+            >
+              {row.kind === "bundle" ? (
+                <MailBundleRow
+                  bundle={row.bundle}
+                  isOpen={row.bundle.mails.some(({ id }) =>
+                    isSelectedMailKey(props.selectedKey, String(props.environmentId), id),
+                  )}
+                  sidebar={props.sidebar}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    selectDetail({
+                      name: "Mail",
+                      params: {
+                        environmentId: String(props.environmentId),
+                        mailId: String(row.bundle.leadMailId),
+                      },
+                    });
+                  }}
+                />
+              ) : (
+                <MailQueueRow
+                  mail={row.mail}
+                  icon={iconOf(row.mail)}
+                  isOpen={isSelectedMailKey(
+                    props.selectedKey,
+                    String(props.environmentId),
+                    row.mail.id,
+                  )}
+                  sidebar={props.sidebar}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    selectDetail({
+                      name: "Mail",
+                      params: {
+                        environmentId: String(props.environmentId),
+                        mailId: String(row.mail.id),
+                      },
+                    });
+                  }}
+                />
+              )}
+            </View>
+          ))}
+        </View>
+      ) : (
+        <View className={cn("flex-row items-center gap-2 py-1", props.sidebar ? "px-3" : "px-1")}>
+          <SymbolView name="checkmark.circle" size={15} tintColorClassName="accent-icon-muted" />
+          <Text
+            textRole="footnote"
+            numberOfLines={1}
+            className="min-w-0 flex-1 text-foreground-muted"
           >
-            {row.kind === "bundle" ? (
-              <MailBundleRow
-                bundle={row.bundle}
-                isOpen={row.bundle.mails.some(({ id }) =>
-                  isSelectedMailKey(props.selectedKey, String(props.environmentId), id),
-                )}
-                sidebar={props.sidebar}
-                onPress={() => {
-                  Keyboard.dismiss();
-                  selectDetail({
-                    name: "Mail",
-                    params: {
-                      environmentId: String(props.environmentId),
-                      mailId: String(row.bundle.leadMailId),
-                    },
-                  });
-                }}
-              />
-            ) : (
-              <MailQueueRow
-                mail={row.mail}
-                icon={
-                  row.mail.iconId === undefined
-                    ? keptIcon?.id === row.mail.id
-                      ? keptIcon.icon
-                      : null
-                    : props.view.icons[row.mail.iconId]
-                }
-                isOpen={isSelectedMailKey(
-                  props.selectedKey,
-                  String(props.environmentId),
-                  row.mail.id,
-                )}
-                sidebar={props.sidebar}
-                onPress={() => {
-                  Keyboard.dismiss();
-                  selectDetail({
-                    name: "Mail",
-                    params: {
-                      environmentId: String(props.environmentId),
-                      mailId: String(row.mail.id),
-                    },
-                  });
-                }}
-              />
+            <T>Nothing waiting for you</T>
+          </Text>
+        </View>
+      )}
+      {working.length > 0 ? (
+        <View className="gap-1.5">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: props.workingExpanded }}
+            onPress={props.onToggleWorking}
+            hitSlop={{ top: 4, bottom: 4 }}
+            className={cn(
+              "min-h-9 flex-row items-center gap-2.5 android:min-h-[48px]",
+              props.sidebar ? "px-3" : "px-1",
             )}
-          </View>
-        ))}
-      </View>
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+          >
+            <Text
+              textRole="caption"
+              numberOfLines={1}
+              className={cn(
+                "min-w-0 shrink font-t3-bold",
+                props.sidebar ? "text-drawer-foreground-muted" : "text-foreground-muted",
+              )}
+            >
+              {gt({ context: "mail list section" })`Working`}
+            </Text>
+            <View
+              className={cn(
+                "h-px min-w-4 flex-1",
+                props.sidebar ? "bg-drawer-border" : "bg-border",
+              )}
+            />
+            <Text
+              textRole="caption"
+              numberOfLines={1}
+              className={cn(
+                "shrink-0 tabular-nums",
+                props.sidebar ? "text-drawer-foreground-muted" : "text-foreground-muted",
+              )}
+            >
+              {working.length}
+            </Text>
+            <SymbolView
+              name="chevron.down"
+              size={12}
+              tintColorClassName={
+                props.sidebar ? "accent-drawer-foreground-muted" : "accent-foreground-muted"
+              }
+              type="monochrome"
+              style={{ transform: [{ rotate: props.workingExpanded ? "180deg" : "0deg" }] }}
+            />
+          </Pressable>
+          {props.workingExpanded ? (
+            <View
+              accessibilityRole="list"
+              accessibilityLabel={gt`Working mail`}
+              className={
+                props.sidebar
+                  ? "gap-0.5"
+                  : "overflow-hidden rounded-2xl border border-border bg-card"
+              }
+            >
+              {working.map((mail, index) => (
+                <View
+                  key={mail.id}
+                  style={
+                    !props.sidebar && index > 0
+                      ? { borderTopWidth: StyleSheet.hairlineWidth }
+                      : undefined
+                  }
+                  className={!props.sidebar && index > 0 ? "border-border" : undefined}
+                >
+                  <MailQueueRow
+                    mail={mail}
+                    icon={iconOf(mail)}
+                    isOpen={isSelectedMailKey(
+                      props.selectedKey,
+                      String(props.environmentId),
+                      mail.id,
+                    )}
+                    sidebar={props.sidebar}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      selectDetail({
+                        name: "Mail",
+                        params: {
+                          environmentId: String(props.environmentId),
+                          mailId: String(mail.id),
+                        },
+                      });
+                    }}
+                  />
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }

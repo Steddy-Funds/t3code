@@ -29242,5 +29242,7 @@
     ". Choisissez d’autres options ou modifiez votre réponse avant d’envoyer."
   ],
   "e64d0e82ac82a7db": ["Terminé (", ["count"], ")"],
-  "7d64caa450476aa3": "Votre réponse a été modifiée sur un autre appareil et n'a donc pas été envoyée."
+  "7d64caa450476aa3": "Votre réponse a été modifiée sur un autre appareil et n'a donc pas été envoyée.",
+  "7fdd4bff2a1ec494": "Courrier en cours",
+  "0d2f9abaf30472f4": "Rien en attente"
 }

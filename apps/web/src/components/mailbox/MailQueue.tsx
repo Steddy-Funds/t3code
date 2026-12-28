@@ -1,26 +1,41 @@
 import {
+  compareWorkingMails,
   mailAgentName,
   mailCrowd,
   mailQueue,
   mailRowTime,
   mailTag,
+  mailWorking,
   type MailboxView,
 } from "@t3tools/client-runtime/state/mailbox";
-import type { EnvironmentId, MailProjectIcon, MailSummary } from "@t3tools/contracts";
+import type { EnvironmentId, MailId, MailProjectIcon, MailSummary } from "@t3tools/contracts";
 import { Link, useMatch } from "@tanstack/react-router";
 import { part, plural, T, useGT, Var } from "gt-react";
-import { CircleAlertIcon } from "lucide-react";
-import type { KeyboardEvent, ReactNode } from "react";
+import { CircleAlertIcon, CircleCheckIcon } from "lucide-react";
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useLayoutEffect,
+  useRef,
+} from "react";
 
 import { cn } from "~/lib/utils";
 import { mailboxEnvironment, useMailboxState, useStuckMail } from "~/state/mailbox";
 import { useEnvironmentQuery } from "~/state/query";
 
 import { RelativeTimeLabel } from "../sidebar/SidebarThreadRow";
+import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { ScrollArea } from "../ui/scroll-area";
-import { useSidebarMobile } from "../ui/sidebar";
+import { useSidebarMobile, useSidebarVisibility } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
-import { MailListLinks, MailSublist, useEffectiveMailList } from "./MailAnswered";
+import {
+  MailListLinks,
+  MailSublist,
+  toggleMailWorkingExpanded,
+  useEffectiveMailList,
+  useMailWorkingExpanded,
+} from "./MailAnswered";
 import { MailIcon } from "./MailIcon";
 import { agentClosedInView, isAgentClosed, lateAnswerInView, useChatInView } from "./mailChat";
 import { StuckMailNotice } from "./StuckMailNotice";
@@ -84,14 +99,13 @@ export function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
   next.focus();
 }
 
-const queueTimeOf = ({ queuedAt, sentAt }: MailSummary) => queuedAt ?? sentAt;
-
-function useQueueWhileReading(
-  environmentId: EnvironmentId,
-  view: MailboxView,
+export function useMailQueueSections(
+  environmentId: EnvironmentId | null,
+  view: MailboxView | null,
   openMailId: string | null,
 ): {
-  readonly mails: ReadonlyArray<MailSummary>;
+  readonly queue: ReadonlyArray<MailSummary>;
+  readonly working: ReadonlyArray<MailSummary>;
   readonly keptIcon?: {
     readonly id: MailSummary["id"];
     readonly icon: MailProjectIcon | undefined;
@@ -99,10 +113,11 @@ function useQueueWhileReading(
 } {
   const chat = useChatInView(environmentId, openMailId);
   const { data, isPending } = useEnvironmentQuery(
-    chat === null
+    environmentId === null || chat === null
       ? null
       : mailboxEnvironment.mail({ environmentId, input: { mailId: chat.mailId } }),
   );
+  if (environmentId === null || view === null) return { queue: [], working: [] };
   const current = chat && view.mails.find(({ id }) => id === chat.mailId);
   const late = data && lateAnswerInView(data, chat);
   if (
@@ -114,20 +129,19 @@ function useQueueWhileReading(
   ) {
     const waitingForSignature =
       late.delivery.reached === "not_yet" && late.delivery.waits?.reason === "signed_only";
+    const adjusted: MailSummary = {
+      ...(current ?? data),
+      status: waitingForSignature ? { state: "open" } : { state: "open", waitingOnAgent: late.at },
+    };
+    const next = [...view.mails.filter(({ id }) => id !== data.id), adjusted];
     return {
-      mails: mailQueue([
-        ...view.mails,
-        {
-          ...(current ?? data),
-          status: waitingForSignature
-            ? { state: "open" }
-            : { state: "open", waitingOnAgent: late.at },
-        },
-      ]),
+      queue: mailQueue(next),
+      working: mailWorking(next),
       ...(current ? {} : { keptIcon: { id: data.id, icon: data.icon } }),
     };
   }
-  const base = mailQueue(view.mails);
+  const baseQueue = mailQueue(view.mails);
+  const baseWorking = mailWorking(view.mails);
   const holdingWaiting =
     isPending &&
     chat?.sawWaiting === true &&
@@ -137,24 +151,152 @@ function useQueueWhileReading(
   if (
     data !== null &&
     (agentClosedInView(data, chat) || holdingWaiting) &&
-    !base.some(({ id }) => id === data.id)
+    !baseQueue.some(({ id }) => id === data.id) &&
+    !baseWorking.some(({ id }) => id === data.id)
   ) {
+    const retained = current ?? data;
+    const retainedTime =
+      retained.status.state === "open" && retained.status.waitingOnAgent !== undefined
+        ? retained.status.waitingOnAgent
+        : (chat?.waitingAt ??
+          data.messages.findLast((message) => message.by === "user")?.at ??
+          mailRowTime(retained));
     return {
-      mails: [...base, current ?? data].sort((left, right) =>
-        queueTimeOf(right).localeCompare(queueTimeOf(left)),
+      queue: baseQueue,
+      working: [...baseWorking, retained].sort((left, right) =>
+        compareWorkingMails(left, right, (mail) =>
+          mail.id === data.id ? retainedTime : mailRowTime(mail),
+        ),
       ),
       ...(current ? {} : { keptIcon: { id: data.id, icon: data.icon } }),
     };
   }
-  return { mails: base };
+  return { queue: baseQueue, working: baseWorking };
+}
+
+type RowLocation = {
+  readonly rowKey: string;
+  readonly targetId: MailId;
+};
+
+function collectRowLocations(
+  rows: ReturnType<typeof mailQueueRows>,
+  working: ReadonlyArray<MailSummary>,
+  workingExpanded: boolean,
+): ReadonlyMap<MailId, RowLocation> {
+  const locations = new Map<MailId, RowLocation>();
+  for (const row of rows) {
+    if (row.kind === "bundle") {
+      const location: RowLocation = {
+        rowKey: `bundle:${row.bundle.id}`,
+        targetId: row.leadMailId,
+      };
+      for (const mail of row.bundle.mails) {
+        locations.set(mail.id, location);
+      }
+    } else {
+      locations.set(row.mail.id, {
+        rowKey: `queue:${row.mail.id}`,
+        targetId: row.mail.id,
+      });
+    }
+  }
+  if (workingExpanded) {
+    for (const mail of working) {
+      locations.set(mail.id, {
+        rowKey: `working:${mail.id}`,
+        targetId: mail.id,
+      });
+    }
+  }
+  return locations;
 }
 
 function MailRows({ environmentId, view }: { environmentId: EnvironmentId; view: MailboxView }) {
   const gt = useGT();
   const openMailId = useOpenMailId();
-  const { mails, keptIcon } = useQueueWhileReading(environmentId, view, openMailId);
-  const rows = mailQueueRows(mails);
-  const crowd = mailCrowd(mails);
+  const workingExpanded = useMailWorkingExpanded();
+  const isSidebarVisible = useSidebarVisibility();
+  const { isMobile } = useSidebarMobile();
+  const { queue, working, keptIcon } = useMailQueueSections(environmentId, view, openMailId);
+  const rows = mailQueueRows(queue);
+  const crowd = mailCrowd(queue);
+  const hasVisibleSections = rows.length > 0 || working.length > 0;
+  const listRef = useRef<HTMLDivElement>(null);
+  const focusedMailIdRef = useRef<MailId | null>(null);
+  const previousRowsRef = useRef<ReadonlyMap<MailId, RowLocation>>(new Map());
+
+  const handleRowFocus = (event: FocusEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    const rowId =
+      typeof target?.closest === "function"
+        ? target.closest<HTMLElement>("[data-mail-row-id]")?.dataset.mailRowId
+        : undefined;
+    focusedMailIdRef.current = rowId === undefined ? null : (rowId as MailId);
+  };
+
+  const handleRowBlur = (event: FocusEvent<HTMLDivElement>) => {
+    const next = event.relatedTarget as Node | null;
+    if (next !== null) {
+      if (!event.currentTarget.contains(next)) focusedMailIdRef.current = null;
+      return;
+    }
+    if (
+      event.target.isConnected &&
+      event.currentTarget.ownerDocument.activeElement !== event.target
+    ) {
+      focusedMailIdRef.current = null;
+    }
+  };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores DOM focus onto a mail row link after React remounts it in the other queue section
+  useLayoutEffect(() => {
+    const currentRows = collectRowLocations(rows, working, workingExpanded);
+    const previousRows = previousRowsRef.current;
+    previousRowsRef.current = currentRows;
+    const list = listRef.current;
+    if (list === null) {
+      focusedMailIdRef.current = null;
+      return;
+    }
+    const doc = list.ownerDocument;
+    const active = doc.activeElement;
+    if (active !== null && list.contains(active)) {
+      const activeRowId =
+        "closest" in active
+          ? (active as HTMLElement).closest<HTMLElement>("[data-mail-row-id]")?.dataset.mailRowId
+          : undefined;
+      focusedMailIdRef.current = activeRowId === undefined ? null : (activeRowId as MailId);
+      return;
+    }
+    const focusedId = focusedMailIdRef.current;
+    if (focusedId === null) return;
+    const previous = previousRows.get(focusedId);
+    const next = currentRows.get(focusedId);
+    if (
+      previous !== undefined &&
+      next !== undefined &&
+      previous.rowKey !== next.rowKey &&
+      (active === null || active === doc.body)
+    ) {
+      const target = [...list.querySelectorAll<HTMLElement>("a[data-mail-row-id]")].find(
+        (el) => el.dataset.mailRowId === next.targetId,
+      );
+      if (target !== undefined) {
+        target.focus();
+        focusedMailIdRef.current = next.targetId;
+        return;
+      }
+    }
+    focusedMailIdRef.current = null;
+  }, [rows, working, workingExpanded]);
+
+  const iconOf = (mail: MailSummary) =>
+    mail.iconId === undefined
+      ? keptIcon?.id === mail.id
+        ? keptIcon.icon
+        : null
+      : view.icons[mail.iconId];
   return (
     <>
       {crowd ? (
@@ -175,35 +317,67 @@ function MailRows({ environmentId, view }: { environmentId: EnvironmentId; view:
           </span>
         </p>
       ) : null}
-      {rows.length > 0 ? (
-        <ul aria-label={gt`Mail waiting for you`} onKeyDown={moveBetweenRows}>
-          {rows.map((row) =>
-            row.kind === "bundle" ? (
-              <li key={`bundle:${row.bundle.id}`}>
-                <MailBundleRow
-                  bundle={row.bundle}
-                  isOpen={row.bundle.mails.some(({ id }) => id === openMailId)}
-                />
-              </li>
-            ) : (
-              <li key={row.mail.id}>
-                <MailRow
-                  mail={row.mail}
-                  icon={
-                    row.mail.iconId === undefined
-                      ? keptIcon?.id === row.mail.id
-                        ? keptIcon.icon
-                        : null
-                      : view.icons[row.mail.iconId]
-                  }
-                  isOpen={row.mail.id === openMailId}
-                />
-              </li>
-            ),
-          )}
-        </ul>
+      {hasVisibleSections ? (
+        <div
+          ref={listRef}
+          className="flex flex-col gap-0.5"
+          onKeyDown={moveBetweenRows}
+          onFocus={handleRowFocus}
+          onBlur={handleRowBlur}
+        >
+          {rows.length > 0 ? (
+            <ul aria-label={gt`Mail waiting for you`} className="flex flex-col gap-0.5">
+              {rows.map((row) =>
+                row.kind === "bundle" ? (
+                  <li key={`bundle:${row.bundle.id}`}>
+                    <MailBundleRow
+                      bundle={row.bundle}
+                      isOpen={row.bundle.mails.some(({ id }) => id === openMailId)}
+                    />
+                  </li>
+                ) : (
+                  <li key={row.mail.id}>
+                    <MailRow
+                      mail={row.mail}
+                      icon={iconOf(row.mail)}
+                      isOpen={row.mail.id === openMailId}
+                    />
+                  </li>
+                ),
+              )}
+            </ul>
+          ) : !isSidebarVisible || isMobile ? (
+            <p className="flex items-center gap-2 px-2 py-1.5 text-xs text-sidebar-muted-foreground">
+              <CircleCheckIcon aria-hidden className="size-3.5 shrink-0" />
+              <span className="min-w-0 truncate">
+                <T>Nothing waiting for you</T>
+              </span>
+            </p>
+          ) : null}
+          {working.length > 0 ? (
+            <div className={cn("flex flex-col gap-0.5", rows.length > 0 && "mt-1.5")}>
+              <CollapsibleSectionHeader
+                expanded={workingExpanded}
+                onClick={toggleMailWorkingExpanded}
+                data-mail-working-toggle=""
+                accessory={<span className="font-normal tabular-nums">{working.length}</span>}
+              >
+                {gt({ context: "sidebar section" })`Working`}
+              </CollapsibleSectionHeader>
+              {workingExpanded ? (
+                <ul aria-label={gt`Working mail`} className="flex flex-col gap-0.5">
+                  {working.map((mail) => (
+                    <li key={mail.id}>
+                      <MailRow mail={mail} icon={iconOf(mail)} isOpen={mail.id === openMailId} />
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       ) : null}
-      <MailListLinks environmentId={environmentId} view={view} hasQueue={rows.length > 0} />
+      <MailListLinks environmentId={environmentId} view={view} hasQueue={hasVisibleSections} />
     </>
   );
 }
@@ -236,6 +410,7 @@ export function MailRow({
         to="/mailbox/$mailId"
         params={{ mailId: mail.id }}
         aria-current={isOpen ? "page" : undefined}
+        data-mail-row-id={mail.id}
         onClick={() => {
           if (isMobile) setOpenMobile(false);
         }}

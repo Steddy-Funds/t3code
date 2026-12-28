@@ -209,10 +209,28 @@ export const mailDelayedCount = (mails: ReadonlyArray<MailSummary>): number =>
 export const isMailWaiting = ({ status }: Pick<MailSummary, "status">): boolean =>
   status.state === "open" || status.state === "incoming";
 
+export const isMailWorking = ({ status }: Pick<MailSummary, "status">): boolean =>
+  status.state === "open" && status.waitingOnAgent !== undefined;
+
+export const isMailWaitingForUser = ({ status }: Pick<MailSummary, "status">): boolean =>
+  status.state === "incoming" || mailNeedsAttention({ status });
+
 export const mailQueue = (mails: ReadonlyArray<MailSummary>): ReadonlyArray<MailSummary> =>
   mails
-    .filter(isMailWaiting)
+    .filter(isMailWaitingForUser)
     .sort((left, right) => mailQueueTime(right).localeCompare(mailQueueTime(left)));
+
+export const compareWorkingMails = (
+  left: MailSummary,
+  right: MailSummary,
+  timeOf: (mail: MailSummary) => string = mailRowTime,
+): number =>
+  compareInstants(timeOf(right), timeOf(left)) ||
+  mailQueueTime(right).localeCompare(mailQueueTime(left)) ||
+  left.id.localeCompare(right.id);
+
+export const mailWorking = (mails: ReadonlyArray<MailSummary>): ReadonlyArray<MailSummary> =>
+  mails.filter(isMailWorking).sort((left, right) => compareWorkingMails(left, right));
 
 export function mailToOpenNext(
   queue: ReadonlyArray<MailSummary>,

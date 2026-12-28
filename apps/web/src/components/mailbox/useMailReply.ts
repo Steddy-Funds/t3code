@@ -10,11 +10,8 @@ import {
   type MailMessages,
   mailTakesDone,
   newestAgentSeq,
-  nextShownSeq,
   openMailReply,
   replyWithChip,
-  shownMailMessages,
-  waitingAgentMessages,
   withMailAnswer,
 } from "@t3tools/client-runtime/state/mailReply";
 import {
@@ -76,21 +73,14 @@ export interface MailSendSnapshot {
 
 export type MailReplyControl = ReturnType<typeof useMailReply>;
 
-export function readMailTurn(
-  mail: MailDetail,
-  draft: MailReply,
-  shownBefore: number,
-  canAdvance: boolean,
-) {
-  const shownSeq = nextShownSeq(mail.messages, shownBefore, canAdvance);
-  const messages = shownMailMessages(mail.messages, shownSeq);
+export function readMailTurn(mail: MailDetail, draft: MailReply) {
+  const messages = mail.messages;
   const seen = newestAgentSeq(messages);
-  const waiting = waitingAgentMessages(mail.messages, shownSeq);
   const usersTurn = isUsersTurn(mail);
   const { questions } = mailOpenAsks(messages);
   const answerableQuestions = answerableMailQuestions(mail, questions);
   const reply = openMailReply(draft, answerableQuestions);
-  return { shownSeq, messages, seen, waiting, usersTurn, questions, answerableQuestions, reply };
+  return { messages, seen, usersTurn, questions, answerableQuestions, reply };
 }
 
 export function useAttachMailFiles() {
@@ -173,19 +163,17 @@ export function useMailReply(
   const sending = useIsMailSending(ref);
   const canReply = useAtomValue(mailboxEnvironment.reply.permissionAtom(ref.environmentId));
   const awayReason = useMailboxAway()?.says ?? null;
-  const [shownBefore, setShownSeq] = useState(() => newestAgentSeq(mail.messages));
-  const { shownSeq, messages, seen, waiting, usersTurn, questions, answerableQuestions, reply } =
-    readMailTurn(mail, draft, shownBefore, isMailReplyEmpty(draft) && uploads.length === 0);
-  if (shownSeq !== shownBefore) setShownSeq(shownSeq);
+  const { messages, seen, usersTurn, questions, answerableQuestions, reply } = readMailTurn(
+    mail,
+    draft,
+  );
 
   const isEmpty = isMailReplyEmpty(reply);
   const { kind, flip } = useMailDraftKind(ref, mail, reply);
   const agent = mailAgentName(mail.origin);
   const change = (update: (reply: MailReply) => MailReply) => changeMailDraft(ref, update);
 
-  const showWaiting = () => setShownSeq(newestAgentSeq(mail.messages));
-  const tellMovedOn = (newest: number) => {
-    setShownSeq((seq) => Math.max(seq, newest));
+  const tellMovedOn = () => {
     refresh();
     toastManager.add({
       type: "info",
@@ -195,7 +183,7 @@ export function useMailReply(
   };
   const settle = (result: MailSendResult) => {
     if (result.state === "sent") onSent(result.staysOpen === true);
-    if (result.state === "moved_on") tellMovedOn(result.newest);
+    if (result.state === "moved_on") tellMovedOn();
     if (result.state === "unclear") toastUnclear(result.what);
     if (result.state === "refused") {
       toastManager.add({
@@ -306,8 +294,8 @@ export function useMailReply(
       }
       const typed = chip ? replyWithChip(merged, chip) : merged;
       if (!canReply || awayReason !== null || uploads.length > 0 || isMailReplyEmpty(typed)) return;
-      const newest = newestAgentSeq(mail.messages);
-      if (seen < newest) return tellMovedOn(newest);
+      const newest = newestAgentSeq((liveMail ?? mail).messages);
+      if (seen < newest) return tellMovedOn();
       const sendKind =
         mailKindAtSend(ref, mail, merged, snapshot?.kind) ??
         (chip ? mailKindAtSend(ref, mail, typed) : undefined);
@@ -346,8 +334,6 @@ export function useMailReply(
     mail,
     agent,
     messages,
-    waiting,
-    showWaiting,
     questions,
     answerableQuestions,
     usersTurn,

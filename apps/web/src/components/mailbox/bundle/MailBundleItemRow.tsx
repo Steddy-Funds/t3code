@@ -43,7 +43,6 @@ import { formatRelativeTimeLabel } from "~/timestampFormat";
 
 import ChatMarkdown from "../../ChatMarkdown";
 import { OptionRadio } from "../../chat/ComposerPendingUserInputPanel";
-import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { CheckboxMark } from "../../ui/checkbox";
 import { Skeleton } from "../../ui/skeleton";
@@ -229,11 +228,6 @@ export function MailBundleItemRow({
             </span>
             <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-2xs text-muted-foreground">
               <span className="truncate">{row.agent}</span>
-              {row.waitingCount > 0 ? (
-                <Badge variant="warning" size="sm">
-                  <T>New message</T>
-                </Badge>
-              ) : null}
             </span>
           </button>
         </div>
@@ -529,17 +523,6 @@ export function MailBundleItemRow({
                         </div>
                       ),
                     )}
-                    {row.waitingCount > 0 ? (
-                      <div className="mt-3">
-                        <Button
-                          size="xs"
-                          variant="warning-outline"
-                          onClick={() => control.showRowWaiting(mailId)}
-                        >
-                          {gt`${{ agent: row.agent }} wrote`}
-                        </Button>
-                      </div>
-                    ) : null}
                   </MailTextCommentViewport>
                 </div>
               </div>

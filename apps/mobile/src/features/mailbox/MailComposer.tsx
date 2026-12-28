@@ -284,22 +284,6 @@ export function MailComposer(props: {
         className="w-full gap-2 self-center"
         style={props.contentMaxWidth ? { maxWidth: props.contentMaxWidth } : undefined}
       >
-        {control.waiting.length > 0 ? (
-          <View className="items-center">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={gt`${{ agent }} wrote`}
-              onPress={control.showWaiting}
-              className="min-h-[36px] flex-row items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 active:opacity-75"
-            >
-              <SymbolView name="arrow.down" size={13} tintColorClassName="accent-icon" />
-              <Text textRole="footnote" className="font-t3-medium text-foreground">
-                {gt`${{ agent }} wrote`}
-              </Text>
-            </Pressable>
-          </View>
-        ) : null}
-
         {control.notice !== null ? (
           <Notice
             message={control.notice.message}

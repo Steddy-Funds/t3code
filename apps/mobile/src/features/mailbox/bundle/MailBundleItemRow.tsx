@@ -138,7 +138,6 @@ function areBundleRowPropsEqual(
     prev.row.isLoading === next.row.isLoading &&
     prev.row.hasError === next.row.hasError &&
     prev.row.seen === next.row.seen &&
-    prev.row.waitingCount === next.row.waitingCount &&
     prev.row.usersTurn === next.row.usersTurn &&
     sameMailReply(prev.row.draft, next.row.draft) &&
     prev.row.action?.id === next.row.action?.id &&
@@ -463,17 +462,6 @@ function BundleItemRowContent(props: {
               <Text textRole="caption" numberOfLines={1} className="shrink text-foreground-muted">
                 {row.agent}
               </Text>
-              {row.waitingCount > 0 ? (
-                <View className="rounded-md bg-warning/20 px-1.5 py-0.5">
-                  <Text
-                    textRole="caption"
-                    numberOfLines={1}
-                    className="font-t3-medium text-warning-foreground"
-                  >
-                    <T>New message</T>
-                  </Text>
-                </View>
-              ) : null}
             </View>
           </Pressable>
         </View>
@@ -1004,17 +992,6 @@ function BundleItemRowContent(props: {
                     </View>
                   ),
                 )}
-
-                {row.waitingCount > 0 ? (
-                  <View className="self-start">
-                    <Button
-                      label={gt`${{ agent: row.agent }} wrote`}
-                      size="compact"
-                      tone="secondary"
-                      onPress={() => actions.showRowWaiting(mailId)}
-                    />
-                  </View>
-                ) : null}
               </View>
             );
           })()

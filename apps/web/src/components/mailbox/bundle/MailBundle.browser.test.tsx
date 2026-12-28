@@ -3676,17 +3676,21 @@ describe("mailbox bundles", () => {
         questions: [yesNoQuestion("proceed", "Deploy API?")],
       });
 
-      await expect.element(opened.screen.getByText("New message")).toBeVisible();
-      await rowOf(opened.screen, m1)
-        .getByRole("button", { name: /Deploy API/u })
-        .click();
-      await rowOf(opened.screen, m1)
-        .getByRole("button", { name: "Deploy bot wrote", exact: true })
-        .click();
-
       await expect
         .element(rowOf(opened.screen, m1).getByRole("button", { name: "Approve", exact: true }))
         .not.toBeInTheDocument();
+      expect(opened.screen.getByText("New message").query()).toBeNull();
+      expect(
+        rowOf(opened.screen, m1)
+          .getByRole("button", { name: "Deploy bot wrote", exact: true })
+          .query(),
+      ).toBeNull();
+      await expect
+        .element(rowOf(opened.screen, m1).getByRole("button", { name: /Deploy API/u }))
+        .toHaveAttribute("aria-expanded", "true");
+      await expect
+        .element(rowOf(opened.screen, m1).getByText("Please confirm before deploying."))
+        .toBeVisible();
 
       await rowOf(opened.screen, m1)
         .getByRole("group", { name: "Deploy API?" })
@@ -3738,17 +3742,15 @@ describe("mailbox bundles", () => {
         questions: [yesNoQuestion("proceed", "Check web?")],
       });
 
-      await expect.element(opened.screen.getByText("New message")).toBeVisible();
-      await rowOf(opened.screen, m3)
-        .getByRole("button", { name: /Check web/u })
-        .click();
-      await rowOf(opened.screen, m3)
-        .getByRole("button", { name: "Web bot wrote", exact: true })
-        .click();
-
       await expect
         .element(rowOf(opened.screen, m3).getByRole("button", { name: "Approve", exact: true }))
         .not.toBeInTheDocument();
+      expect(opened.screen.getByText("New message").query()).toBeNull();
+      expect(
+        rowOf(opened.screen, m3)
+          .getByRole("button", { name: "Web bot wrote", exact: true })
+          .query(),
+      ).toBeNull();
 
       await opened.screen.getByRole("button", { name: "Yes to all 2" }).click();
       await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
@@ -7834,5 +7836,70 @@ describe("mailbox bundles", () => {
         expect(screen.container.querySelectorAll('svg[role="status"]')).toHaveLength(0),
       );
     }
+  });
+
+  it("auto-expands a collapsed bundle row when a new agent correction arrives without replacing its question", async () => {
+    const { m1, m2, bundle } = makeCaseIds(99);
+    const deployBundle = bundle("Correction check", undefined);
+    using env = controller.start([
+      makeStoredMail({
+        id: m1,
+        title: "Deploy API",
+        agent: "Deploy bot",
+        body: "API ready.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+        bundle: deployBundle,
+        questions: [yesNoQuestion("proceed", "Deploy API?")],
+      }),
+      makeStoredMail({
+        id: m2,
+        title: "Run CI",
+        agent: "CI watcher",
+        body: "CI ready.",
+        queuedAt: "2026-12-26T10:02:00.000Z",
+        bundle: deployBundle,
+        questions: [yesNoQuestion("proceed", "Run CI?")],
+      }),
+    ]);
+
+    await using opened = await openBundleScreen(`/mailbox/${m1}`);
+    await expect
+      .element(opened.screen.getByRole("textbox", { name: "Reply to all 2" }))
+      .toBeEnabled();
+
+    const row1Toggle = rowOf(opened.screen, m1).getByRole("button", { name: /Deploy API/u });
+    await expect.element(row1Toggle).toHaveAttribute("aria-expanded", "false");
+
+    await rowOf(opened.screen, m1)
+      .getByRole("group", { name: "Deploy API?" })
+      .getByRole("button", { name: "Yes", exact: true })
+      .click();
+    await expect.element(row1Toggle).toHaveAttribute("aria-expanded", "false");
+
+    env.appendAgentMessage(m1, {
+      body: "Correction: do not proceed",
+    });
+
+    await expect.element(row1Toggle).toHaveAttribute("aria-expanded", "true");
+    await expect
+      .element(rowOf(opened.screen, m1).getByText("Correction: do not proceed"))
+      .toBeVisible();
+
+    await row1Toggle.click();
+    await expect.element(row1Toggle).toHaveAttribute("aria-expanded", "false");
+
+    await rowOf(opened.screen, m2)
+      .getByRole("group", { name: "Run CI?" })
+      .getByRole("button", { name: "Yes", exact: true })
+      .click();
+    await expect.element(row1Toggle).toHaveAttribute("aria-expanded", "false");
+
+    env.appendAgentMessage(m1, {
+      body: "Second correction: hold release",
+    });
+    await expect.element(row1Toggle).toHaveAttribute("aria-expanded", "true");
+    await expect
+      .element(rowOf(opened.screen, m1).getByText("Second correction: hold release"))
+      .toBeVisible();
   });
 });

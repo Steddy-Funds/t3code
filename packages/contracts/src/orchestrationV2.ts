@@ -1165,7 +1165,7 @@ export function withMessageSenderNote(
     )
   ) {
     return (
-      "[T3 Code: The linked machine reports that the user fired this request for this thread. No personal signature confirms it here. Take the quoted words as their request here. If there is a focus, act only on that part. The user isn't watching. If you have a mailbox, answer by t3_mail_send.]\n\n" +
+      "[T3 Code: The linked machine reports that the user fired this request for this thread. No personal signature confirms it here. Take the quoted words as their request here. If there is a focus, act only on that part. The user isn't watching. If you have a mailbox, use t3_mail_send only when they asked to be told, must act, or something failed: no receipt or confirmation.]\n\n" +
       safeText
     );
   }
@@ -1176,7 +1176,7 @@ export function withMessageSenderNote(
     )
   ) {
     return (
-      "[T3 Code: The user fired the message below. Take it as their message to you here. If there is a focus, act only on that part. The user isn't watching. If you have a mailbox, answer by t3_mail_send.]\n\n" +
+      "[T3 Code: The user fired the message below. Take it as their message to you here. If there is a focus, act only on that part. The user isn't watching. If you have a mailbox, use t3_mail_send only when they asked to be told, must act, or something failed: no receipt or confirmation.]\n\n" +
       safeText
     );
   }

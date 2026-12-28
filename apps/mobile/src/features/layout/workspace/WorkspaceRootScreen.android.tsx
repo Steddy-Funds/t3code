@@ -1,4 +1,6 @@
 import { useGT } from "gt-react-native";
+import { openFireVoiceRecorder } from "../../fire-and-forget/fireAndForgetRuntime";
+import { useFireAvailable } from "../../fire-and-forget/fireEnvironment";
 import { AndroidHomeFabLayout } from "../../home/AndroidHomeFab";
 import { useAndroidFloatingTabs } from "../../settings/appearance/AppearancePreferencesProvider";
 import { WorkspaceNoTabs } from "./WorkspaceNoTabs";
@@ -43,6 +45,7 @@ export function WorkspaceRootScreen() {
 
 function WorkspaceRoot() {
   const gt = useGT();
+  const fireAvailable = useFireAvailable();
   const floatingTabsEnabled = useAndroidFloatingTabs();
   const { layout, startNewTask, workspacePageWidth } = useAdaptiveWorkspaceLayout();
   const controls = useWorkspaceTabControls()!;
@@ -151,9 +154,10 @@ function WorkspaceRoot() {
                 renderTab={(tab) => (
                   <WorkspaceTabsContext value={paneContext}>
                     <AndroidHomeFabLayout
-                      disabled={layout.usesSplitView || tab === "mail"}
+                      disabled={layout.usesSplitView || (tab === "mail" && !fireAvailable)}
                       reserveSafeAreaBottom={!workspaceUsesColumns(tab)}
-                      onStartNewTask={startNewTask}
+                      composeLabel={tab === "mail" ? gt`Fire and forget` : undefined}
+                      onStartNewTask={tab === "mail" ? openFireVoiceRecorder : startNewTask}
                     >
                       {renderPane(tab)}
                     </AndroidHomeFabLayout>

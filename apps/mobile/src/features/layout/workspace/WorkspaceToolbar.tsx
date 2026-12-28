@@ -55,10 +55,7 @@ export function WorkspaceToolbar(props: {
   const settingsMenu = useSettingsEnvironmentMenu();
   const selectedTab = workspace.settingsOpen ? "settings" : workspace.state.selectedTab;
   const nativeToolbarCompose =
-    deviceType === "duo-folded" &&
-    compose !== null &&
-    activeNewTask === null &&
-    selectedTab !== "mail";
+    deviceType === "duo-folded" && compose !== null && activeNewTask === null;
   const tab = workspace.state.tabs[selectedTab];
   const hasSearch =
     selectedTab !== "mail" && selectedTab !== "usage" && selectedTab !== "workflows";
@@ -157,7 +154,10 @@ export function WorkspaceToolbar(props: {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Moving the search bar to the bottom toolbar restores its focus and query.
   }, [restoreSearch, tabActive, bottomSearch]);
   const bottomCompose =
-    deviceType === "duo-unfolded" && bottomSearch && searchVisible && compose !== null;
+    deviceType === "duo-unfolded" &&
+    bottomSearch &&
+    (searchVisible || (selectedTab === "mail" && primaryColumn?.presented !== false)) &&
+    compose !== null;
   const composeButton = (
     <Toolbar.Button
       identifier="workspace-compose"
@@ -169,7 +169,6 @@ export function WorkspaceToolbar(props: {
   );
   const headerComposeButton =
     compose !== null &&
-    selectedTab !== "mail" &&
     !isDuoDevice(deviceType) &&
     !(deviceType === "pad" && layout.usesSplitView) &&
     sidebarTabs !== "picker" &&

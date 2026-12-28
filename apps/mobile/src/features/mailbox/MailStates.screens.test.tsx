@@ -57,6 +57,16 @@ import * as signedMessages from "../../state/signedMessages";
 import { environmentSession } from "../../state/session";
 import { environmentThreadShells } from "../../state/threads";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
+import { SettingsEnvironmentFilterProvider } from "../settings/settings-environment-filter";
+import {
+  closeFireVoiceRecorder,
+  fireRecorderOpenAtom,
+} from "../fire-and-forget/fireAndForgetRuntime";
+import { fireTargetsAtom } from "../fire-and-forget/fireEnvironment";
+import { AdaptiveWorkspaceContext } from "../layout/adaptive-workspace-context";
+import { WorkspaceTabsProvider } from "../layout/workspace/WorkspaceTabsContext";
+import { WorkspaceToolbar } from "../layout/workspace/WorkspaceToolbar";
+import { deriveLayout } from "../../lib/layout";
 import { clearMailDocumentTextCache } from "./documents/MailDocumentBody";
 import { MailboxScreen } from "./MailboxScreen";
 import { mailboxEnvironment, mailboxStateAtom, type MailboxState } from "./mailboxState";
@@ -1207,6 +1217,7 @@ function makeTestNavigation(overrides?: {
   readonly navigate?: ReturnType<typeof vi.fn>;
   readonly dispatch?: ReturnType<typeof vi.fn>;
   readonly goBack?: ReturnType<typeof vi.fn>;
+  readonly setOptions?: (options: Record<string, unknown>) => void;
   readonly state?: {
     readonly index: number;
     readonly routes: ReadonlyArray<{ readonly name: string; readonly params?: object }>;
@@ -1221,7 +1232,7 @@ function makeTestNavigation(overrides?: {
     dispatch: overrides?.dispatch ?? vi.fn(),
     goBack: overrides?.goBack ?? vi.fn(),
     navigate: overrides?.navigate ?? vi.fn(),
-    setOptions: vi.fn(),
+    setOptions: overrides?.setOptions ?? vi.fn(),
   } as unknown as NavigationProp<ParamListBase>;
 }
 
@@ -2658,5 +2669,89 @@ describe("MailRouteScreen policy-only stay-open and combined card/doc/text/polic
       appAtomRegistry,
     );
     await flushMicrotasks();
+  });
+
+  it("wires the Mail compose button to Fire and forget when available, hides it when unavailable, and keeps Threads starting a new thread", async () => {
+    closeFireVoiceRecorder();
+    const startNewTask = vi.fn();
+    let headerRightItems: ReadonlyArray<{
+      readonly type?: string;
+      readonly label?: string;
+      readonly onPress?: () => void;
+    }> = [];
+    const nav = makeTestNavigation({
+      setOptions: (options: {
+        readonly unstable_headerRightItems?: () => ReadonlyArray<{
+          readonly type?: string;
+          readonly label?: string;
+          readonly onPress?: () => void;
+        }>;
+      }) => {
+        if (options.unstable_headerRightItems) {
+          headerRightItems = options.unstable_headerRightItems();
+        }
+      },
+    });
+    const workspaceActions = {
+      layout: deriveLayout({ width: 390, height: 844 }),
+      startNewTask,
+      registerWorkspaceInspector: () => () => undefined,
+      setPrimarySidebarSearchQuery: () => undefined,
+      showInspector: () => undefined,
+      toggleAuxiliaryPane: () => undefined,
+      togglePrimarySidebar: () => undefined,
+      revealPrimarySidebar: () => undefined,
+      setPrimarySidebarVisible: () => undefined,
+      openWorkspaceTab: () => undefined,
+      setAuxiliaryPaneWidth: () => undefined,
+      nativeInspectorWidth: 0,
+      setNativeInspectorWidth: () => undefined,
+    };
+
+    const renderToolbar = async (
+      tab: "threads" | "mail",
+      method: typeof WS_METHODS.fireSend | "unavailable",
+    ) => {
+      headerRightItems = [];
+      const registry = makeRegistry();
+      registry.ensureNode(fireTargetsAtom).setInitialValue({
+        ready: true,
+        preferred: null,
+        targets: [{ environmentId: ENV, method }],
+      });
+      registry.mount(fireTargetsAtom);
+      await renderNode(
+        <NavigationContext value={nav}>
+          <SettingsEnvironmentFilterProvider open={false}>
+            <AdaptiveWorkspaceContext value={workspaceActions}>
+              <WorkspaceTabsProvider key={`${tab}:${method}`} initialTab={tab}>
+                <WorkspaceToolbar onNewTask={startNewTask} />
+              </WorkspaceTabsProvider>
+            </AdaptiveWorkspaceContext>
+          </SettingsEnvironmentFilterProvider>
+        </NavigationContext>,
+        registry,
+      );
+      await flushMicrotasks();
+    };
+
+    await renderToolbar("threads", WS_METHODS.fireSend);
+    const threadCompose = headerRightItems.find((item) => item.label === "New chat");
+    expect(threadCompose).toBeDefined();
+    threadCompose?.onPress?.();
+    expect(startNewTask).toHaveBeenCalledTimes(1);
+    expect(appAtomRegistry.get(fireRecorderOpenAtom)).toBe(false);
+
+    await renderToolbar("mail", WS_METHODS.fireSend);
+    const mailCompose = headerRightItems.find((item) => item.label === "Fire and forget");
+    expect(mailCompose).toBeDefined();
+    mailCompose?.onPress?.();
+    expect(startNewTask).toHaveBeenCalledTimes(1);
+    expect(appAtomRegistry.get(fireRecorderOpenAtom)).toBe(true);
+    closeFireVoiceRecorder();
+
+    await renderToolbar("mail", "unavailable");
+    expect(headerRightItems.find((item) => item.label === "Fire and forget")).toBeUndefined();
+    expect(headerRightItems.find((item) => item.label === "New chat")).toBeUndefined();
   });
 });

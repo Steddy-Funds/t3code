@@ -36,6 +36,8 @@ import {
   floatingTabsBarWidth,
   floatingTabsMetrics,
 } from "./floating-workspace-tabs";
+import { openFireVoiceRecorder } from "../../fire-and-forget/fireAndForgetRuntime";
+import { useFireAvailable } from "../../fire-and-forget/fireEnvironment";
 import { useWaitingMailCount } from "../../mailbox/mailboxState";
 
 // Matches RAIL_WIDTH in the native rail.
@@ -95,6 +97,7 @@ export function AndroidWorkspaceNavigation(props: {
   const workspace = useWorkspaceTabs()!;
   const gt = useGT();
   const m = useMessages();
+  const fireAvailable = useFireAvailable();
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
   const mailCount = useWaitingMailCount();
@@ -120,6 +123,7 @@ export function AndroidWorkspaceNavigation(props: {
     hidden,
     rail ? 5 : 4,
   );
+  const mailCompose = selectedTab === "mail";
   // FloatingWorkspaceTabs starts the bar at the left inset, so a cutout narrows the room.
   const barWidth = floatingTabsBarWidth(props.paneWidth ?? window.width, insets.left);
   const metrics = floatingTabsMetrics(tabs.length, scale, fabSize, barWidth, props.fillWidth);
@@ -144,11 +148,11 @@ export function AndroidWorkspaceNavigation(props: {
         tabBadges={mailCount > 0 ? { mail: String(mailCount) } : {}}
         tabTitles={Object.fromEntries(tabs.map((tab) => [tab, m(TAB_TITLES[tab])]))}
         expandedTabTitles={{ pullRequests: gt`Pull requests` }}
-        newThreadTitle={gt`New thread`}
+        newThreadTitle={mailCompose ? gt`Fire and forget` : gt`New thread`}
         selectedTab={selectedTab}
         dark={themeAppearance === "dark"}
         textScale={scale}
-        newEnabled={connectionState.hasConnections}
+        newEnabled={mailCompose ? fireAvailable : connectionState.hasConnections}
         safeAreaTop={toolbar.paddingTop}
         safeAreaBottom={insets.bottom}
         headerHeight={toolbar.height}
@@ -184,7 +188,11 @@ export function AndroidWorkspaceNavigation(props: {
         }}
         onNewThread={() => {
           Keyboard.dismiss();
-          props.onNewThread();
+          if (mailCompose) {
+            if (fireAvailable) openFireVoiceRecorder();
+          } else {
+            props.onNewThread();
+          }
         }}
         onOverlayChange={(event) => props.onOverlayChange?.(event.nativeEvent.overlay)}
         style={

@@ -8,15 +8,20 @@ import {
 import type { EnvironmentId, MailId } from "@t3tools/contracts";
 import { Navigate, useRouter } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
-import { CircleCheckIcon, CircleFadingArrowUpIcon } from "lucide-react";
+import { CircleCheckIcon, CircleFadingArrowUpIcon, SquarePenIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { environmentCatalog } from "~/connection/catalog";
+import { openFireBox } from "~/fire/box";
+import { useFireAvailable } from "~/fire/outbox";
+import { useClientSettings } from "~/hooks/useSettings";
+import { formatSnapShotShortcutLabel } from "~/lib/snapShotShortcut";
 import { useVoiceTranscriptionDestination } from "~/speech/useEnvironmentSpeechInput";
 import { useRetainedVoiceInputSession } from "~/speech/voiceInputSession";
 import { mailboxEnvironment, type MailboxState, useMailboxState } from "~/state/mailbox";
 import { useAtomCommand } from "~/state/use-atom-command";
 
+import { Button } from "../ui/button";
 import {
   Empty,
   EmptyContent,
@@ -25,6 +30,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "../ui/empty";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useSidebarMobile, useSidebarVisibility } from "../ui/sidebar";
 import { MailListLinks, useEffectiveMailList } from "./MailAnswered";
 import { MailboxAwayNotice } from "./MailboxAwayNotice";
@@ -43,8 +49,11 @@ export function MailboxPage({
   workspaceCard?: WorkspaceMailCardTarget;
 }) {
   useRetainedVoiceInputSession(useVoiceTranscriptionDestination());
+  const gt = useGT();
   const router = useRouter();
   const mailbox = useMailboxState();
+  const fireAvailable = useFireAvailable();
+  const fireShortcut = useClientSettings((settings) => settings.snapShotShortcut);
   const { isMobile } = useSidebarMobile();
   const isSidebarVisible = useSidebarVisibility();
   const list = useEffectiveMailList(mailbox);
@@ -134,8 +143,33 @@ export function MailboxPage({
   }
   const hasWorking = working.length > 0;
   const showEmpty = newest === undefined && (isSidebarVisible || (list === "queue" && !hasWorking));
+  const fireShortcutLabel = formatSnapShotShortcutLabel(fireShortcut);
   return (
-    <MailboxShell>
+    <MailboxShell
+      header={
+        !isSidebarVisible && fireAvailable ? (
+          <>
+            <h1 className="min-w-0 flex-1 truncate text-sm font-medium">
+              <T context="mailbox">Mail</T>
+            </h1>
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={gt`Fire and forget`}
+                  onClick={(event) => openFireBox({ opener: event.currentTarget })}
+                >
+                  <SquarePenIcon />
+                </Button>
+              }
+              label={gt`Fire and forget (${{ shortcut: fireShortcutLabel }})`}
+            />
+          </>
+        ) : undefined
+      }
+    >
       {showEmpty ? (
         <NoMail
           environmentId={mailbox.environmentId}

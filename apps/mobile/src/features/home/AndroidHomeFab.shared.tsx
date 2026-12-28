@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 export function AndroidHomeFabLayout(props: {
   readonly onStartNewTask: () => void;
+  readonly composeLabel?: string;
   readonly children?: ReactNode;
   readonly sidebar?: boolean;
   readonly paneWidth?: number;

@@ -26,16 +26,18 @@ import {
 import * as Effect from "effect/Effect";
 import { mSource, msg } from "gt-react";
 import { connectionAtomRuntime } from "~/connection/runtime";
-import { getClientSettings } from "~/hooks/useSettings";
+import { getClientSettings, useClientSettings } from "~/hooks/useSettings";
 import { uploadBytes } from "~/lib/attachmentUploadQueue";
 import { appAtomRegistry, subscribeAtomChanges } from "~/rpc/atomRegistry";
 import { attachmentEnvironment } from "~/state/attachments";
+import { useEnvironments } from "~/state/environments";
 import { environmentPresentations } from "~/state/presentation";
 import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import {
   readEnvironmentScope,
   readEnvironmentScopeDenied,
   readPreparedConnection,
+  useEnvironmentsWithScope,
 } from "~/state/session";
 import type { FireTransport } from "./submission";
 
@@ -99,6 +101,21 @@ export function resolveFireEnvironmentId(
 
 export function watchFireConnections(onChange: () => void) {
   return subscribeAtomChanges(environmentPresentations.presentationsAtom, onChange);
+}
+
+export function useFireAvailable(): boolean {
+  const { environments } = useEnvironments();
+  const operableIds = useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
+  const selected = useClientSettings((settings) => settings.fireEnvironmentId);
+  const capable = environments.filter(
+    ({ environmentId, serverConfig }) =>
+      operableIds.has(environmentId) &&
+      (serverConfig?.environment.capabilities.fire === true ||
+        serverConfig?.environment.capabilities.fireDesktop === true),
+  );
+  if (capable.length === 0) return false;
+  if (selected === null) return true;
+  return capable.some(({ environmentId }) => environmentId === selected);
 }
 
 export function useFireTarget(environmentId: EnvironmentId) {

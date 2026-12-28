@@ -1,5 +1,10 @@
 import { RegistryContext } from "@effect/atom-react";
-import { MailboxStorageError, MailMessageId, type MailDetail } from "@t3tools/contracts";
+import {
+  AuthOrchestrationReadScope,
+  MailboxStorageError,
+  MailMessageId,
+  type MailDetail,
+} from "@t3tools/contracts";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -13,6 +18,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { installFireTriggers, type FireBoxRequest } from "~/fire/box";
 
 import { act, render } from "../../../test/render";
 import { SidebarProvider } from "../ui/sidebar";
@@ -882,6 +888,139 @@ describe("MailAnswered", () => {
 
       await expect.element(screen.getByText("This mail couldn't be opened")).toBeVisible();
       await expect.element(screen.getByRole("link", { name: "Mail", exact: true })).toBeVisible();
+    }
+  });
+
+  it("opens Fire and forget from the Mail compose button when available and hides it when unavailable", async () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    const openMail = mail("00000000-0000-4000-8000-000000000059", "Approve staging", {
+      state: "open",
+    });
+
+    await page.viewport(1280, 800);
+    {
+      const opened: Array<FireBoxRequest> = [];
+      const rootRoute = createRootRoute({ component: () => <Outlet /> });
+      const router = createRouter({
+        routeTree: rootRoute,
+        history: createMemoryHistory({ initialEntries: ["/mailbox"] }),
+      });
+      const stopTriggers = installFireTriggers(router, (request) => opened.push(request));
+      using _stop = { [Symbol.dispose]: stopTriggers };
+      using harness = createMailboxHarness(
+        { mails: [openMail], counts: { open: 1, incoming: 0 }, closedRevision: 0 },
+        [],
+        { fire: true },
+      );
+
+      await using screen = await render(
+        <RegistryContext.Provider value={harness.registry}>
+          <SidebarProvider defaultOpen>
+            <SidebarMailPane />
+          </SidebarProvider>
+        </RegistryContext.Provider>,
+        { router: "/mailbox" },
+      );
+
+      const compose = screen.getByRole("button", { name: "Fire and forget", exact: true });
+      await expect.element(compose).toBeVisible();
+      await userEvent.click(compose);
+      expect(opened).toHaveLength(1);
+    }
+
+    {
+      using harness = createMailboxHarness(
+        { mails: [], counts: { open: 0, incoming: 0 }, closedRevision: 0 },
+        [],
+        { fire: true },
+      );
+      await using screen = await render(
+        <RegistryContext.Provider value={harness.registry}>
+          <SidebarProvider defaultOpen>
+            <MailboxPage />
+          </SidebarProvider>
+        </RegistryContext.Provider>,
+        { router: "/mailbox" },
+      );
+
+      await expect.element(screen.getByText("Mailbox empty")).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: "Fire and forget", exact: true }).query(),
+      ).toBeNull();
+    }
+
+    await page.viewport(390, 844);
+    {
+      const opened: Array<FireBoxRequest> = [];
+      const rootRoute = createRootRoute({ component: () => <Outlet /> });
+      const router = createRouter({
+        routeTree: rootRoute,
+        history: createMemoryHistory({ initialEntries: ["/mailbox"] }),
+      });
+      const stopTriggers = installFireTriggers(router, (request) => opened.push(request));
+      using _stop = { [Symbol.dispose]: stopTriggers };
+      using harness = createMailboxHarness(
+        { mails: [openMail], counts: { open: 1, incoming: 0 }, closedRevision: 0 },
+        [],
+        { fire: true },
+      );
+
+      await using screen = await render(
+        <RegistryContext.Provider value={harness.registry}>
+          <SidebarProvider defaultOpen={false}>
+            <MailboxPage />
+          </SidebarProvider>
+        </RegistryContext.Provider>,
+        { router: "/mailbox" },
+      );
+
+      const compose = screen.getByRole("button", { name: "Fire and forget", exact: true });
+      await expect.element(compose).toBeVisible();
+      await userEvent.click(compose);
+      expect(opened).toHaveLength(1);
+    }
+
+    for (const options of [{ fire: false }, { fire: true, scopes: [AuthOrchestrationReadScope] }]) {
+      await page.viewport(1280, 800);
+      using harness = createMailboxHarness(
+        { mails: [openMail], counts: { open: 1, incoming: 0 }, closedRevision: 0 },
+        [],
+        options,
+      );
+
+      await using sidebarScreen = await render(
+        <RegistryContext.Provider value={harness.registry}>
+          <SidebarProvider defaultOpen>
+            <SidebarMailPane />
+          </SidebarProvider>
+        </RegistryContext.Provider>,
+        { router: "/mailbox" },
+      );
+      await expect
+        .element(sidebarScreen.getByRole("link", { name: /Approve staging/ }))
+        .toBeVisible();
+      expect(
+        sidebarScreen.getByRole("button", { name: "Fire and forget", exact: true }).query(),
+      ).toBeNull();
+
+      await page.viewport(390, 844);
+      await using narrowScreen = await render(
+        <RegistryContext.Provider value={harness.registry}>
+          <SidebarProvider defaultOpen={false}>
+            <MailboxPage />
+          </SidebarProvider>
+        </RegistryContext.Provider>,
+        { router: "/mailbox" },
+      );
+      await expect
+        .element(narrowScreen.getByRole("link", { name: /Approve staging/ }))
+        .toBeVisible();
+      expect(
+        narrowScreen.getByRole("button", { name: "Fire and forget", exact: true }).query(),
+      ).toBeNull();
     }
   });
 });

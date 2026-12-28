@@ -6,7 +6,8 @@ of looking through threads.
 
 Open **Mail** at the top of the sidebar on web and desktop, or choose **Open mail** in the command
 palette. The number beside **Mail** counts the mails that wait for you. **Threads** takes you back to
-where you were.
+where you were. The compose button in **Mail** opens **Fire and forget** when a connected machine
+supports it.
 
 A long first message is summarized for you. **Original message**, under the panel button at the top
 right, shows what the agent wrote.

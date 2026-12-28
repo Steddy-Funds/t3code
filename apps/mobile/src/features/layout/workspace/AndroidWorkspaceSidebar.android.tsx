@@ -18,6 +18,8 @@ import { selectedMailKey } from "../../mailbox/mailRouteParams";
 import { selectedPullRequestKey } from "../../pull-requests/pullRequestSelection";
 import { AppBar } from "../../../components/ui/AppBar";
 import { useGT } from "gt-react-native";
+import { openFireVoiceRecorder } from "../../fire-and-forget/fireAndForgetRuntime";
+import { useFireAvailable } from "../../fire-and-forget/fireEnvironment";
 import { AndroidHomeFabLayout } from "../../home/AndroidHomeFab";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 import { useAndroidWorkspaceRoot } from "./AndroidWorkspaceTabsProvider";
@@ -33,6 +35,7 @@ import { WorkspaceAppBarScope } from "../../../components/ui/WorkspaceAppBar.and
 /** The Home route in the sidebar column: the selected tab's list. */
 export function AndroidWorkspaceSidebar() {
   const gt = useGT();
+  const fireAvailable = useFireAvailable();
   const floatingTabsEnabled = useAndroidFloatingTabs();
   const controls = useWorkspaceTabControls()!;
   const selectedTab = useWorkspaceTabsSelector((state) => state.selectedTab)!;
@@ -54,8 +57,9 @@ export function AndroidWorkspaceSidebar() {
   return (
     <AndroidHomeFabLayout
       sidebar
-      disabled={coveredByPage || selectedTab === "mail"}
-      onStartNewTask={startNewTask}
+      disabled={coveredByPage || (selectedTab === "mail" && !fireAvailable)}
+      composeLabel={selectedTab === "mail" ? gt`Fire and forget` : undefined}
+      onStartNewTask={selectedTab === "mail" ? openFireVoiceRecorder : startNewTask}
     >
       <WorkspaceAppBarScope>
         <WorkspaceTabPanes

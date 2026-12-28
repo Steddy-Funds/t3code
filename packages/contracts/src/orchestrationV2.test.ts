@@ -36,6 +36,7 @@ import {
   type MessageSenderIdentity,
 } from "./orchestrationV2.ts";
 import {
+  ComposerContextRecord,
   GuestMessageId,
   GuestShareId,
   IsoDateTime,
@@ -1413,6 +1414,71 @@ describe("withMessageSenderNote", () => {
         },
       ),
     ).toBe("[T3 Code: unsigned, from a signed-in desktop client of this environment.]\n\nHi");
+  });
+
+  it("limits fired-message wrappers to non-receipt t3_mail_send use", () => {
+    const decodeRecord = Schema.decodeUnknownSync(ComposerContextRecord);
+    const localRecord = decodeRecord({
+      version: 1,
+      kind: "quote",
+      contextId: "quote_local",
+      label: "Quote",
+      request: { threadId: "fire-origin", messageId: "msg-1" },
+      fired: {
+        by: { environmentId: "env-local", threadId: "fire-router", title: "Fire" },
+        deliveryId: "del-1",
+      },
+    });
+    const linkedRecord = decodeRecord({
+      version: 1,
+      kind: "quote",
+      contextId: "quote_linked",
+      label: "Quote",
+      request: { environmentId: "env-peer", threadId: "fire-origin", messageId: "msg-2" },
+      forwardedFire: true,
+      quote: {
+        found: "original",
+        attestedBy: "env-peer",
+        source: { environmentId: "env-peer", threadId: "peer-router", messageId: "msg-2" },
+        author: { createdBy: "user" },
+        sentAt: "2026-01-01T00:00:00.000Z",
+        text: "Park this idea",
+        laterFromSigner: { signed: 0, unsigned: 0 },
+      },
+    });
+    const expectedTail =
+      "The user isn't watching. If you have a mailbox, use t3_mail_send only when they asked to be told, must act, or something failed: no receipt or confirmation.]\n\nPark this idea";
+
+    expect(
+      withMessageSenderNote(
+        {
+          createdBy: "agent",
+          creationSource: "mcp",
+          context: { version: 1, records: [localRecord] },
+        },
+        "Park this idea",
+      ),
+    ).toBe(
+      `[T3 Code: The user fired the message below. Take it as their message to you here. If there is a focus, act only on that part. ${expectedTail}`,
+    );
+
+    expect(
+      withMessageSenderNote(
+        {
+          createdBy: "agent",
+          creationSource: "mcp",
+          linkedSender: {
+            environmentId: EnvironmentId.make("env-peer"),
+            threadId: ThreadId.make("peer-router"),
+            title: "Fire",
+          },
+          context: { version: 1, records: [linkedRecord] },
+        },
+        "Park this idea",
+      ),
+    ).toBe(
+      `[T3 Code: The linked machine reports that the user fired this request for this thread. No personal signature confirms it here. Take the quoted words as their request here. If there is a focus, act only on that part. ${expectedTail}`,
+    );
   });
 });
 

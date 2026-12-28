@@ -2226,7 +2226,7 @@ describe("live mailbox conversation display and scroll-to-latest", () => {
 
     {
       const narrowConversationId = MailId.make("77777777-7777-4777-8777-777777777775");
-      using _mailbox = mailboxController.start(narrowConversationId, {
+      using mailbox = mailboxController.start(narrowConversationId, {
         body: longParagraphs("Narrow opening", 12),
         extraMessages: makeConversationHistory(8),
       });
@@ -2236,6 +2236,52 @@ describe("live mailbox conversation display and scroll-to-latest", () => {
         .closest(".overflow-y-auto") as HTMLElement;
       await vi.waitFor(() => {
         expect(pageScroller.scrollHeight).toBeGreaterThan(pageScroller.clientHeight);
+        expect(
+          pageScroller.scrollHeight - pageScroller.clientHeight - pageScroller.scrollTop,
+        ).toBeLessThanOrEqual(2);
+      });
+
+      await page.viewport(640, 480);
+      await vi.waitFor(() => {
+        expect(pageScroller.clientHeight).toBeLessThan(480);
+      });
+      const heightBefore = pageScroller.clientHeight;
+      const scrolled = new Promise<void>((resolve) =>
+        pageScroller.addEventListener("scroll", () => resolve(), { once: true }),
+      );
+      pageScroller.scrollTop = pageScroller.scrollHeight - pageScroller.clientHeight - 150;
+      await scrolled;
+      expect(
+        pageScroller.scrollHeight - pageScroller.clientHeight - pageScroller.scrollTop,
+      ).toBeGreaterThan(100);
+
+      await page.viewport(640, 600);
+      await vi.waitFor(() => {
+        expect(pageScroller.clientHeight).toBeGreaterThanOrEqual(heightBefore + 100);
+        const remaining =
+          pageScroller.scrollHeight - pageScroller.clientHeight - pageScroller.scrollTop;
+        expect(remaining).toBeGreaterThan(0);
+        expect(remaining).toBeLessThanOrEqual(80);
+      });
+
+      mailbox.update((mail) => ({
+        ...mail,
+        messages: [
+          ...mail.messages,
+          {
+            id: MailMessageId.make("77777777-7777-4777-8777-000000000104"),
+            seq: 10,
+            at: UNDO_TIME,
+            by: "agent",
+            body: "Arrived after narrow viewport height grew.",
+            files: [],
+          },
+        ],
+      }));
+      await expect
+        .element(opened.screen.getByText("Arrived after narrow viewport height grew."))
+        .toBeVisible();
+      await vi.waitFor(() => {
         expect(
           pageScroller.scrollHeight - pageScroller.clientHeight - pageScroller.scrollTop,
         ).toBeLessThanOrEqual(2);

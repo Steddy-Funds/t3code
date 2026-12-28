@@ -3474,10 +3474,11 @@ describe("mobile mailbox bundles", () => {
 
     expect(dom.textContent).not.toContain("New message");
     expect(dom.querySelector('[aria-label="Alpha wrote"]')).toBeNull();
-    await act(async () => {
-      dom.querySelector<HTMLElement>('[role="button"][aria-label="Proceed 1?, Alpha"]')!.click();
-    });
-    await flush();
+    expect(
+      dom
+        .querySelector<HTMLElement>('[role="button"][aria-label="Proceed 1?, Alpha"]')!
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
     expect(dom.textContent).toContain("Correction: do not proceed");
 
     const group2 = dom.querySelector('[role="radiogroup"][aria-label="Proceed 2?"]')!;
@@ -3549,5 +3550,99 @@ describe("mobile mailbox bundles", () => {
       noteInput.focus();
     });
     expect(scrollView.dataset.scrollY).toBe("1076");
+  });
+
+  it("auto-expands a collapsed bundle row when an agent correction arrives without replacing its question", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-auto-expand", title: "Correction check" };
+    const m1 = harness.add(
+      makeMail({
+        title: "Deploy API",
+        agent: "Alpha",
+        body: "API ready.",
+        bundle,
+        questions: [yesNoQuestion("q1", "Deploy API?")],
+      }),
+    );
+    harness.add(
+      makeMail({
+        title: "Run CI",
+        agent: "Beta",
+        body: "CI ready.",
+        bundle,
+        questions: [yesNoQuestion("q2", "Run CI?")],
+      }),
+    );
+    installBundleRpc(harness);
+
+    const dom = await renderNode(openRoute(m1.detail.id).element);
+    await flush();
+
+    const row1Toggle = () =>
+      dom.querySelector<HTMLElement>('[role="button"][aria-label="Deploy API?, Alpha"]')!;
+    expect(row1Toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(dom.textContent).not.toContain("Correction: do not proceed");
+
+    const group1 = dom.querySelector('[role="radiogroup"][aria-label="Deploy API?"]')!;
+    await act(async () => {
+      group1.querySelector<HTMLElement>('[role="radio"][aria-label="Yes"]')!.click();
+    });
+    await flush();
+    expect(row1Toggle().getAttribute("aria-expanded")).toBe("false");
+
+    await act(async () => {
+      harness.updateMail(m1.detail.id, (detail) => ({
+        ...detail,
+        messages: [
+          ...detail.messages,
+          {
+            id: nextMsgId(),
+            seq: 2,
+            at: AT,
+            by: "agent",
+            body: "Correction: do not proceed",
+            files: [],
+          },
+        ],
+      }));
+    });
+    await flush();
+
+    expect(row1Toggle().getAttribute("aria-expanded")).toBe("true");
+    expect(dom.textContent).toContain("Correction: do not proceed");
+
+    await act(async () => {
+      row1Toggle().click();
+    });
+    await flush();
+    expect(row1Toggle().getAttribute("aria-expanded")).toBe("false");
+
+    const group2 = dom.querySelector('[role="radiogroup"][aria-label="Run CI?"]')!;
+    await act(async () => {
+      group2.querySelector<HTMLElement>('[role="radio"][aria-label="Yes"]')!.click();
+    });
+    await flush();
+    expect(row1Toggle().getAttribute("aria-expanded")).toBe("false");
+
+    await act(async () => {
+      harness.updateMail(m1.detail.id, (detail) => ({
+        ...detail,
+        messages: [
+          ...detail.messages,
+          {
+            id: nextMsgId(),
+            seq: 3,
+            at: AT,
+            by: "agent",
+            body: "Second correction: hold release",
+            files: [],
+          },
+        ],
+      }));
+    });
+    await flush();
+
+    expect(row1Toggle().getAttribute("aria-expanded")).toBe("true");
+    expect(dom.textContent).toContain("Second correction: hold release");
   });
 });

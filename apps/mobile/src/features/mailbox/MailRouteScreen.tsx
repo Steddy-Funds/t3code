@@ -374,6 +374,8 @@ function MailPage(props: {
   const scrollRef = useRef<ScrollViewInstance>(null);
   const contentRef = useRef<ViewInstance>(null);
   const lastContentSizeRef = useRef({ width: 0, height: 0 });
+  const viewportHeightRef = useRef(windowHeight);
+  const lastBottomInsetRef = useRef(0);
   const stickToBottomRef = useRef(true);
   const initialScrollPendingRef = useRef(false);
   const programmaticScrollRef = useRef(false);
@@ -510,12 +512,21 @@ function MailPage(props: {
 
   const registerDraftEditor = (flush: () => void) => registerMailDraftEditor(mailRef, flush);
 
+  const recalculateOpeningStickiness = (contentHeight: number, layoutHeight: number) => {
+    if (hasConversation || contentHeight <= 0 || layoutHeight <= 0) return;
+    stickToBottomRef.current =
+      contentHeight + lastBottomInsetRef.current - ((lastOffsetYRef.current ?? 0) + layoutHeight) <=
+      MAIL_STICK_TO_BOTTOM_PX;
+  };
+
   const syncScrollPosition = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement, contentInset } = event.nativeEvent;
     initialScrollPendingRef.current = false;
     programmaticScrollRef.current = false;
     lastOffsetYRef.current = contentOffset.y;
     const bottomInset = contentInset?.bottom ?? 0;
+    lastBottomInsetRef.current = bottomInset;
+    if (layoutMeasurement.height > 0) viewportHeightRef.current = layoutMeasurement.height;
     stickToBottomRef.current =
       contentSize.height + bottomInset - (contentOffset.y + layoutMeasurement.height) <=
       MAIL_STICK_TO_BOTTOM_PX;
@@ -620,18 +631,12 @@ function MailPage(props: {
                       scrollEventThrottle={120}
                       onLayout={(event) => {
                         const nextHeight = event.nativeEvent.layout.height;
-                        if (nextHeight > 0 && Math.abs(nextHeight - viewportHeight) >= 1) {
+                        if (nextHeight <= 0) return;
+                        viewportHeightRef.current = nextHeight;
+                        if (Math.abs(nextHeight - viewportHeight) >= 1) {
                           setViewportHeight(nextHeight);
-                          if (
-                            !hasConversation &&
-                            lastOffsetYRef.current === null &&
-                            lastContentSizeRef.current.height > 0
-                          ) {
-                            stickToBottomRef.current =
-                              lastContentSizeRef.current.height - nextHeight <=
-                              MAIL_STICK_TO_BOTTOM_PX;
-                          }
                         }
+                        recalculateOpeningStickiness(lastContentSizeRef.current.height, nextHeight);
                       }}
                       onContentSizeChange={(width, height) => {
                         if (
@@ -648,9 +653,8 @@ function MailPage(props: {
                             programmaticScrollRef.current = false;
                             scrollRef.current?.scrollToEnd({ animated: false });
                           }
-                        } else if (lastOffsetYRef.current === null) {
-                          stickToBottomRef.current =
-                            height - viewportHeight <= MAIL_STICK_TO_BOTTOM_PX;
+                        } else {
+                          recalculateOpeningStickiness(height, viewportHeightRef.current);
                         }
                       }}
                       onScrollBeginDrag={() => {
@@ -670,6 +674,10 @@ function MailPage(props: {
                         if (nextBand !== scrollBand) setScrollBand(nextBand);
 
                         const bottomInset = contentInset?.bottom ?? 0;
+                        lastBottomInsetRef.current = bottomInset;
+                        if (layoutMeasurement.height > 0) {
+                          viewportHeightRef.current = layoutMeasurement.height;
+                        }
                         const nearBottom =
                           contentSize.height +
                             bottomInset -

@@ -461,6 +461,7 @@ export function useMailBundle(
   const composerTextRef = useRef("");
   const loadedMailIdsRef = useRef<ReadonlySet<MailId>>(new Set());
   const syncedMailIdsRef = useRef<Set<MailId>>(new Set());
+  const observedAgentSeqByMailRef = useRef<Map<MailId, number>>(new Map());
   const composerLimitRejectedRef = useRef(false);
   const rowBridgesRef = useRef<Map<MailId, BundleRowBridge>>(new Map());
   const mountedRef = useRef(true);
@@ -660,6 +661,38 @@ export function useMailBundle(
     storedRowActions,
     detailResults,
     bundle.mails,
+  ]);
+
+  const expandRowsOnNewAgentMessage = useStableCallback(() => {
+    const present = new Set(mailIds);
+    for (const mailId of observedAgentSeqByMailRef.current.keys()) {
+      if (!present.has(mailId)) observedAgentSeqByMailRef.current.delete(mailId);
+    }
+    const toExpand: Array<MailId> = [];
+    for (const row of rows) {
+      if (row.detail === null) continue;
+      const mailId = row.summary.id;
+      const current = newestAgentSeq(row.detail.messages);
+      const previous = observedAgentSeqByMailRef.current.get(mailId);
+      observedAgentSeqByMailRef.current.set(mailId, current);
+      if (previous !== undefined && current > previous) {
+        toExpand.push(mailId);
+      }
+    }
+    if (toExpand.length > 0) {
+      setExpandedMailIds((before) => {
+        if (toExpand.every((mailId) => before.has(mailId))) return before;
+        const next = new Set(before);
+        for (const mailId of toExpand) next.add(mailId);
+        return next;
+      });
+    }
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expands collapsed bundle rows when a newer agent message arrives so new messages stay live without a reveal gate
+  useLayoutEffect(expandRowsOnNewAgentMessage, [
+    expandRowsOnNewAgentMessage,
+    detailResults,
+    mailIdsKey,
   ]);
 
   const syncLoadedRows = useStableCallback(() => {
@@ -1393,14 +1426,6 @@ export function useMailBundle(
         }
       }
 
-      const stale = rows.find(
-        (row) => row.detail !== null && row.seen < newestAgentSeq(row.detail.messages),
-      );
-      if (stale?.detail !== null && stale !== undefined) {
-        reportMovedOn(stale.summary.id);
-        return;
-      }
-
       const built = buildBundleReplyEntries(latestSources, plan?.answersByMailId);
       if (!built.ok) {
         const row = rows[built.rowIndex];
@@ -1472,13 +1497,6 @@ export function useMailBundle(
       }
     }
     if (!takesDone) return;
-    const stale = rows.find(
-      (row) => row.detail !== null && row.seen < newestAgentSeq(row.detail.messages),
-    );
-    if (stale?.detail !== null && stale !== undefined) {
-      reportMovedOn(stale.summary.id);
-      return;
-    }
     clearBlocker();
     settle(
       await finishMailBatch({

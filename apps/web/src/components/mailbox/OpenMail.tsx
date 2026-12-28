@@ -329,7 +329,8 @@ function MailPage({
     const content = conversationContentRef.current;
     const pane = conversationScrollRef.current;
     const article = articleRef.current;
-    const target = content ?? pane ?? article;
+    const page = pageScrollRef.current;
+    const target = content ?? pane ?? article ?? page;
     if (target === null) return;
     const view = target.ownerDocument.defaultView ?? window;
     if (typeof view.ResizeObserver !== "function") return;
@@ -341,6 +342,7 @@ function MailPage({
       if (scroller === null) return;
       if (hasConversation) {
         if (stickToBottomRef.current) scroller.scrollTop = scroller.scrollHeight;
+        else stickToBottomRef.current = isNearBottom(scroller);
       } else {
         stickToBottomRef.current = isNearBottom(scroller);
       }
@@ -348,6 +350,7 @@ function MailPage({
     if (content !== null) observer.observe(content);
     if (pane !== null) observer.observe(pane);
     if (article !== null) observer.observe(article);
+    if (page !== null) observer.observe(page);
     return () => observer.disconnect();
   }, [showingMailPage, hasConversation]);
   const handleConversationScroll = (target: HTMLDivElement) => {

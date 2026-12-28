@@ -73,7 +73,11 @@ const emptySnapshot: MailboxSnapshot = {
 
 const decodeServerConfig = Schema.decodeSync(ServerConfig);
 
-function makeTestServerConfig(mailboxDelay: boolean): ServerConfig {
+function makeTestServerConfig(
+  mailboxDelay: boolean,
+  fire: boolean,
+  fireDesktop: boolean,
+): ServerConfig {
   return {
     ...decodeServerConfig({
       environment: {
@@ -86,6 +90,8 @@ function makeTestServerConfig(mailboxDelay: boolean): ServerConfig {
           repositoryIdentity: true,
           mailbox: true,
           ...(mailboxDelay ? { mailboxDelay: true } : {}),
+          ...(fire ? { fire: true } : {}),
+          ...(fireDesktop ? { fireDesktop: true } : {}),
         },
       },
       auth: {
@@ -125,6 +131,8 @@ export type MailboxGetTestError = MailNotFoundError | MailboxError | RpcClientEr
 
 export interface MailboxHarnessOptions {
   readonly mailboxDelay?: boolean;
+  readonly fire?: boolean;
+  readonly fireDesktop?: boolean;
   readonly scopes?: ReadonlyArray<string>;
   readonly onDelay?: (input: MailDelayInput) => Effect.Effect<void, MailboxDelayTestError>;
   readonly onGet?: (input: MailInput) => Effect.Effect<MailDetail, MailboxGetTestError>;
@@ -143,7 +151,11 @@ export function createMailboxHarness(
 ) {
   showMailQueue();
   clearHeldMails();
-  const testServerConfig = makeTestServerConfig(options.mailboxDelay ?? true);
+  const testServerConfig = makeTestServerConfig(
+    options.mailboxDelay ?? true,
+    options.fire ?? false,
+    options.fireDesktop ?? false,
+  );
   let currentSnapshot: MailboxSnapshot = { ...emptySnapshot, ...initialSnapshot };
   const subscribers = new Set<Queue.Queue<MailboxSnapshot>>();
   const closedRequests: Array<MailClosedInput> = [];

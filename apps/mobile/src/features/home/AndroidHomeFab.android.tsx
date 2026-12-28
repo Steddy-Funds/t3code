@@ -116,8 +116,9 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
       </WorkspaceTabsContext>
       {showFab ? (
         <ScrollComposeButton
-          key={`${appearance.baseFontSize}:${fontScale}:${floatingWidth}`}
+          key={`${appearance.baseFontSize}:${fontScale}:${floatingWidth}:${props.composeLabel ?? ""}`}
           size={size}
+          label={props.composeLabel}
           expanded={floatingTabsEnabled ? false : expanded}
           onPress={props.onStartNewTask}
           className="absolute"

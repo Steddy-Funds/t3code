@@ -1,16 +1,24 @@
 import { mailQueue } from "@t3tools/client-runtime/state/mailbox";
 import { type MailId, THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useGT } from "gt-react";
+import { SquarePenIcon } from "lucide-react";
+import { type MouseEvent as ReactMouseEvent, useEffect } from "react";
 
+import { openFireBox } from "~/fire/box";
 import { FireAttentionRow } from "~/fire/list/FireAttentionRow";
+import { useFireAvailable } from "~/fire/outbox";
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
+import { useClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { formatSnapShotShortcutLabel } from "~/lib/snapShotShortcut";
 import { isModelPickerOpen } from "~/modelPickerVisibility";
 import { registerCommands } from "~/shortcuts/dispatcher";
 import { useMailboxState } from "~/state/mailbox";
 
 import { useCustomSnoozeRequest } from "../customSnoozeDialogStore";
+import { SidebarHeaderIconButton } from "../sidebar/SidebarThreadHeader";
+import { useSidebarMobile } from "../ui/sidebar";
 import { useVisibleMailIds } from "./MailAnswered";
 import { MailQueue, useOpenMailId } from "./MailQueue";
 import { leadMailIdForOpenMail } from "@t3tools/client-runtime/state/mailBundle";
@@ -26,10 +34,19 @@ const takesKeys = (event: KeyboardEvent): boolean =>
   !event.repeat && !isCommandPaletteOpen() && !isModelPickerOpen() && !isDialogOpen();
 
 export function SidebarMailPane() {
+  const gt = useGT();
   const mailbox = useMailboxState();
   const openMailId = useOpenMailId();
   const navigate = useNavigate();
   const mailIds = useVisibleMailIds(mailbox);
+  const fireAvailable = useFireAvailable();
+  const fireShortcut = useClientSettings((settings) => settings.snapShotShortcut);
+  const { isMobile, setOpenMobile } = useSidebarMobile();
+  const fireShortcutLabel = formatSnapShotShortcutLabel(fireShortcut);
+  const handleComposeFire = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    if (isMobile) setOpenMobile(false);
+    openFireBox({ opener: event.currentTarget });
+  };
 
   const open = useStableCallback((event: KeyboardEvent, mailId: MailId | undefined) => {
     event.preventDefault();
@@ -75,8 +92,19 @@ export function SidebarMailPane() {
 
   return (
     <>
-      <div className="shrink-0 px-(--sidebar-content-inset) pt-2 empty:hidden">
+      <div className="flex shrink-0 flex-col gap-1 px-(--sidebar-content-inset) pt-(--sidebar-content-inset) empty:hidden">
         <FireAttentionRow />
+        {fireAvailable ? (
+          <div className="flex items-center justify-end">
+            <SidebarHeaderIconButton
+              label={gt`Fire and forget`}
+              tooltip={gt`Fire and forget (${{ shortcut: fireShortcutLabel }})`}
+              onClick={handleComposeFire}
+            >
+              <SquarePenIcon />
+            </SidebarHeaderIconButton>
+          </div>
+        ) : null}
       </div>
       <MailQueue />
     </>

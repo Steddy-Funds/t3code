@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operations/projects";
 import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
 import { type EnvironmentId, WS_METHODS } from "@t3tools/contracts";
@@ -13,6 +14,7 @@ import { environmentThreadShells } from "../../state/threads";
 import { workspaceConnections } from "../../state/workspace";
 import { latestThreadEnvironmentIds } from "../prompt-links/prompt-link-model";
 import {
+  fireTargetStatus,
   resolveFireTarget,
   type FireMachine,
   type FireQueueTarget,
@@ -90,4 +92,8 @@ export function pickFireTarget(pinned?: FireQueueTarget): FireQueueTarget | null
     latestThreadEnvironmentIds(appAtomRegistry.get(environmentThreadShells.threadShellsAtom)),
   );
   return typeof choice === "string" ? null : choice;
+}
+
+export function useFireAvailable(): boolean {
+  return useAtomValue(fireTargetsAtom, (targets) => fireTargetStatus(targets) === "ready");
 }

@@ -1,6 +1,6 @@
 import * as NodeModule from "node:module";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { act, createElement, useContext, useState, type ReactNode } from "react";
+import { act, createElement, useContext, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { AndroidHomeFabLayout } from "../../home/AndroidHomeFab.android";
@@ -77,8 +77,11 @@ const mocks = vi.hoisted(() => ({
   split: false,
   floating: false,
   keyboardShowing: false,
+  fireAvailable: true,
   state: undefined as WorkspaceTabsState | undefined,
   openWorkspaceTab: (_tab: string) => {},
+  startNewTask: () => {},
+  openFireVoiceRecorder: () => {},
   backListeners: new Set<() => boolean>(),
   renderedViews: [] as Array<{
     readonly className?: string;
@@ -86,6 +89,7 @@ const mocks = vi.hoisted(() => ({
   }>,
   renderedPressables: [] as Array<{
     readonly accessibilityLabel?: string;
+    readonly onPress?: () => void;
     readonly style: Record<string, unknown>;
   }>,
 }));
@@ -135,6 +139,13 @@ vi.mock("../../../components/ui/NativeThemeHost.android", () => ({
 vi.mock("../../../state/workspace", () => ({
   useWorkspaceState: () => ({ state: { hasConnections: true } }),
 }));
+vi.mock("../../home/AndroidHomeFab", async () => await import("../../home/AndroidHomeFab.android"));
+vi.mock("../../fire-and-forget/fireEnvironment", () => ({
+  useFireAvailable: () => mocks.fireAvailable,
+}));
+vi.mock("../../fire-and-forget/fireAndForgetRuntime", () => ({
+  openFireVoiceRecorder: () => mocks.openFireVoiceRecorder(),
+}));
 vi.mock("react-native", () => ({
   BackHandler: {
     addEventListener: (_event: string, listener: () => boolean) => {
@@ -146,26 +157,36 @@ vi.mock("react-native", () => ({
   Keyboard: { dismiss: () => undefined },
   Pressable: (props: {
     readonly accessibilityLabel?: string;
+    readonly onPress?: () => void;
     readonly style?: unknown;
     readonly children?: ReactNode;
   }) => {
     mocks.renderedPressables.push({
       accessibilityLabel: props.accessibilityLabel,
+      onPress: props.onPress,
       style: flattenStyle(props.style),
     });
-    return createElement("button", null, props.children);
+    return createElement("button", { onClick: props.onPress }, props.children);
   },
   StyleSheet: { absoluteFill: {}, create: <T>(styles: T) => styles },
   useWindowDimensions: () => ({ width: 400, height: 800, fontScale: 1 }),
   View: (props: {
     readonly className?: string;
     readonly style?: unknown;
+    readonly onLayout?: (event: {
+      readonly nativeEvent: {
+        readonly layout: { readonly width: number; readonly height: number };
+      };
+    }) => void;
     readonly children?: ReactNode;
   }) => {
     mocks.renderedViews.push({
       className: props.className,
       style: flattenStyle(props.style),
     });
+    useEffect(() => {
+      props.onLayout?.({ nativeEvent: { layout: { width: 400, height: 800 } } });
+    }, []);
     return createElement("div", null, props.children);
   },
 }));
@@ -180,7 +201,7 @@ vi.mock("react-native-safe-area-context", async () => {
 vi.mock("../AdaptiveWorkspaceLayout", () => ({
   useAdaptiveWorkspaceLayout: () => ({
     layout: { usesSplitView: mocks.split },
-    startNewTask: () => undefined,
+    startNewTask: () => mocks.startNewTask(),
   }),
 }));
 vi.mock("@react-navigation/native", () => ({ useIsFocused: () => true }));
@@ -244,8 +265,11 @@ function setup(split: boolean, floating: boolean, state = selected("usage")) {
   mocks.split = split;
   mocks.floating = floating;
   mocks.keyboardShowing = false;
+  mocks.fireAvailable = true;
   mocks.state = state;
   mocks.openWorkspaceTab = () => undefined;
+  mocks.startNewTask = () => undefined;
+  mocks.openFireVoiceRecorder = () => undefined;
   mocks.backListeners.clear();
   mocks.renderedViews.length = 0;
   mocks.renderedPressables.length = 0;
@@ -393,4 +417,61 @@ it("hides the Android compose FAB while the soft keyboard is visible without dro
   expect(mocks.renderedPressables).toHaveLength(0);
   expect(observedClearance).toBe(expectedClearance);
   expect(observedBottomInset).toBe(expectedClearance);
+});
+
+it("wires the Android Mail compose FAB to Fire and forget when available, hides it when unavailable, and keeps Threads starting a new thread", async () => {
+  const newTasks = vi.fn();
+  const openedFire = vi.fn();
+
+  {
+    using _actEnvironment = setup(false, false, selected("threads"));
+    mocks.startNewTask = newTasks;
+    mocks.openFireVoiceRecorder = openedFire;
+    const root = createRoot(document.createElement("div"));
+    using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+    await act(async () => root.render(createElement(WorkspaceRootScreen)));
+
+    const threadFab = mocks.renderedPressables.find(
+      (pressable) => pressable.accessibilityLabel === "New thread",
+    );
+    expect(threadFab).toBeDefined();
+    threadFab?.onPress?.();
+    expect(newTasks).toHaveBeenCalledTimes(1);
+    expect(openedFire).toHaveBeenCalledTimes(0);
+  }
+
+  {
+    using _actEnvironment = setup(false, false, selected("mail"));
+    mocks.fireAvailable = true;
+    mocks.startNewTask = newTasks;
+    mocks.openFireVoiceRecorder = openedFire;
+    const root = createRoot(document.createElement("div"));
+    using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+    await act(async () => root.render(createElement(WorkspaceRootScreen)));
+
+    const mailFab = mocks.renderedPressables.find(
+      (pressable) => pressable.accessibilityLabel === "Fire and forget",
+    );
+    expect(mailFab).toBeDefined();
+    mailFab?.onPress?.();
+    expect(newTasks).toHaveBeenCalledTimes(1);
+    expect(openedFire).toHaveBeenCalledTimes(1);
+  }
+
+  {
+    using _actEnvironment = setup(false, false, selected("mail"));
+    mocks.fireAvailable = false;
+    const root = createRoot(document.createElement("div"));
+    using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+    await act(async () => root.render(createElement(WorkspaceRootScreen)));
+
+    expect(
+      mocks.renderedPressables.find(
+        (pressable) => pressable.accessibilityLabel === "Fire and forget",
+      ),
+    ).toBeUndefined();
+    expect(
+      mocks.renderedPressables.find((pressable) => pressable.accessibilityLabel === "New thread"),
+    ).toBeUndefined();
+  }
 });

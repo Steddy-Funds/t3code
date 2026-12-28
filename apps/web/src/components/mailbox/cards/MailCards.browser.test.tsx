@@ -439,9 +439,14 @@ it("renders a workspace document card with back navigation to the mail", async (
   await page.viewport(1280, 800);
   using _assets = stubAssets();
   const onReply = vi.fn<(reply: MailReply) => void>();
-  await using screen = await render(<Subject onReply={onReply} workspaceCardId="spec" />, {
-    router: `/mailbox/${mailId}/1/spec`,
-  });
+  await using screen = await render(
+    <SidebarProvider>
+      <Subject onReply={onReply} workspaceCardId="spec" />
+    </SidebarProvider>,
+    {
+      router: `/mailbox/${mailId}/1/spec`,
+    },
+  );
 
   await expect.element(screen.getByText("1. Encoding Rules")).toBeVisible();
   await expect.element(screen.getByText("Prepend UTF-8 BOM for Excel.")).toBeVisible();

@@ -1,14 +1,19 @@
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { WifiOffIcon } from "lucide-react";
+import { SquarePenIcon, WifiOffIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { isElectron } from "~/env";
+import { openFireBox } from "~/fire/box";
+import { useFireAvailable } from "~/fire/outbox";
+import { useClientSettings } from "~/hooks/useSettings";
+import { formatSnapShotShortcutLabel } from "~/lib/snapShotShortcut";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
-import { SidebarInset } from "../ui/sidebar";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { SidebarInset, useSidebarVisibility } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 
@@ -22,6 +27,10 @@ export function MailboxShell({
   children: ReactNode;
 }) {
   const gt = useGT();
+  const isSidebarVisible = useSidebarVisibility();
+  const fireAvailable = useFireAvailable();
+  const fireShortcut = useClientSettings((settings) => settings.snapShotShortcut);
+  const fireShortcutLabel = formatSnapShotShortcutLabel(fireShortcut);
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div
@@ -31,10 +40,28 @@ export function MailboxShell({
       >
         <WorkspacePageHeader electron={isElectron}>
           {header ?? (
-            <h1 className="truncate text-sm font-medium">
+            <h1 className="min-w-0 flex-1 truncate text-sm font-medium">
               <T context="mailbox">Mail</T>
             </h1>
           )}
+          {!isSidebarVisible && fireAvailable ? (
+            <div className="ms-auto shrink-0">
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={gt`Fire and forget`}
+                    onClick={(event) => openFireBox({ opener: event.currentTarget })}
+                  >
+                    <SquarePenIcon />
+                  </Button>
+                }
+                label={gt`Fire and forget (${{ shortcut: fireShortcutLabel }})`}
+              />
+            </div>
+          ) : null}
         </WorkspacePageHeader>
         {children}
       </div>

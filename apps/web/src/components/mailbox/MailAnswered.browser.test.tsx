@@ -983,7 +983,11 @@ describe("MailAnswered", () => {
       expect(opened).toHaveLength(1);
     }
 
-    for (const options of [{ fire: false }, { fire: true, scopes: [AuthOrchestrationReadScope] }]) {
+    for (const options of [
+      { fire: false },
+      { fire: false, fireDesktop: true },
+      { fire: true, scopes: [AuthOrchestrationReadScope] },
+    ]) {
       await page.viewport(1280, 800);
       using harness = createMailboxHarness(
         { mails: [openMail], counts: { open: 1, incoming: 0 }, closedRevision: 0 },
@@ -1021,6 +1025,123 @@ describe("MailAnswered", () => {
       expect(
         narrowScreen.getByRole("button", { name: "Fire and forget", exact: true }).query(),
       ).toBeNull();
+    }
+  });
+
+  it("keeps the Fire and forget compose button reachable on mail and bundle detail views when the sidebar is collapsed or on narrow web, without duplicating it when expanded", async () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    const openMail = mail("00000000-0000-4000-8000-000000000060", "Approve staging", {
+      state: "open",
+    });
+    const bundleLead = mail(
+      "00000000-0000-4000-8000-000000000061",
+      "Cart totals",
+      { state: "open" },
+      { bundle: { id: "checkout", title: "Checkout" } },
+    );
+    const bundleSecond = mail(
+      "00000000-0000-4000-8000-000000000062",
+      "Tax rules",
+      { state: "open" },
+      { bundle: { id: "checkout", title: "Checkout" } },
+    );
+
+    const opened: Array<FireBoxRequest> = [];
+    const rootRoute = createRootRoute({ component: () => <Outlet /> });
+    const router = createRouter({
+      routeTree: rootRoute,
+      history: createMemoryHistory({ initialEntries: ["/mailbox"] }),
+    });
+    const stopTriggers = installFireTriggers(router, (request) => opened.push(request));
+    using _stop = { [Symbol.dispose]: stopTriggers };
+    using harness = createMailboxHarness(
+      {
+        mails: [openMail, bundleLead, bundleSecond],
+        counts: { open: 3, incoming: 0 },
+        closedRevision: 0,
+      },
+      [],
+      { fire: true },
+    );
+
+    await page.viewport(1280, 800);
+    {
+      await using screen = await render(
+        <RegistryContext.Provider value={harness.registry}>
+          <SidebarProvider defaultOpen={false}>
+            <MailboxPage mailId={openMail.id} />
+          </SidebarProvider>
+        </RegistryContext.Provider>,
+        { router: `/mailbox/${openMail.id}` },
+      );
+
+      await expect.element(screen.getByText("Check the release notes.")).toBeVisible();
+      const compose = screen.getByRole("button", { name: "Fire and forget", exact: true });
+      await expect.element(compose).toBeVisible();
+      await userEvent.click(compose);
+      expect(opened).toHaveLength(1);
+    }
+
+    {
+      await using screen = await render(
+        <RegistryContext.Provider value={harness.registry}>
+          <SidebarProvider defaultOpen={false}>
+            <MailboxPage mailId={bundleLead.id} />
+          </SidebarProvider>
+        </RegistryContext.Provider>,
+        { router: `/mailbox/${bundleLead.id}` },
+      );
+
+      await expect
+        .element(screen.getByRole("heading", { level: 1, name: "Checkout" }))
+        .toBeVisible();
+      const compose = screen.getByRole("button", { name: "Fire and forget", exact: true });
+      await expect.element(compose).toBeVisible();
+      await userEvent.click(compose);
+      expect(opened).toHaveLength(2);
+    }
+
+    for (const mailId of [openMail.id, bundleLead.id]) {
+      await using screen = await render(
+        <RegistryContext.Provider value={harness.registry}>
+          <SidebarProvider defaultOpen>
+            <MailboxPage mailId={mailId} />
+          </SidebarProvider>
+        </RegistryContext.Provider>,
+        { router: `/mailbox/${mailId}` },
+      );
+
+      await expect
+        .element(
+          mailId === openMail.id
+            ? screen.getByText("Check the release notes.")
+            : screen.getByRole("heading", { level: 1, name: "Checkout" }),
+        )
+        .toBeVisible();
+      expect(
+        screen.getByRole("button", { name: "Fire and forget", exact: true }).query(),
+      ).toBeNull();
+    }
+
+    await page.viewport(390, 844);
+    for (const [index, mailId] of [openMail.id, bundleLead.id].entries()) {
+      await using screen = await render(
+        <RegistryContext.Provider value={harness.registry}>
+          <SidebarProvider defaultOpen={false}>
+            <MailboxPage mailId={mailId} />
+          </SidebarProvider>
+        </RegistryContext.Provider>,
+        { router: `/mailbox/${mailId}` },
+      );
+
+      await expect.element(screen.getByRole("link", { name: "Mail", exact: true })).toBeVisible();
+      const compose = screen.getByRole("button", { name: "Fire and forget", exact: true });
+      await expect.element(compose).toBeVisible();
+      await userEvent.click(compose);
+      expect(opened).toHaveLength(3 + index);
     }
   });
 });

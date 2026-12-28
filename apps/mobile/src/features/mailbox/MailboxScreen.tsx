@@ -41,6 +41,7 @@ import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useFabScroll } from "../home/FabScrollContext";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useWorkspaceTabControls } from "../layout/workspace/WorkspaceTabsContext";
 import { openSettings } from "../settings/settings-navigation";
@@ -82,6 +83,7 @@ export function MailboxScreen(props: {
     mailbox.state === "ready" && supportsDelay ? mailDelayedCount(mailbox.view.mails) : 0;
   if (list === "delayed" && mailbox.state === "ready" && delayedCount === 0) setList("waiting");
   const workspace = useWorkspaceTabControls();
+  const onFabScroll = useFabScroll();
   const insets = useSafeAreaInsets();
   const changeList = (next: MailList) => {
     setList(next);
@@ -125,6 +127,8 @@ export function MailboxScreen(props: {
         alwaysBounceVertical
         showsVerticalScrollIndicator={Platform.OS !== "android"}
         contentInsetAdjustmentBehavior="automatic"
+        onScroll={onFabScroll}
+        scrollEventThrottle={16}
         contentContainerStyle={{
           flexGrow: 1,
           paddingTop: 12,

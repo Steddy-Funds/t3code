@@ -109,9 +109,7 @@ export function useFireAvailable(): boolean {
   const selected = useClientSettings((settings) => settings.fireEnvironmentId);
   const capable = environments.filter(
     ({ environmentId, serverConfig }) =>
-      operableIds.has(environmentId) &&
-      (serverConfig?.environment.capabilities.fire === true ||
-        serverConfig?.environment.capabilities.fireDesktop === true),
+      operableIds.has(environmentId) && serverConfig?.environment.capabilities.fire === true,
   );
   if (capable.length === 0) return false;
   if (selected === null) return true;

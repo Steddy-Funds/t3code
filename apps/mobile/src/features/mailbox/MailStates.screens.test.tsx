@@ -63,6 +63,7 @@ import {
   fireRecorderOpenAtom,
 } from "../fire-and-forget/fireAndForgetRuntime";
 import { fireTargetsAtom } from "../fire-and-forget/fireEnvironment";
+import { FabScrollContext } from "../home/FabScrollContext";
 import { AdaptiveWorkspaceContext } from "../layout/adaptive-workspace-context";
 import { WorkspaceTabsProvider } from "../layout/workspace/WorkspaceTabsContext";
 import { WorkspaceToolbar } from "../layout/workspace/WorkspaceToolbar";
@@ -2751,6 +2752,35 @@ describe("MailRouteScreen policy-only stay-open and combined card/doc/text/polic
     await renderToolbar("mail", "unavailable");
     expect(headerRightItems.find((item) => item.label === "Fire and forget")).toBeUndefined();
     expect(headerRightItems.find((item) => item.label === "New chat")).toBeUndefined();
+  });
+
+  it("forwards MailboxScreen scroll events to FabScrollContext so the Android FAB collapses on scroll", async () => {
+    const onFabScroll = vi.fn();
+    const registry = makeRegistry();
+    const nav = makeTestNavigation();
+    const dom = await renderNode(
+      <FabScrollContext value={onFabScroll}>
+        <NavigationContext value={nav}>
+          <MailboxScreen />
+        </NavigationContext>
+      </FabScrollContext>,
+      registry,
+    );
+    await flushMicrotasks();
+
+    const scrollView = dom.querySelector<HTMLElement>("[data-scroll-view]");
+    expect(scrollView).not.toBeNull();
+    const detail = {
+      contentOffset: { x: 0, y: 120 },
+      contentSize: { width: 390, height: 1400 },
+      layoutMeasurement: { width: 390, height: 600 },
+    };
+    await act(async () => {
+      scrollView!.dispatchEvent(new CustomEvent("t3-scroll", { detail }));
+    });
+
+    expect(onFabScroll).toHaveBeenCalledTimes(1);
+    expect(onFabScroll).toHaveBeenCalledWith({ nativeEvent: detail });
   });
 });
 

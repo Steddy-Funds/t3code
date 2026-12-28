@@ -11,7 +11,7 @@ import {
   type MailReply,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { ArrowDownIcon, ArrowUpIcon, FileIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, FileIcon, XIcon } from "lucide-react";
 import { type ClipboardEvent, type KeyboardEvent, type ReactNode, useRef } from "react";
 
 import { useAssetUrlState } from "~/assets/assetUrls";
@@ -194,14 +194,6 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
 
   return (
     <div className="flex flex-col gap-2">
-      {control.waiting.length > 0 ? (
-        <div className="flex justify-center">
-          <Button size="sm-pill" variant="glass" onClick={control.showWaiting}>
-            <ArrowDownIcon />
-            {gt`${{ agent }} wrote`}
-          </Button>
-        </div>
-      ) : null}
       <ComposerActionRow
         actions={[...chips.map(({ action }) => action), ...(takesDone ? [done] : [])]}
         clock={readerClock(timestampFormat)}

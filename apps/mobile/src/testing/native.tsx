@@ -23,6 +23,13 @@ type LayoutRect = {
 
 type ScrollEventDetail = {
   readonly contentOffset: { readonly x: number; readonly y: number };
+  readonly contentSize?: { readonly width: number; readonly height: number };
+  readonly contentInset?: {
+    readonly top?: number;
+    readonly right?: number;
+    readonly bottom?: number;
+    readonly left?: number;
+  };
   readonly layoutMeasurement: { readonly width: number; readonly height: number };
 };
 
@@ -38,6 +45,7 @@ type HostProps = {
   readonly onAccessibilityAction?: (event: {
     readonly nativeEvent: { readonly actionName: string };
   }) => void;
+  readonly onContentSizeChange?: (width: number, height: number) => void;
   readonly onLayout?: (event: { readonly nativeEvent: { readonly layout: LayoutRect } }) => void;
   readonly onLongPress?: () => void;
   readonly onMomentumScrollEnd?: (event: { readonly nativeEvent: ScrollEventDetail }) => void;
@@ -45,6 +53,9 @@ type HostProps = {
     readonly nativeEvent: { readonly locationX: number; readonly locationY: number };
   }) => void;
   readonly onPressIn?: () => void;
+  readonly onScroll?: (event: { readonly nativeEvent: ScrollEventDetail }) => void;
+  readonly onScrollBeginDrag?: () => void;
+  readonly onScrollEndDrag?: (event: { readonly nativeEvent: ScrollEventDetail }) => void;
   readonly ref?: Ref<HTMLElement>;
   readonly selectable?: boolean;
   readonly testID?: string;
@@ -77,7 +88,13 @@ function attachHostRef(
   ref: Ref<HTMLElement> | undefined,
   onLayout: HostProps["onLayout"],
   asScrollView: boolean,
-  onMomentumScrollEnd?: HostProps["onMomentumScrollEnd"],
+  scrollCallbacks?: {
+    readonly onMomentumScrollEnd?: HostProps["onMomentumScrollEnd"];
+    readonly onScroll?: HostProps["onScroll"];
+    readonly onScrollBeginDrag?: HostProps["onScrollBeginDrag"];
+    readonly onScrollEndDrag?: HostProps["onScrollEndDrag"];
+    readonly onContentSizeChange?: HostProps["onContentSizeChange"];
+  },
 ) {
   const cleanups: Array<() => void> = [];
   if (element !== null) {
@@ -122,14 +139,40 @@ function attachHostRef(
       element.scrollTo = scrollTo as HTMLDivElement["scrollTo"];
       (element as HTMLDivElement & { scrollToEnd?: () => void }).scrollToEnd = () => {
         element.dataset.scrolledToEnd = "true";
+        element.dataset.scrollToEndCount = String(
+          Number(element.dataset.scrollToEndCount ?? "0") + 1,
+        );
       };
-      if (onMomentumScrollEnd !== undefined) {
-        const scrollHandler = (event: Event) => {
+      const bindScrollDetail = (
+        eventName: string,
+        callback: ((event: { readonly nativeEvent: ScrollEventDetail }) => void) | undefined,
+      ) => {
+        if (callback === undefined) return;
+        const handler = (event: Event) => {
           const detail = (event as CustomEvent<ScrollEventDetail>).detail;
-          if (detail !== undefined) onMomentumScrollEnd({ nativeEvent: detail });
+          if (detail !== undefined) callback({ nativeEvent: detail });
         };
-        element.addEventListener("t3-momentum-scroll-end", scrollHandler);
-        cleanups.push(() => element.removeEventListener("t3-momentum-scroll-end", scrollHandler));
+        element.addEventListener(eventName, handler);
+        cleanups.push(() => element.removeEventListener(eventName, handler));
+      };
+      bindScrollDetail("t3-momentum-scroll-end", scrollCallbacks?.onMomentumScrollEnd);
+      bindScrollDetail("t3-scroll", scrollCallbacks?.onScroll);
+      bindScrollDetail("t3-scroll-end-drag", scrollCallbacks?.onScrollEndDrag);
+      if (scrollCallbacks?.onScrollBeginDrag !== undefined) {
+        const handler = () => scrollCallbacks.onScrollBeginDrag?.();
+        element.addEventListener("t3-scroll-begin-drag", handler);
+        cleanups.push(() => element.removeEventListener("t3-scroll-begin-drag", handler));
+      }
+      if (scrollCallbacks?.onContentSizeChange !== undefined) {
+        const handler = (event: Event) => {
+          const detail = (event as CustomEvent<{ readonly width: number; readonly height: number }>)
+            .detail;
+          if (detail !== undefined) {
+            scrollCallbacks.onContentSizeChange?.(detail.width, detail.height);
+          }
+        };
+        element.addEventListener("t3-content-size-change", handler);
+        cleanups.push(() => element.removeEventListener("t3-content-size-change", handler));
       }
     }
     if (onLayout !== undefined) {
@@ -171,12 +214,30 @@ export function ScrollView(
     readonly refreshControl?: ReactNode;
   },
 ) {
-  const { keyboardShouldPersistTaps, ref, onLayout, onMomentumScrollEnd, refreshControl, ...rest } =
-    props;
+  const {
+    keyboardShouldPersistTaps,
+    ref,
+    onLayout,
+    onMomentumScrollEnd,
+    onScroll,
+    onScrollBeginDrag,
+    onScrollEndDrag,
+    onContentSizeChange,
+    refreshControl,
+    ...rest
+  } = props;
   return (
     <div
       {...hostAttributes(rest)}
-      ref={(element) => attachHostRef(element, ref, onLayout, true, onMomentumScrollEnd)}
+      ref={(element) =>
+        attachHostRef(element, ref, onLayout, true, {
+          onMomentumScrollEnd,
+          onScroll,
+          onScrollBeginDrag,
+          onScrollEndDrag,
+          onContentSizeChange,
+        })
+      }
       data-scroll-view=""
       data-keyboard-persist-taps={
         keyboardShouldPersistTaps === undefined ? undefined : String(keyboardShouldPersistTaps)

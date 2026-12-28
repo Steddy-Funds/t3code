@@ -740,7 +740,7 @@ describe("MailRouteScreen agent panel", () => {
     expect(dom.textContent).toContain("Unable to load Schedule window");
   });
 
-  it("freezes the panel to shown messages while a newer message waits, then switches or clears when shown", async () => {
+  it("switches or clears the panel immediately when a newer agent message arrives while keeping the draft", async () => {
     const mailId = MailId.make("00000000-0000-4000-8000-000000000503");
     const firstPanel = panelDef({ title: "First picker", page: { file: "first.html" } });
     const secondPanel = panelDef({ title: "Second picker", page: { file: "second.html" } });
@@ -801,7 +801,6 @@ describe("MailRouteScreen agent panel", () => {
     const firstRelay = mountPanelRelay(firstWebView);
     await firstRelay.pick("Option A");
 
-    // A second agent message arrives with a new panel while the draft is non-empty.
     currentMail = makeMailDetail({
       id: mailId,
       panel: { ...secondPanel, seq: 2 },
@@ -810,21 +809,14 @@ describe("MailRouteScreen agent panel", () => {
     await updateMail(currentMail);
     await flushMicrotasks();
 
-    const wroteButton = dom.querySelector<HTMLElement>('[aria-label="Underwriting wrote"]');
-    expect(wroteButton).not.toBeNull();
-    expect(dom.textContent).toContain("First picker · agent panel");
-    expect(dom.textContent).not.toContain("Second picker");
-
-    // Showing the waiting message switches the panel to msg 2's panel.
-    await act(async () => {
-      wroteButton!.click();
-    });
-    await flushMicrotasks();
-
+    expect(dom.querySelector('[aria-label="Underwriting wrote"]')).toBeNull();
+    expect(dom.textContent).toContain("Updated options.");
     expect(dom.textContent).toContain("Second picker · agent panel");
     expect(dom.querySelector('[data-webview][aria-label="Second picker"]')).not.toBeNull();
+    expect(
+      dom.querySelector<HTMLInputElement>('input[aria-label="Reply to Underwriting"]')?.value,
+    ).toBe("Option A");
 
-    // A third agent message clears the panel while the draft is still non-empty.
     currentMail = makeMailDetail({
       id: mailId,
       panel: null,
@@ -833,17 +825,13 @@ describe("MailRouteScreen agent panel", () => {
     await updateMail(currentMail);
     await flushMicrotasks();
 
-    expect(dom.textContent).toContain("Second picker · agent panel");
-    const secondWroteButton = dom.querySelector<HTMLElement>('[aria-label="Underwriting wrote"]')!;
-    expect(secondWroteButton).not.toBeNull();
-
-    await act(async () => {
-      secondWroteButton.click();
-    });
-    await flushMicrotasks();
-
+    expect(dom.querySelector('[aria-label="Underwriting wrote"]')).toBeNull();
+    expect(dom.textContent).toContain("No picker needed anymore.");
     expect(dom.querySelector("[data-webview]")).toBeNull();
     expect(dom.textContent).not.toContain("Second picker");
+    expect(
+      dom.querySelector<HTMLInputElement>('input[aria-label="Reply to Underwriting"]')?.value,
+    ).toBe("Option A");
   });
 
   it("stays beside the policy agent question on the user's turn, and hides off-turn, in closed mails, and on read-only connections", async () => {

@@ -20,7 +20,14 @@ import {
 import { Link, useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, FileTextIcon, PencilLineIcon, WifiOffIcon } from "lucide-react";
-import { type DragEvent, type ReactNode, useEffect, useState } from "react";
+import {
+  type DragEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
@@ -51,7 +58,7 @@ import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
 import { MailComposer } from "./MailComposer";
 import { mailReplyVoiceOwnerKey } from "./mailDictation";
 import { changeMailDraft } from "./mailDraft";
-import { MailConversation, showNewestMailMessage } from "./MailConversation";
+import { MailConversation, mailConversationTail } from "./MailConversation";
 import { MailDelayButton, MailDelayedNotice } from "./MailDelay";
 import { MailDetailsButton } from "./MailDetailsCard";
 import { MailGuidelines } from "./MailGuidelines";
@@ -133,6 +140,23 @@ export function OpenMail({
 
 const isGone = (failure: object): boolean =>
   "_tag" in failure && failure._tag === "MailNotFoundError";
+
+const MAIL_STICK_TO_BOTTOM_PX = 80;
+
+const isNearBottom = (scroller: HTMLElement): boolean =>
+  scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= MAIL_STICK_TO_BOTTOM_PX;
+
+function activeConversationScroller(
+  conversationScroller: HTMLDivElement | null,
+  pageScroller: HTMLDivElement | null,
+): HTMLDivElement | null {
+  if (conversationScroller !== null) {
+    const view = conversationScroller.ownerDocument.defaultView ?? window;
+    const overflowY = view.getComputedStyle(conversationScroller).overflowY;
+    if (overflowY === "auto" || overflowY === "scroll") return conversationScroller;
+  }
+  return pageScroller;
+}
 
 function MailHeader({
   title,
@@ -228,6 +252,25 @@ function MailPage({
   const [mailViewport, setMailViewport] = useState<HTMLDivElement | null>(null);
   const [originalForMailId, setOriginalForMailId] = useState<MailId | null>(null);
   if (originalForMailId !== null && originalForMailId !== mail.id) setOriginalForMailId(null);
+  const pageScrollRef = useRef<HTMLDivElement>(null);
+  const articleScrollRef = useRef<HTMLDivElement>(null);
+  const articleRef = useRef<HTMLElement>(null);
+  const conversationScrollRef = useRef<HTMLDivElement>(null);
+  const conversationContentRef = useRef<HTMLDivElement>(null);
+  const stickToBottomRef = useRef(true);
+  const prevConversationRef = useRef<{
+    readonly mailId: MailId;
+    readonly count: number;
+    readonly id: string | null;
+  } | null>(null);
+  const scrollConversationToBottom = () => {
+    stickToBottomRef.current = true;
+    const scroller = activeConversationScroller(
+      conversationScrollRef.current,
+      pageScrollRef.current,
+    );
+    if (scroller !== null) scroller.scrollTop = scroller.scrollHeight;
+  };
   const showOriginal = originalForMailId === mail.id && mail.written !== null;
   const displayTitle = showOriginal ? mail.originalTitle : mail.title;
   const goOn = useGoOn(mail, queue);
@@ -237,8 +280,89 @@ function MailPage({
     onSent: (staysOpen) =>
       !staysOpen && (control.usersTurn || stillReadingAnswer(mailRef, mail))
         ? goOn()
-        : void showNewestMailMessage(),
+        : scrollConversationToBottom(),
   });
+  const { count: conversationCount, id: conversationTailId } = mailConversationTail(
+    mail,
+    control.messages,
+  );
+  const hasConversation = conversationCount > 0;
+  const showingMailPage = workspaceCard === undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the conversation to the latest message on open and arrival while respecting manual scroll position
+  useLayoutEffect(() => {
+    if (!showingMailPage) {
+      prevConversationRef.current = null;
+      return;
+    }
+    const prev = prevConversationRef.current;
+    prevConversationRef.current = {
+      mailId: mail.id,
+      count: conversationCount,
+      id: conversationTailId,
+    };
+    const scroller = activeConversationScroller(
+      conversationScrollRef.current,
+      pageScrollRef.current,
+    );
+    if (prev === null || prev.mailId !== mail.id) {
+      if (articleScrollRef.current !== null) articleScrollRef.current.scrollTop = 0;
+      if (hasConversation) {
+        stickToBottomRef.current = true;
+        if (scroller !== null) scroller.scrollTop = scroller.scrollHeight;
+      } else {
+        if (pageScrollRef.current !== null) pageScrollRef.current.scrollTop = 0;
+        if (conversationScrollRef.current !== null) conversationScrollRef.current.scrollTop = 0;
+        stickToBottomRef.current = scroller === null ? true : isNearBottom(scroller);
+      }
+      return;
+    }
+    const arrived =
+      conversationCount > prev.count ||
+      (conversationTailId !== null &&
+        conversationTailId !== prev.id &&
+        conversationCount >= prev.count);
+    if (arrived && stickToBottomRef.current && scroller !== null) {
+      scroller.scrollTop = scroller.scrollHeight;
+    }
+  }, [showingMailPage, mail.id, conversationCount, conversationTailId, hasConversation]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the conversation pinned to the bottom as images, markdown, or the composer resize
+  useEffect(() => {
+    if (!showingMailPage) return;
+    const content = conversationContentRef.current;
+    const pane = conversationScrollRef.current;
+    const article = articleRef.current;
+    const page = pageScrollRef.current;
+    const target = content ?? pane ?? article ?? page;
+    if (target === null) return;
+    const view = target.ownerDocument.defaultView ?? window;
+    if (typeof view.ResizeObserver !== "function") return;
+    const observer = new view.ResizeObserver(() => {
+      const scroller = activeConversationScroller(
+        conversationScrollRef.current,
+        pageScrollRef.current,
+      );
+      if (scroller === null) return;
+      if (hasConversation) {
+        if (stickToBottomRef.current) scroller.scrollTop = scroller.scrollHeight;
+        else stickToBottomRef.current = isNearBottom(scroller);
+      } else {
+        stickToBottomRef.current = isNearBottom(scroller);
+      }
+    });
+    if (content !== null) observer.observe(content);
+    if (pane !== null) observer.observe(pane);
+    if (article !== null) observer.observe(article);
+    if (page !== null) observer.observe(page);
+    return () => observer.disconnect();
+  }, [showingMailPage, hasConversation]);
+  const handleConversationScroll = (target: HTMLDivElement) => {
+    if (
+      target !== activeConversationScroller(conversationScrollRef.current, pageScrollRef.current)
+    ) {
+      return;
+    }
+    stickToBottomRef.current = isNearBottom(target);
+  };
   const voiceGroup = mailReplyVoiceOwnerKey(environmentId, mail);
   const sendPending = useIsVoiceSendPending(voiceGroup);
   const editingLocked = control.sending || sendPending;
@@ -366,8 +490,10 @@ function MailPage({
               >
                 <MailTextCommentViewport viewport={mailViewport}>
                   <div
+                    ref={pageScrollRef}
                     tabIndex={-1}
                     data-workspace-focus-default={isMobile ? "" : undefined}
+                    onScroll={(event) => handleConversationScroll(event.currentTarget)}
                     className="flex h-full flex-col overflow-y-auto outline-none scrollbar-gutter-both @min-[60rem]/mail:scrollbar-gutter-auto @min-[60rem]/mail:flex-row @min-[60rem]/mail:overflow-hidden"
                     style={
                       {
@@ -377,10 +503,14 @@ function MailPage({
                     }
                   >
                     <div
+                      ref={articleScrollRef}
                       tabIndex={-1}
                       className="min-w-0 outline-none @min-[60rem]/mail:flex-1 scrollbar-gutter-both @min-[60rem]/mail:overflow-y-auto"
                     >
-                      <article className="mx-auto w-full max-w-160 px-(--workspace-gutter-start) pt-2 pb-6 @min-[60rem]/mail:max-w-172 @min-[60rem]/mail:pb-12">
+                      <article
+                        ref={articleRef}
+                        className="mx-auto w-full max-w-160 px-(--workspace-gutter-start) pt-2 pb-6 @min-[60rem]/mail:max-w-172 @min-[60rem]/mail:pb-12"
+                      >
                         {closed ? (
                           <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} />
                         ) : null}
@@ -411,8 +541,13 @@ function MailPage({
                     </div>
                     <aside className="relative contents @min-[60rem]/mail:flex @min-[60rem]/mail:w-[clamp(20rem,var(--chat-composer-dock-size,33%),50%)] @min-[60rem]/mail:shrink-0 @min-[60rem]/mail:flex-col @min-[60rem]/mail:border-s @min-[60rem]/mail:border-border">
                       <ComposerDockResizeHandle className="hidden @min-[60rem]/mail:block" />
-                      <div className="mx-auto w-full max-w-160 shrink-0 px-(--workspace-gutter-start) @min-[60rem]/mail:mx-0 @min-[60rem]/mail:flex @min-[60rem]/mail:min-h-0 @min-[60rem]/mail:max-w-none @min-[60rem]/mail:flex-1 @min-[60rem]/mail:flex-col-reverse @min-[60rem]/mail:overflow-y-auto @min-[60rem]/mail:px-3.5">
-                        <div className="pb-4 @min-[60rem]/mail:mb-auto @min-[60rem]/mail:pt-3.5">
+                      <div
+                        ref={conversationScrollRef}
+                        data-mail-conversation-scroller=""
+                        onScroll={(event) => handleConversationScroll(event.currentTarget)}
+                        className="mx-auto w-full max-w-160 shrink-0 px-(--workspace-gutter-start) @min-[60rem]/mail:mx-0 @min-[60rem]/mail:flex @min-[60rem]/mail:min-h-0 @min-[60rem]/mail:max-w-none @min-[60rem]/mail:flex-1 @min-[60rem]/mail:flex-col @min-[60rem]/mail:overflow-y-auto @min-[60rem]/mail:px-3.5"
+                      >
+                        <div ref={conversationContentRef} className="pb-4 @min-[60rem]/mail:pt-3.5">
                           <MailConversation control={control} machine={machine} />
                         </div>
                       </div>

@@ -176,8 +176,6 @@ function makeControl(
     agent: "Underwriting",
     messages: mail.messages,
     seen: 1,
-    waiting: [],
-    showWaiting: vi.fn(),
     questions: firstQuestions,
     usersTurn: true,
     canReply: true,
@@ -2753,5 +2751,514 @@ describe("MailRouteScreen policy-only stay-open and combined card/doc/text/polic
     await renderToolbar("mail", "unavailable");
     expect(headerRightItems.find((item) => item.label === "Fire and forget")).toBeUndefined();
     expect(headerRightItems.find((item) => item.label === "New chat")).toBeUndefined();
+  });
+});
+
+describe("live conversation display and scroll-to-latest", () => {
+  it("keeps opening-only mails at the top and scrolls to the latest message when opening a mail with conversation", async () => {
+    const openingId = MailId.make("00000000-0000-4000-8000-000000000411");
+    const openingMail = makeMailDetail({
+      id: openingId,
+      title: "Opening only",
+      messages: [
+        {
+          id: msgId(1),
+          seq: 1,
+          at: AT,
+          by: "agent",
+          body: "Read from the top.",
+          files: [],
+        },
+      ],
+    });
+    await installAppRpc({
+      mail: openingMail,
+      handlers: {
+        getMail: () => openingMail,
+        reply: () => HELD_RESULT,
+        undo: () => undefined,
+      },
+    });
+    const nav = makeTestNavigation({
+      state: {
+        index: 0,
+        routes: [
+          { name: "Mail", params: { environmentId: String(ENV), mailId: String(openingId) } },
+        ],
+      },
+    });
+    const openingDom = await renderNode(
+      <NavigationContext value={nav}>
+        <MailRouteScreen
+          route={
+            {
+              key: "mail-opening-only",
+              name: "Mail",
+              params: { environmentId: String(ENV), mailId: String(openingId) },
+            } as never
+          }
+        />
+      </NavigationContext>,
+      appAtomRegistry,
+    );
+    await flushMicrotasks();
+    const openingScroll = openingDom.querySelector<HTMLElement>("[data-scroll-view]")!;
+    expect(openingScroll.dataset.scrolledToEnd).toBeUndefined();
+
+    const conversationId = MailId.make("00000000-0000-4000-8000-000000000412");
+    const conversationMail = makeMailDetail({
+      id: conversationId,
+      title: "Ongoing chat",
+      messages: [
+        {
+          id: msgId(1),
+          seq: 1,
+          at: AT,
+          by: "agent",
+          body: "Initial request.",
+          files: [],
+        },
+        {
+          id: msgId(2),
+          seq: 2,
+          at: AT,
+          by: "user",
+          lastSeen: 1,
+          surface: "mobile",
+          reply: { ...EMPTY_MAIL_REPLY, text: "What changed?" },
+          delivery: { reached: "thread", at: AT },
+        },
+        {
+          id: msgId(3),
+          seq: 3,
+          at: UNDO_UNTIL,
+          by: "agent",
+          body: "Latest agent update.",
+          files: [],
+        },
+      ],
+    });
+    await installAppRpc({
+      mail: conversationMail,
+      handlers: {
+        getMail: () => conversationMail,
+        reply: () => HELD_RESULT,
+        undo: () => undefined,
+      },
+    });
+    const conversationNav = makeTestNavigation({
+      state: {
+        index: 0,
+        routes: [
+          { name: "Mail", params: { environmentId: String(ENV), mailId: String(conversationId) } },
+        ],
+      },
+    });
+    const conversationDom = await renderNode(
+      <NavigationContext value={conversationNav}>
+        <MailRouteScreen
+          route={
+            {
+              key: "mail-with-conversation",
+              name: "Mail",
+              params: { environmentId: String(ENV), mailId: String(conversationId) },
+            } as never
+          }
+        />
+      </NavigationContext>,
+      appAtomRegistry,
+    );
+    await flushMicrotasks();
+    const conversationScroll = conversationDom.querySelector<HTMLElement>("[data-scroll-view]")!;
+    expect(conversationScroll.dataset.scrolledToEnd).toBe("true");
+    expect(Number(conversationScroll.dataset.scrollToEndCount)).toBeGreaterThanOrEqual(1);
+  });
+
+  it("shows arriving agent messages immediately without a reveal gate, preserves draft while pruning removed questions, and sticks to bottom only near bottom", async () => {
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000413");
+    const keptFile = MailFile.make({
+      sha256: "e".repeat(64) as never,
+      name: "checklist.txt",
+      mimeType: "text/plain",
+      bytes: 24,
+    });
+    const keptComment = {
+      id: "comment-keep",
+      seq: 1,
+      text: "Check staging flags",
+      on: { what: "question" as const, question: agentQuestion.id },
+    };
+    let currentMail = makeMailDetail({
+      id: mailId,
+      title: "Live thread",
+      questionCount: 2,
+      questions: [agentQuestion, secondAgentQuestion],
+      draft: {
+        savedAt: AT,
+        reply: {
+          text: "Keep my mobile draft",
+          answers: {
+            [agentQuestion.id]: { picked: ["Yes"] },
+            [secondAgentQuestion.id]: { picked: ["No"] },
+          },
+          comments: [keptComment],
+          files: [keptFile],
+        },
+      },
+      messages: [
+        {
+          id: msgId(1),
+          seq: 1,
+          at: AT,
+          by: "agent",
+          body: "Confirm deploy and Slack notice.",
+          files: [],
+          questions: [agentQuestion, secondAgentQuestion],
+        },
+        {
+          id: msgId(2),
+          seq: 2,
+          at: AT,
+          by: "user",
+          lastSeen: 1,
+          surface: "mobile",
+          reply: { ...EMPTY_MAIL_REPLY, text: "Checking now." },
+          delivery: { reached: "thread", at: AT },
+        },
+      ],
+    });
+    const postedInputs: Array<Parameters<AppRpcHandlers["reply"]>[0]["mails"][number]> = [];
+    await installAppRpc({
+      mail: currentMail,
+      handlers: {
+        getMail: () => currentMail,
+        reply: (input) => {
+          postedInputs.push(input.mails[0]!);
+          return HELD_RESULT;
+        },
+        undo: () => undefined,
+      },
+    });
+    const nav = makeTestNavigation({
+      state: {
+        index: 0,
+        routes: [{ name: "Mail", params: { environmentId: String(ENV), mailId: String(mailId) } }],
+      },
+    });
+    const mailAtom = mailboxEnvironment.mail({ environmentId: ENV, input: { mailId } });
+    const dom = await renderNode(
+      <NavigationContext value={nav}>
+        <MailRouteScreen
+          route={
+            {
+              key: "mail-live-scroll",
+              name: "Mail",
+              params: { environmentId: String(ENV), mailId: String(mailId) },
+            } as never
+          }
+        />
+      </NavigationContext>,
+      appAtomRegistry,
+    );
+    await flushMicrotasks();
+
+    const scrollView = dom.querySelector<HTMLElement>("[data-scroll-view]")!;
+    const afterOpenCount = Number(scrollView.dataset.scrollToEndCount ?? "0");
+    expect(afterOpenCount).toBeGreaterThanOrEqual(1);
+
+    const pushAgentMessage = async (
+      seq: number,
+      body: string,
+      questions?: ReadonlyArray<OpenMailQuestion>,
+    ) => {
+      currentMail = {
+        ...currentMail,
+        revision: currentMail.revision + 1,
+        ...(questions === undefined
+          ? {}
+          : { questionCount: questions.length, questions: [...questions] }),
+        messages: [
+          ...currentMail.messages,
+          {
+            id: msgId(seq),
+            seq,
+            at: UNDO_UNTIL,
+            by: "agent",
+            body,
+            files: [],
+            ...(questions === undefined ? {} : { questions: [...questions] }),
+          },
+        ],
+      };
+      await act(async () => {
+        appAtomRegistry.refresh(mailAtom);
+      });
+      await flushMicrotasks(10);
+    };
+
+    await pushAgentMessage(3, "Slack notice is no longer needed.", [agentQuestion]);
+
+    expect(dom.querySelector('[aria-label="Underwriting wrote"]')).toBeNull();
+    expect(dom.textContent).toContain("Slack notice is no longer needed.");
+    expect(
+      dom.querySelector<HTMLInputElement>('input[aria-label="Reply to Underwriting"]')?.value,
+    ).toBe("Keep my mobile draft");
+    expect(dom.textContent).toContain("Check staging flags");
+    expect(dom.textContent).toContain("checklist.txt");
+    const afterArrivalCount = Number(scrollView.dataset.scrollToEndCount ?? "0");
+    expect(afterArrivalCount).toBeGreaterThan(afterOpenCount);
+
+    await act(async () => {
+      scrollView.dispatchEvent(
+        new CustomEvent("t3-scroll", {
+          detail: {
+            contentOffset: { x: 0, y: 80 },
+            contentSize: { width: 390, height: 1800 },
+            layoutMeasurement: { width: 390, height: 600 },
+          },
+        }),
+      );
+    });
+    await pushAgentMessage(4, "Arrived while user scrolled up.");
+
+    expect(dom.textContent).toContain("Arrived while user scrolled up.");
+    expect(Number(scrollView.dataset.scrollToEndCount ?? "0")).toBe(afterArrivalCount);
+
+    await act(async () => {
+      scrollView.dispatchEvent(
+        new CustomEvent("t3-scroll", {
+          detail: {
+            contentOffset: { x: 0, y: 1160 },
+            contentSize: { width: 390, height: 1800 },
+            layoutMeasurement: { width: 390, height: 600 },
+          },
+        }),
+      );
+    });
+    await pushAgentMessage(5, "Arrived after returning near bottom.");
+
+    expect(dom.textContent).toContain("Arrived after returning near bottom.");
+    expect(Number(scrollView.dataset.scrollToEndCount ?? "0")).toBeGreaterThan(afterArrivalCount);
+
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flushMicrotasks(10);
+
+    expect(postedInputs).toHaveLength(1);
+    expect(postedInputs[0]!.lastSeen).toBe(5);
+    expect(postedInputs[0]!.reply.text).toBe("Keep my mobile draft");
+    expect(postedInputs[0]!.reply.answers).toEqual({
+      [agentQuestion.id]: { picked: ["Yes"] },
+    });
+    expect(postedInputs[0]!.reply.comments).toEqual([keptComment]);
+    expect(postedInputs[0]!.reply.files).toEqual([keptFile]);
+  });
+
+  it("recalculates opening-only stickiness across onLayout/onContentSizeChange orders and after scrolling followed by content growth", async () => {
+    const firstId = MailId.make("00000000-0000-4000-8000-000000000414");
+    let firstMail = makeMailDetail({
+      id: firstId,
+      title: "Content before layout",
+      messages: [
+        {
+          id: msgId(1),
+          seq: 1,
+          at: AT,
+          by: "agent",
+          body: "Opening body before layout.",
+          files: [],
+        },
+      ],
+    });
+    await installAppRpc({
+      mail: firstMail,
+      handlers: {
+        getMail: () => firstMail,
+        reply: () => HELD_RESULT,
+        undo: () => undefined,
+      },
+    });
+    const firstNav = makeTestNavigation({
+      state: {
+        index: 0,
+        routes: [{ name: "Mail", params: { environmentId: String(ENV), mailId: String(firstId) } }],
+      },
+    });
+    const firstAtom = mailboxEnvironment.mail({ environmentId: ENV, input: { mailId: firstId } });
+    const firstDom = await renderNode(
+      <NavigationContext value={firstNav}>
+        <MailRouteScreen
+          route={
+            {
+              key: "mail-opening-order-a",
+              name: "Mail",
+              params: { environmentId: String(ENV), mailId: String(firstId) },
+            } as never
+          }
+        />
+      </NavigationContext>,
+      appAtomRegistry,
+    );
+    await flushMicrotasks();
+
+    const firstScroll = firstDom.querySelector<HTMLElement>("[data-scroll-view]")!;
+    await act(async () => {
+      firstScroll.dispatchEvent(
+        new CustomEvent("t3-content-size-change", { detail: { width: 390, height: 900 } }),
+      );
+      firstScroll.dispatchEvent(
+        new CustomEvent("t3-layout", { detail: { x: 0, y: 0, width: 390, height: 600 } }),
+      );
+    });
+    firstMail = {
+      ...firstMail,
+      revision: 2,
+      messages: [
+        ...firstMail.messages,
+        {
+          id: msgId(2),
+          seq: 2,
+          at: UNDO_UNTIL,
+          by: "agent",
+          body: "First reply after content-then-layout.",
+          files: [],
+        },
+      ],
+    };
+    await act(async () => {
+      appAtomRegistry.refresh(firstAtom);
+    });
+    await flushMicrotasks(10);
+    expect(firstDom.textContent).toContain("First reply after content-then-layout.");
+    expect(firstScroll.dataset.scrolledToEnd).toBeUndefined();
+
+    const secondId = MailId.make("00000000-0000-4000-8000-000000000415");
+    let secondMail = makeMailDetail({
+      id: secondId,
+      title: "Opening grows after scroll",
+      messages: [
+        {
+          id: msgId(1),
+          seq: 1,
+          at: AT,
+          by: "agent",
+          body: "Opening body with delayed images.",
+          files: [],
+        },
+      ],
+    });
+    await installAppRpc({
+      mail: secondMail,
+      handlers: {
+        getMail: () => secondMail,
+        reply: () => HELD_RESULT,
+        undo: () => undefined,
+      },
+    });
+    const secondNav = makeTestNavigation({
+      state: {
+        index: 0,
+        routes: [
+          { name: "Mail", params: { environmentId: String(ENV), mailId: String(secondId) } },
+        ],
+      },
+    });
+    const secondAtom = mailboxEnvironment.mail({ environmentId: ENV, input: { mailId: secondId } });
+    const secondDom = await renderNode(
+      <NavigationContext value={secondNav}>
+        <MailRouteScreen
+          route={
+            {
+              key: "mail-opening-order-b",
+              name: "Mail",
+              params: { environmentId: String(ENV), mailId: String(secondId) },
+            } as never
+          }
+        />
+      </NavigationContext>,
+      appAtomRegistry,
+    );
+    await flushMicrotasks();
+
+    const secondScroll = secondDom.querySelector<HTMLElement>("[data-scroll-view]")!;
+    await act(async () => {
+      secondScroll.dispatchEvent(
+        new CustomEvent("t3-layout", { detail: { x: 0, y: 0, width: 390, height: 600 } }),
+      );
+      secondScroll.dispatchEvent(
+        new CustomEvent("t3-content-size-change", { detail: { width: 390, height: 900 } }),
+      );
+      secondScroll.dispatchEvent(
+        new CustomEvent("t3-scroll", {
+          detail: {
+            contentOffset: { x: 0, y: 300 },
+            contentSize: { width: 390, height: 900 },
+            layoutMeasurement: { width: 390, height: 600 },
+          },
+        }),
+      );
+      secondScroll.dispatchEvent(
+        new CustomEvent("t3-content-size-change", { detail: { width: 390, height: 1200 } }),
+      );
+      secondScroll.dispatchEvent(
+        new CustomEvent("t3-content-size-change", { detail: { width: 390, height: 1500 } }),
+      );
+    });
+
+    secondMail = {
+      ...secondMail,
+      revision: 2,
+      messages: [
+        ...secondMail.messages,
+        {
+          id: msgId(2),
+          seq: 2,
+          at: UNDO_UNTIL,
+          by: "agent",
+          body: "First reply after delayed image growth.",
+          files: [],
+        },
+      ],
+    };
+    await act(async () => {
+      appAtomRegistry.refresh(secondAtom);
+    });
+    await flushMicrotasks(10);
+    expect(secondDom.textContent).toContain("First reply after delayed image growth.");
+    expect(secondScroll.dataset.scrolledToEnd).toBeUndefined();
+
+    await act(async () => {
+      secondScroll.dispatchEvent(
+        new CustomEvent("t3-scroll", {
+          detail: {
+            contentOffset: { x: 0, y: 950 },
+            contentSize: { width: 390, height: 1550 },
+            layoutMeasurement: { width: 390, height: 600 },
+          },
+        }),
+      );
+    });
+    secondMail = {
+      ...secondMail,
+      revision: 3,
+      messages: [
+        ...secondMail.messages,
+        {
+          id: msgId(3),
+          seq: 3,
+          at: UNDO_UNTIL,
+          by: "agent",
+          body: "Second reply after scrolling to bottom.",
+          files: [],
+        },
+      ],
+    };
+    await act(async () => {
+      appAtomRegistry.refresh(secondAtom);
+    });
+    await flushMicrotasks(10);
+    expect(secondDom.textContent).toContain("Second reply after scrolling to bottom.");
+    expect(secondScroll.dataset.scrolledToEnd).toBe("true");
   });
 });

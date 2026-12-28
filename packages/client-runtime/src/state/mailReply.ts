@@ -42,30 +42,6 @@ export const newestMailSeq = (messages: MailMessages): number =>
 export const newestAgentSeq = (messages: MailMessages): number =>
   newestMailSeq(messages.filter(isAgentMessage));
 
-const newestSeenElsewhere = (messages: MailMessages): number =>
-  messages.filter(isUserMessage).reduce((newest, { lastSeen }) => Math.max(newest, lastSeen), 0);
-
-export const shownMailMessages = (messages: MailMessages, shownSeq: number): MailMessages =>
-  messages.filter((message) => isUserMessage(message) || message.seq <= shownSeq);
-
-export const waitingAgentMessages = (
-  messages: MailMessages,
-  shownSeq: number,
-): ReadonlyArray<AgentMailMessage> =>
-  messages.filter(isAgentMessage).filter(({ seq }) => seq > shownSeq);
-
-export function nextShownSeq(
-  messages: MailMessages,
-  shownSeq: number,
-  composerEmpty: boolean,
-): number {
-  const seen = Math.max(shownSeq, newestSeenElsewhere(messages));
-  const firstWaiting = waitingAgentMessages(messages, seen)[0];
-  if (firstWaiting === undefined || !composerEmpty) return seen;
-  const before = messages.filter(({ seq }) => seq < firstWaiting.seq).at(-1);
-  return before?.by === "user" ? newestAgentSeq(messages) : seen;
-}
-
 export function openMailReply(
   reply: MailReply,
   questions: ReadonlyArray<OpenMailQuestion>,

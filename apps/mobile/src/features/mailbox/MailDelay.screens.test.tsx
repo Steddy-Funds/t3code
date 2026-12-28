@@ -205,8 +205,6 @@ function makeControl(awayReason: string | null = null): MailReplyControl {
     agent: "Underwriting",
     messages: mail.messages,
     seen: 1,
-    waiting: [],
-    showWaiting: vi.fn(),
     questions: [],
     usersTurn: true,
     canReply: true,

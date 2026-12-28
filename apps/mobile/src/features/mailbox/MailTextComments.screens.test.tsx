@@ -267,8 +267,6 @@ function InteractiveMailHarness(props: {
     agent: "Underwriting",
     messages: props.messages,
     seen: props.messages.length,
-    waiting: [],
-    showWaiting: () => undefined,
     questions: [],
     usersTurn: true,
     canReply: canComment,

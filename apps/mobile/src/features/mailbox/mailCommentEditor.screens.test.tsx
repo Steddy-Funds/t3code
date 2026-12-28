@@ -491,8 +491,6 @@ async function mountEditorHarness(options: HarnessOptions = {}) {
           agent: "Agent",
           messages: props.mail.messages,
           seen: 1,
-          waiting: [],
-          showWaiting: () => undefined,
           questions: [],
           usersTurn: true,
           canReply: props.canComment,

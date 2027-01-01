@@ -376,7 +376,7 @@ const GROK_CLI_VERSION = "1.0.77";
 const ANTIGRAVITY_SUMMARY_URL =
   "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary";
 
-// Keyed by the auth-files `provider`; accounts of any other provider are skipped.
+// Keyed by the listed credential's `provider`; accounts of any other provider are skipped.
 const HUB_PROVIDERS = new Map<string, HubProvider>([
   ["codex", CODEX_HUB],
   [
@@ -497,7 +497,7 @@ export const makeCliproxyApi = Effect.gen(function* () {
         const base = new URL(hub.url);
         // Users often paste the hub's web panel URL, which ends in management.html.
         base.pathname = base.pathname.replace(/(\/management\.html)?\/?$/i, "/");
-        return new URL(`v0/management/${path}`, base).toString();
+        return new URL(`v8/management/${path}`, base).toString();
       },
       catch: () => new UsageLimitSourceError({ detail: "The hub URL is not valid." }),
     });
@@ -519,7 +519,7 @@ export const makeCliproxyApi = Effect.gen(function* () {
   });
 
   const authFiles = Effect.fn("CliproxyApi.authFiles")(function* (hub: CliproxyHub) {
-    const response = yield* management(hub, "auth-files");
+    const response = yield* management(hub, "credentials");
     return (yield* decodeAuthFiles(response)).files;
   });
 
@@ -530,7 +530,7 @@ export const makeCliproxyApi = Effect.gen(function* () {
   ) {
     const response = yield* management(
       hub,
-      `auth-files/models?name=${encodeURIComponent(account.id)}`,
+      `credentials/models?name=${encodeURIComponent(account.id)}`,
     );
     return (yield* decodeAuthFileModels(response)).models.flatMap(({ id }) =>
       id.trim() ? [id.trim()] : [],
@@ -544,7 +544,7 @@ export const makeCliproxyApi = Effect.gen(function* () {
     url: string,
     data?: unknown,
   ) {
-    const raw = yield* management(hub, "api-call", {
+    const raw = yield* management(hub, "requests/api-call", {
       auth_index: account.auth_index,
       method: data === undefined ? "GET" : "POST",
       url,
@@ -679,7 +679,7 @@ export const makeCliproxyApi = Effect.gen(function* () {
         } as const
       )[response.code];
       if (outcome !== "reset" && outcome !== "alreadyRedeemed") return { outcome };
-      const cleared = yield* management(hub, "reset-quota", {
+      const cleared = yield* management(hub, "routing/cooldown/reset", {
         auth_index: account.auth_index,
       }).pipe(Effect.result);
       return {

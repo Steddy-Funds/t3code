@@ -73,23 +73,23 @@ function fixture(
           ? decodeRequest(new TextDecoder().decode(request.body.body))
           : undefined;
       requests.push({ path, ...(body ? { body } : {}) });
-      if (path.endsWith("/auth-files/models"))
+      if (path.endsWith("/v8/management/credentials/models"))
         return HttpClientResponse.fromWeb(
           request,
           options.models?.(new URL(request.url).searchParams.get("name")!) ??
             Response.json({}, { status: 404 }),
         );
-      if (path.endsWith("/auth-files"))
+      if (path.endsWith("/v8/management/credentials"))
         return HttpClientResponse.fromWeb(
           request,
           Response.json({ files: options.accounts ?? accounts }),
         );
-      if (path.endsWith("/reset-quota"))
+      if (path.endsWith("/v8/management/routing/cooldown/reset"))
         return HttpClientResponse.fromWeb(
           request,
           Response.json({}, { status: options.cooldownStatus ?? 200 }),
         );
-      expect(path).toMatch(/\/v0\/management\/api-call$/);
+      expect(path).toMatch(/\/v8\/management\/requests\/api-call$/);
       expect(body?.header?.Authorization).toBe("Bearer $TOKEN$");
       const upstream = options.upstream?.(body!) ?? {
         status: 200,
@@ -211,7 +211,7 @@ describe("CLIProxyAPI built-in management API", () => {
       yield* api.readAccounts({ ...config, url });
       expect(test.requests.length).toBeGreaterThan(0);
       expect(
-        test.requests.every((request) => request.path.startsWith("/cliproxy/v0/management/")),
+        test.requests.every((request) => request.path.startsWith("/cliproxy/v8/management/")),
       ).toBe(true);
     }),
   );
@@ -544,7 +544,7 @@ describe("CLIProxyAPI built-in management API", () => {
         } = yield* (yield* test.api).readAccounts(config);
         expect(account?.usageLimits.unavailable?.reason).toBe("probeFailed");
         expect(test.requests.map((request) => request.path)).not.toContain(
-          "/v0/management/api-call",
+          "/v8/management/requests/api-call",
         );
       }),
   );
@@ -583,7 +583,7 @@ describe("CLIProxyAPI built-in management API", () => {
       );
       expect(
         test.requests
-          .filter((request) => request.path.endsWith("/reset-quota"))
+          .filter((request) => request.path.endsWith("/v8/management/routing/cooldown/reset"))
           .map((request) => request.body?.auth_index),
       ).toEqual(["b", "b"]);
     }),
@@ -597,7 +597,9 @@ describe("CLIProxyAPI built-in management API", () => {
       expect((yield* api.consume(config, "first.json", "credit").pipe(Effect.result))._tag).toBe(
         "Failure",
       );
-      expect(test.requests.every((request) => request.path.endsWith("/auth-files"))).toBe(true);
+      expect(
+        test.requests.every((request) => request.path.endsWith("/v8/management/credentials")),
+      ).toBe(true);
     }),
   );
 
@@ -616,7 +618,9 @@ describe("CLIProxyAPI built-in management API", () => {
         accounts: [],
         unreadProviders: ["kimi-ai", "unsupported"],
       });
-      expect(test.requests.every((request) => request.path.endsWith("/auth-files"))).toBe(true);
+      expect(
+        test.requests.every((request) => request.path.endsWith("/v8/management/credentials")),
+      ).toBe(true);
     }),
   );
 });
